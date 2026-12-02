@@ -5,8 +5,6 @@ import {
   Fingerprint,
   Headset,
   KeyRound,
-  RotateCcw,
-  Server,
   ShieldCheck,
   Smartphone,
   UserPlus,
@@ -16,10 +14,6 @@ import {
   ProSignInAnimation,
 } from "@/components/login/pro-sign-in-animation";
 import { apiFetch } from "@/lib/api";
-import {
-  getApiBaseOverride,
-  setApiBaseOverride,
-} from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import { getDeviceIdentity } from "@/lib/device";
 import { IS_ANDROID_BUILD, IS_NATIVE_APP } from "@/lib/platform";
@@ -70,16 +64,6 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  // Pengaturan alamat server khusus APK: berguna saat IP komputer berubah,
-  // memakai tunnel, atau menghubungkan HP lewat USB (adb reverse).
-  const [serverOpen, setServerOpen] = useState(false);
-  const [serverAddress, setServerAddress] = useState(() => getApiBaseOverride());
-  const [serverDraft, setServerDraft] = useState(() => getApiBaseOverride());
-  const [serverNote, setServerNote] = useState<{
-    tone: "ok" | "error";
-    text: string;
-  } | null>(null);
 
   const { fingerprint: deviceFingerprint, model: deviceModel } = getDeviceIdentity();
 
@@ -290,44 +274,6 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleSaveServer = async () => {
-    const rawValue = serverDraft.trim();
-    const value = (rawValue && !/^https?:\/\//i.test(rawValue) ? `http://${rawValue}` : rawValue).replace(/\/+$/, "");
-    let valid = false;
-    try {
-      const parsed = new URL(value);
-      valid =
-        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-        parsed.hostname.length > 0;
-    } catch {
-      valid = false;
-    }
-    if (!valid) {
-      setServerNote({
-        tone: "error",
-        text: "Alamat harus diawali http:// atau https://, contoh: http://192.168.1.10:3001",
-      });
-      return;
-    }
-    setApiBaseOverride(value);
-    setServerAddress(value);
-    setServerDraft(value);
-    setServerNote({
-      tone: "ok",
-      text: "Alamat server disimpan. Silakan coba masuk.",
-    });
-  };
-
-  const handleResetServer = () => {
-    setApiBaseOverride("");
-    setServerAddress("");
-    setServerDraft("");
-    setServerNote({
-      tone: "ok",
-      text: "Alamat bawaan aplikasi dipakai kembali.",
-    });
   };
 
   const switchMode = (next: "login" | "register" | "claim") => {
@@ -600,75 +546,6 @@ export default function LoginPage() {
               <span>{loading ? "Memverifikasi..." : "Masuk ke sistem"}</span>
             </button>
 
-            {IS_ANDROID_BUILD ? (
-              <div className="lp-login-server lp-login-rise">
-                <button
-                  type="button"
-                  className="lp-login-server-toggle"
-                  aria-expanded={serverOpen}
-                  onClick={() => setServerOpen((value) => !value)}
-                >
-                  <Server aria-hidden="true" />
-                  <span>Alamat server</span>
-                  <span className="lp-login-server-current">
-                    {serverAddress || "Bawaan"}
-                  </span>
-                </button>
-                {serverOpen ? (
-                  <div className="lp-login-server-body">
-                    <p className="lp-login-server-hint">
-                      Isi alamat komputer server bila login gagal terhubung. Contoh:
-                      http://192.168.1.10:3001
-                    </p>
-                    <div className="lp-login-server-row">
-                      <div className="lp-login-field lp-login-server-field">
-                        <input
-                          id="lp-login-server"
-                          className="lp-login-input"
-                          type="url"
-                          inputMode="url"
-                          autoComplete="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          placeholder="http://192.168.1.10:3001"
-                          value={serverDraft}
-                          onChange={(event) => setServerDraft(event.target.value)}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        className="lp-login-server-save"
-                        onClick={handleSaveServer}
-                      >
-                        Simpan
-                      </button>
-                    </div>
-                    {serverNote ? (
-                      <p
-                        className={
-                          serverNote.tone === "ok"
-                            ? "lp-login-server-note lp-login-server-note-ok"
-                            : "lp-login-server-note lp-login-server-note-error"
-                        }
-                        role="status"
-                      >
-                        {serverNote.text}
-                      </p>
-                    ) : null}
-                    {serverAddress ? (
-                      <button
-                        type="button"
-                        className="lp-login-server-reset"
-                        onClick={handleResetServer}
-                      >
-                        <RotateCcw aria-hidden="true" />
-                        <span>Pakai alamat bawaan</span>
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
           </form> : <div className="lp-login-fingerprint-panel"><Fingerprint /><strong>Login biometrik</strong><p>Gunakan fingerprint atau biometrik perangkat untuk masuk.</p><button type="button" className="lp-login-submit" onClick={() => void handleBiometricLogin()} disabled={loading}>{loading ? "Memverifikasi..." : "Verifikasi Fingerprint"}</button></div>}
           </>
         ) : null}

@@ -1,11 +1,26 @@
 import { IS_ANDROID_BUILD } from "./platform";
 
-// Alamat backend untuk webview APK. Kosongkan untuk memakai origin yang sama
-// dengan halaman (mode web biasa). Isi lewat VITE_API_BASE_URL di .env.android,
-// misalnya http://192.168.1.10:3001 saat backend dijalankan di LAN.
+// Alamat backend untuk webview APK. Pada build produksi APK, alamat ini
+// "ditanam" permanen dan tidak dapat diubah pengguna.
+// Isi lewat VITE_API_BASE_URL di .env.android.
 const configuredBase = String(import.meta.env.VITE_API_BASE_URL || "")
   .trim()
   .replace(/\/+$/, "");
+
+// Cadangan terakhir bila env build kosong, supaya APK produksi tidak pernah
+// jatuh ke URL relatif (yang akan menunjuk ke aset lokal WebView).
+const PRODUCTION_ANDROID_BASE = "https://app.teamcakra.com";
+
+// Pada build APK produksi, pakai alamat yang ditanam lewat .env.android.
+// Jika env kosong, pakai domain produksi sebagai cadangan.
+const productionBase =
+  IS_ANDROID_BUILD && !import.meta.env.DEV
+    ? configuredBase || PRODUCTION_ANDROID_BASE
+    : configuredBase;
+
+// Override alamat manual hanya untuk build development. APK produksi selalu
+// memakai alamat yang ditanam sehingga tidak ada lagi pengaturan server.
+export const ALLOW_API_BASE_OVERRIDE = !IS_ANDROID_BUILD || import.meta.env.DEV;
 
 // Alamat server yang diisi pengguna dari layar login APK. Disimpan di
 // localStorage agar tetap dipakai setelah aplikasi ditutup, dan berguna saat
@@ -13,7 +28,15 @@ const configuredBase = String(import.meta.env.VITE_API_BASE_URL || "")
 const OVERRIDE_KEY = "cakra-guard.api-base";
 
 function readOverrideBase(): string {
-  if (!IS_ANDROID_BUILD) return "";
+  if (!ALLOW_API_BASE_OVERRIDE) {
+    // Bersihkan nilai lama agar APK produksi tidak memakai alamat lama.
+    try {
+      window.localStorage.removeItem(OVERRIDE_KEY);
+    } catch {
+      // abaikan
+    }
+    return "";
+  }
   try {
     return normalizeBase(window.localStorage.getItem(OVERRIDE_KEY) || "");
   } catch {
@@ -28,8 +51,9 @@ export function getApiBaseOverride(): string {
   return overrideBase;
 }
 
-/** Simpan/kosongkan alamat server pilihan pengguna. */
+/** Simpan/kosongkan alamat server pilihan pengguna (hanya build development). */
 export function setApiBaseOverride(base: string): void {
+  if (!ALLOW_API_BASE_OVERRIDE) return;
   overrideBase = normalizeBase(base);
   activeBase = "";
   try {
@@ -45,12 +69,10 @@ export function setApiBaseOverride(base: string): void {
 
 /**
  * Alias host khusus emulator Android: 10.0.2.2 selalu menunjuk ke komputer
- * host. Hanya dipakai sebagai cadangan pada build APK, sehingga web tidak
- * berubah sama sekali. Berguna ketika IP LAN komputer berubah (DHCP) dan
- * alamat di .env.android sudah tidak berlaku.
+ * host. Hanya dipakai sebagai cadangan pada build development.
  */
 const ANDROID_FALLBACK_BASES =
-  import.meta.env.MODE === "android"
+  IS_ANDROID_BUILD && import.meta.env.DEV
     ? ["http://10.0.2.2:3001", "http://127.0.0.1:3001"]
     : [];
 
@@ -62,13 +84,13 @@ function normalizeBase(base: string): string {
 // pertama sukses agar permintaan berikutnya tidak mencoba ulang alamat lama.
 let activeBase = "";
 
-export const API_BASE_URL = configuredBase;
+export const API_BASE_URL = productionBase;
 
 /** Daftar alamat yang dicoba berurutan: aktif → pilihan pengguna → konfigurasi → cadangan. */
 export function getApiBaseCandidates(): string[] {
   const unique = Array.from(
     new Set(
-      [activeBase, overrideBase, configuredBase, ...ANDROID_FALLBACK_BASES]
+      [activeBase, overrideBase, productionBase, ...ANDROID_FALLBACK_BASES]
         .map(normalizeBase)
         .filter(Boolean),
     ),
@@ -78,7 +100,7 @@ export function getApiBaseCandidates(): string[] {
 }
 
 export function getActiveApiBase(): string {
-  return activeBase || overrideBase || configuredBase;
+  return activeBase || overrideBase || productionBase;
 }
 
 export function setActiveApiBase(base: string): void {

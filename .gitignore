@@ -9,6 +9,8 @@ coverage/
 # Rahasia: hanya .env.example yang boleh masuk repositori.
 .env*
 !.env.example
+# Alamat backend APK ditanam saat build; ikut di-commit agar konsisten.
+!.env.android
 
 # Hasil build APK dan cache Android (sudah ditangani .gitignore di android/).
 apk/*.apk
