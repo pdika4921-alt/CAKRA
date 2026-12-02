@@ -3,6 +3,12 @@
 Panduan paling sederhana agar website dan APK langsung berjalan setelah deploy
 dari GitHub.
 
+> **APK Cakra Guard memakai backend Node.js, bukan PHP.**
+> Untuk menghubungkan APK ke VPS (reverse proxy `/api`, WebSocket, PM2,
+> health-check, dan log), ikuti
+> **[`deploy/node/DEPLOY_NODE_VPS.md`](deploy/node/DEPLOY_NODE_VPS.md)**.
+> Panduan di bawah ini hanya untuk varian deploy PHP/PostgreSQL.
+
 ## Struktur yang benar
 
 Root website harus berisi hasil build frontend dan backend PHP secara bersamaan:

@@ -32,6 +32,9 @@ initDatabase();
 // (terikat di IPv6, sehingga "localhost:3000" mengarah ke aplikasi lama).
 // Bisa dioverride lewat env PORT, mis. PORT=4000 npm run dev
 const PORT = Number(process.env.PORT) || 3001;
+// Di VPS, biarkan default 0.0.0.0 agar Nginx di mesin yang sama bisa mengakses.
+// Set HOST=127.0.0.1 untuk mengunci port hanya ke loopback.
+const HOST = process.env.HOST || "0.0.0.0";
 const UPLOAD_DIR = path.resolve(process.cwd(), "uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -304,6 +307,27 @@ async function startServer() {
   // "http", req.ip menjadi IP proxy, dan cookie secure tidak pernah terpasang.
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
+
+  // Penanda runtime: memudahkan membedakan respons Node dari PHP/frontend saat
+  // memeriksa lewat `curl -I`. Tidak memengaruhi isi API.
+  app.use((_req, res, next) => {
+    res.setHeader("X-Cakra-Runtime", "node");
+    next();
+  });
+
+  // Health-check publik. Diletakkan sebelum middleware CORS agar dapat dipanggil
+  // dari monitoring/curl tanpa header Origin. Jika endpoint ini membalas HTML,
+  // berarti request tidak sampai ke proses Node yang benar.
+  app.get("/api/health", (_req, res) => {
+    res.json({
+      ok: true,
+      service: "cakra-guard-node",
+      build: "2026-12-02",
+      pid: process.pid,
+      uptimeSeconds: Math.round(process.uptime()),
+      time: new Date().toISOString(),
+    });
+  });
 
   app.use((req, res, next) => {
     const origin = req.headers.origin;
@@ -3210,8 +3234,11 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(`Aplikasi Patroli Server listening on http://0.0.0.0:${PORT}`);
+  server.listen(PORT, HOST, () => {
+    console.log(`Aplikasi Patroli Server listening on http://${HOST}:${PORT}`);
+    console.log(
+      `Mode: ${process.env.NODE_ENV === "production" ? "production" : "development"}`,
+    );
   });
 }
 
