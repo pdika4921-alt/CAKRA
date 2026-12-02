@@ -1,6 +1,0 @@
-{
-  "summary": "Rencana implementasi lengkap Aplikasi Patroli: Web App React + Express live dengan Command Center Dark Mode (aksen Emerald & Amber), komponen InkOrbitFeatures sesuai spesifikasi, peta monitoring Leaflet, WebSocket real-time SOS & Chat, kalkulasi Payroll/BPJS/PPh 21 TER & Kasbon, autentikasi RBAC multi-tenant + device binding, serta ekspor skema PostgreSQL/PostGIS siap produksi.",
-  "updatedAt": "2026-11-25T11:33:47.928703274Z",
-  "requestFeedback": true,
-  "userFacing": true
-}

@@ -23,3 +23,6 @@ uploads/
 
 # Arsip sumber duplikat.
 cakra-guard-deployment-source.zip
+
+# Artefak AI Studio lokal.
+.aistudio/
