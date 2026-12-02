@@ -9,6 +9,7 @@ interface DialogProps {
   description?: string;
   children: React.ReactNode;
   maxWidthClass?: string;
+  panelClassName?: string;
 }
 
 export function Dialog({
@@ -18,6 +19,7 @@ export function Dialog({
   description,
   children,
   maxWidthClass = "max-w-xl",
+  panelClassName,
 }: DialogProps) {
   if (!open) return null;
   return (
@@ -31,6 +33,7 @@ export function Dialog({
         className={cn(
           "flex max-h-[90vh] w-full flex-col rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]",
           maxWidthClass,
+          panelClassName,
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-[var(--lp-line)] px-5 py-4">

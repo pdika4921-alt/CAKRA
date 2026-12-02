@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Clock3, Download, MapPin, MessageSquarePlus, Plus, RefreshCw, ShieldCheck, Upload } from "lucide-react";
+import { ArrowLeft, Clock3, Download, MapPin, MessageSquarePlus, Plus, RefreshCw, ShieldCheck, Upload, X } from "lucide-react";
 import {
   AndroidActions,
   AndroidToggleRow,
@@ -85,6 +85,7 @@ export default function IncidentsPage() {
 
   const [commentText, setCommentText] = useState<Record<number, string>>({});
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [photoView, setPhotoView] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [downloadState, setDownloadState] = useState<{
     tone: "success" | "error";
@@ -263,6 +264,7 @@ export default function IncidentsPage() {
   };
 
   const incidentDetailDialog = (
+    <>
     <Dialog
       open={detailId !== null}
       onOpenChange={(open) => {
@@ -279,13 +281,14 @@ export default function IncidentsPage() {
           : "Detail kejadian dan riwayat tindak lanjut."
       }
       maxWidthClass="max-w-2xl"
+      panelClassName="lp-incident-detail-dialog border-slate-200 bg-white text-slate-900"
     >
       {!incidentDetail && detailLoading ? (
-        <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">Memuat kronologi...</p>
+        <p className="py-6 text-center text-sm text-slate-500">Memuat kronologi...</p>
       ) : incidentDetail ? (
         <div className="space-y-4 text-sm">
           {detailFromList ? (
-            <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800" role="status">
+            <p className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600" role="status">
               Menampilkan kronologi dari daftar insiden. Detail penuh aktif setelah backend
               terbaru dijalankan ulang di server.
             </p>
@@ -313,58 +316,66 @@ export default function IncidentsPage() {
             >
               {androidLabel(incidentDetail.severity)}
             </StatusText>
-            <span className="text-[var(--lp-ink-soft)]">
+            <span className="text-slate-500">
               {incidentDetail.category} - {formatTimestampTz(incidentDetail.occurred_at, timezone)}
             </span>
           </div>
 
-          <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
-            <h3 className="mb-1 font-semibold text-[var(--lp-ink)]">Kronologi Kejadian</h3>
-            <p className="whitespace-pre-wrap leading-relaxed text-[var(--lp-ink)]">
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <h3 className="mb-1 font-semibold text-slate-900">Kronologi Kejadian</h3>
+            <p className="whitespace-pre-wrap leading-relaxed text-slate-700">
               {incidentDetail.chronology || "Kronologi belum diisi."}
             </p>
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2">
-            <p className="text-[var(--lp-ink-soft)]">
-              <strong className="text-[var(--lp-ink)]">Pelapor:</strong>{" "}
+            <p className="text-slate-500">
+              <strong className="text-slate-900">Pelapor:</strong>{" "}
               {incidentDetail.reporter_name}
             </p>
-            <p className="text-[var(--lp-ink-soft)]">
-              <strong className="text-[var(--lp-ink)]">Saksi:</strong>{" "}
+            <p className="text-slate-500">
+              <strong className="text-slate-900">Saksi:</strong>{" "}
               {incidentDetail.witnesses || "-"}
             </p>
-            <p className="text-[var(--lp-ink-soft)]">
-              <strong className="text-[var(--lp-ink)]">GPS:</strong>{" "}
+            <p className="text-slate-500">
+              <strong className="text-slate-900">GPS:</strong>{" "}
               <span className="font-mono">
                 {incidentDetail.lat?.toFixed(5)}, {incidentDetail.lng?.toFixed(5)}
               </span>
             </p>
-            <p className="text-[var(--lp-ink-soft)]">
-              <strong className="text-[var(--lp-ink)]">Petugas tindak lanjut:</strong>{" "}
+            <p className="text-slate-500">
+              <strong className="text-slate-900">Petugas tindak lanjut:</strong>{" "}
               {incidentDetail.assignee_name || "-"}
             </p>
           </div>
 
           {parseJsonArray<string>(incidentDetail.photos_json).length ? (
             <div>
-              <h3 className="mb-2 font-semibold text-[var(--lp-ink)]">Foto Bukti</h3>
+              <h3 className="mb-2 font-semibold text-slate-900">Foto Bukti</h3>
               <div className="flex flex-wrap gap-2">
                 {parseJsonArray<string>(incidentDetail.photos_json).map((src, index) => (
-                  <img
+                  <button
                     key={`${src}-${index}`}
-                    src={mediaUrl(src)}
-                    alt={`Bukti insiden ${incidentDetail.id}`}
-                    referrerPolicy="no-referrer"
-                    className="h-24 w-36 rounded border border-[var(--lp-line)] object-cover"
-                  />
+                    type="button"
+                    onClick={() => setPhotoView(mediaUrl(src))}
+                    className="overflow-hidden rounded-lg border border-slate-200 bg-white p-0 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                    aria-label={`Perbesar foto bukti insiden ${incidentDetail.id}`}
+                  >
+                    <img
+                      src={mediaUrl(src)}
+                      alt={`Bukti insiden ${incidentDetail.id}`}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      className="h-24 w-36 object-cover"
+                    />
+                  </button>
                 ))}
               </div>
             </div>
           ) : null}
 
-          <div className="border-t border-[var(--lp-line)] pt-3">
-            <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-[var(--lp-ink)]">
+          <div className="border-t border-slate-200 pt-3">
+            <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-slate-900">
               <Clock3 className="h-4 w-4" /> Riwayat Tindak Lanjut
             </h3>
             {parseJsonArray<IncidentComment>(incidentDetail.comments_json).length ? (
@@ -372,18 +383,18 @@ export default function IncidentsPage() {
                 {parseJsonArray<IncidentComment>(incidentDetail.comments_json).map((comment, index) => (
                   <div
                     key={`${comment.at}-${index}`}
-                    className="rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] p-2"
+                    className="rounded-md border border-slate-200 bg-slate-50 p-2"
                   >
                     <div className="flex flex-wrap justify-between gap-1 text-xs">
-                      <strong className="text-[var(--lp-ink)]">{comment.author}</strong>
-                      <span className="text-[var(--lp-ink-soft)]">{comment.at}</span>
+                      <strong className="text-slate-900">{comment.author}</strong>
+                      <span className="text-slate-500">{comment.at}</span>
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap text-[var(--lp-ink)]">{comment.text}</p>
+                    <p className="mt-1 whitespace-pre-wrap text-slate-700">{comment.text}</p>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-[var(--lp-ink-soft)]">Belum ada tindak lanjut.</p>
+              <p className="text-slate-500">Belum ada tindak lanjut.</p>
             )}
             {user?.role !== "client" ? (
               <div className="mt-3 flex gap-2">
@@ -419,16 +430,43 @@ export default function IncidentsPage() {
           </div>
         </div>
       ) : detailError ? (
-        <div className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-alert-soft)] p-3 text-sm text-[var(--lp-alert-ink)]" role="alert">
+        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
           Gagal memuat detail insiden.{" "}
           {detailErrorObj instanceof Error ? detailErrorObj.message : "Terjadi kesalahan."}
         </div>
       ) : (
-        <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">
+        <p className="py-6 text-center text-sm text-slate-500">
           Pilih insiden untuk melihat kronologi.
         </p>
       )}
     </Dialog>
+
+    {photoView ? (
+      <div
+        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Foto bukti insiden"
+        onClick={() => setPhotoView(null)}
+      >
+        <button
+          type="button"
+          onClick={() => setPhotoView(null)}
+          className="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white/90 text-slate-900 shadow cursor-pointer"
+          aria-label="Tutup foto"
+        >
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+        <img
+          src={photoView}
+          alt="Foto bukti insiden"
+          referrerPolicy="no-referrer"
+          className="max-h-[88vh] max-w-full rounded-lg bg-white object-contain shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        />
+      </div>
+    ) : null}
+    </>
   );
 
   const androidHeaderActions: AndroidActionItem[] = [
@@ -531,7 +569,16 @@ export default function IncidentsPage() {
                       <p className="lp-incident-card-meta"><MapPin aria-hidden="true" /> {inc.site_name} · {formatTimestampTz(inc.occurred_at, timezone)}</p>
                       <div className="lp-incident-card-footer"><span>Pelapor: {inc.reporter_name}</span><button type="button" className="lp-incident-kronologi" onClick={() => setDetailId(inc.id)}>Lihat Kronologi &gt;</button></div>
                     </div>
-                    {photos.length ? <img src={mediaUrl(photos[0])} alt="Bukti" className="lp-incident-thumb" referrerPolicy="no-referrer" /> : null}
+                    {photos.length ? (
+                      <button
+                        type="button"
+                        className="lp-incident-thumb-button"
+                        onClick={() => setPhotoView(mediaUrl(photos[0]))}
+                        aria-label={`Lihat foto bukti ${inc.title}`}
+                      >
+                        <img src={mediaUrl(photos[0])} alt="Bukti" className="lp-incident-thumb" referrerPolicy="no-referrer" loading="lazy" />
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               );

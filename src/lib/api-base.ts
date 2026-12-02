@@ -120,10 +120,15 @@ export function apiUrl(path: string, base: string = getActiveApiBase()): string 
   return `${normalizeBase(base)}/${path.replace(/^\/+/, "")}`;
 }
 
-/** URL file hasil upload (/uploads/...) juga harus diarahkan ke backend. */
+/**
+ * URL file hasil upload (/uploads/...) juga harus diarahkan ke backend.
+ * Path diubah ke /api/uploads/... supaya tetap dilayani saat Nginx hanya
+ * mem-proxy prefix /api/ (sebab /uploads/ bisa jatuh ke SPA fallback).
+ */
 export function mediaUrl(path: string | null | undefined): string {
   if (!path) return "";
-  return apiUrl(path);
+  const normalized = path.replace(/^\/uploads\//, "/api/uploads/");
+  return apiUrl(normalized);
 }
 
 /** Turunkan URL WebSocket dari base API yang sama. */

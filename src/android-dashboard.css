@@ -283,3 +283,23 @@ button.lp-profile-menu-row { cursor:pointer; }
 .lp-kasbon-history .lp-kasbon-item p,
 .lp-kasbon-history .lp-kasbon-item small { margin-top: 2px; }
 .lp-kasbon-history .lp-kasbon-empty { border: 0; }
+
+/* Kronologi insiden: tema putih bersih dan foto dapat diperbesar. */
+.lp-incident-detail-dialog > div:first-child {
+  border-color: #e2e8f0;
+}
+.lp-incident-detail-dialog > div:first-child h3 {
+  color: #0f172a;
+}
+.lp-incident-thumb-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 11px;
+  overflow: hidden;
+  cursor: zoom-in;
+  flex-shrink: 0;
+}
+.lp-incident-thumb-button .lp-incident-thumb {
+  display: block;
+}

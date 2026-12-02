@@ -438,7 +438,7 @@ Cari:
 | Login POST gagal di APK HTTP | Port 80 redirect 301 ke HTTPS | Pastikan `/api/` di port 80 memakai `proxy_pass`, bukan redirect; atau build APK HTTPS |
 | WebSocket gagal | Header `Upgrade` tidak diteruskan | Tambahkan blok `location = /ws` |
 | Upload foto 413 | Body limit Nginx | `client_max_body_size 25m` |
-| Foto 404 | `/uploads/` dilayani folder lain | Proxy `/uploads/` ke Node atau pindahkan file lama |
+| Foto 404 | `/uploads/` dilayani folder lain | Proxy `/uploads/` ke Node atau pindahkan file lama. Aplikasi juga memakai jalur cadangan `/api/uploads/` yang otomatis ikut ter-proxy oleh aturan `/api/` |
 | Data hilang setelah deploy | `data/patroli.db` tertimpa | Restore dari backup `data/` |
 
 ---
