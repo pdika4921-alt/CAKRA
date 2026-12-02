@@ -174,6 +174,14 @@ npm run build
 pm2 restart cakra-api
 ```
 
+Atau jalankan satu perintah yang sudah merangkum semuanya (backup, pull,
+install, build, restart, verifikasi):
+
+```bash
+cd /www/wwwroot/app.teamcakra.com
+sudo bash deploy/node/update.sh
+```
+
 > **Jangan** menjalankan `npm run dev` di VPS. Itu mode development (Vite
 > middleware, tanpa optimasi) dan menyebabkan route tak dikenal dibalas HTML.
 
