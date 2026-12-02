@@ -1,0 +1,1188 @@
+import React, { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, Database, Download, MapPin, Pencil, Plus, RefreshCw, Smartphone, Trash2, UserCheck, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { Input, Select } from "@/components/ui/input";
+import { StatusText } from "@/components/ui/status-text";
+import {
+  AndroidCompactCard,
+  AndroidCompactItem,
+  AndroidCompactList,
+  AndroidPageHeader,
+} from "@/components/dashboard/android-compact";
+import {
+  AndroidActions,
+  AndroidToggleRow,
+  type AndroidActionItem,
+} from "@/components/dashboard/android-controls";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import {
+  formatDeviceLocation,
+  getCurrentDeviceLocation,
+  type DeviceLocation,
+} from "@/lib/device-location";
+import { formatTimestampTz, ROLE_LABELS } from "@/lib/format";
+import { IS_ANDROID_BUILD } from "@/lib/platform";
+import {
+  applyDisplayScale,
+  DISPLAY_SCALES,
+  readDisplayScale,
+  type DisplayScaleId,
+} from "@/lib/display-prefs";
+
+interface AdminUser {
+  id: number;
+  full_name: string;
+  nik: string;
+  raw_nik?: string;
+  email: string;
+  phone?: string;
+  role: string;
+  site_id: number | null;
+  site_name?: string;
+  ptkp_status: string;
+  base_salary: number;
+  approval_status: "approved" | "pending" | "rejected";
+  is_active: number;
+  device_model?: string;
+  device_fingerprint?: string;
+}
+
+interface EditUserForm {
+  id: number;
+  fullName: string;
+  nik: string;
+  email: string;
+  phone: string;
+  role: string;
+  siteId: string;
+  ptkpStatus: string;
+  baseSalary: string;
+  approvalStatus: "approved" | "pending" | "rejected";
+  isActive: boolean;
+  password: string;
+}
+
+interface AdminOverviewResponse {
+  users: AdminUser[];
+  sites: Array<{
+    id: number;
+    code: string;
+    name: string;
+    address: string;
+    timezone: string;
+    lat: number;
+    lng: number;
+    geofence_radius_m: number;
+    location_source?: string | null;
+  }>;
+  auditLogs: Array<{
+    id: number;
+    actor_name: string;
+    action: string;
+    entity_type: string;
+    details: string;
+    created_at: string;
+  }>;
+}
+
+export default function SettingsPage() {
+  const { user, selectedCompanyId, timezone, refreshProfile } = useAuth();
+  const qc = useQueryClient();
+
+  const [tab, setTab] = useState<"users" | "sites" | "audit" | "postgres">("users");
+  const [newUserOpen, setNewUserOpen] = useState(false);
+  const [uName, setUName] = useState("");
+  const [uNik, setUNik] = useState("");
+  const [uEmail, setUEmail] = useState("");
+  const [uPass, setUPass] = useState("");
+  const [uRole, setURole] = useState("guard");
+  const [uSiteId, setUSiteId] = useState("1");
+  const [editingUser, setEditingUser] = useState<EditUserForm | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [displayScale, setDisplayScale] = useState<DisplayScaleId>(() => readDisplayScale());
+
+  const changeDisplayScale = (id: DisplayScaleId) => {
+    setDisplayScale(id);
+    applyDisplayScale(id);
+  };
+
+  const showError = (error: unknown) =>
+    setActionError(error instanceof Error ? error.message : "Aksi gagal. Silakan coba lagi.");
+
+  const openEdit = (u: AdminUser) => {
+    setActionError("");
+    setEditingUser({
+      id: u.id,
+      fullName: u.full_name,
+      nik: u.raw_nik || u.nik,
+      email: u.email,
+      phone: u.phone || "",
+      role: u.role,
+      siteId: u.site_id ? String(u.site_id) : "",
+      ptkpStatus: u.ptkp_status || "TK/0",
+      baseSalary: String(u.base_salary || 5250000),
+      approvalStatus: u.approval_status || "approved",
+      isActive: u.is_active !== 0,
+      password: "",
+    });
+  };
+
+  const setEditField = <K extends keyof EditUserForm>(key: K, value: EditUserForm[K]) =>
+    setEditingUser((prev) => (prev ? { ...prev, [key]: value } : prev));
+
+  const [newSiteOpen, setNewSiteOpen] = useState(false);
+  const [sCode, setSCode] = useState("");
+  const [sName, setSName] = useState("");
+  const [sAddress, setSAddress] = useState("");
+  const [sTz, setSTz] = useState("WIB");
+  const [sRadius, setSRadius] = useState("150");
+  const [siteLocation, setSiteLocation] = useState<DeviceLocation | null>(null);
+  const [siteLocationLoading, setSiteLocationLoading] = useState(false);
+  const [siteLocationError, setSiteLocationError] = useState<string | null>(null);
+  const [siteGpsUpdatingId, setSiteGpsUpdatingId] = useState<number | null>(null);
+  const [siteGpsError, setSiteGpsError] = useState<string | null>(null);
+
+  const captureSiteLocation = async () => {
+    setSiteLocationLoading(true);
+    setSiteLocationError(null);
+    try {
+      setSiteLocation(await getCurrentDeviceLocation());
+    } catch (error) {
+      setSiteLocationError(error instanceof Error ? error.message : "Gagal membaca lokasi.");
+    } finally {
+      setSiteLocationLoading(false);
+    }
+  };
+
+  const markSiteGps = async (siteId: number) => {
+    setSiteGpsUpdatingId(siteId);
+    setSiteGpsError(null);
+    try {
+      const location = await getCurrentDeviceLocation();
+      await apiFetch(`/api/admin/sites/${siteId}/location`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          lat: location.lat,
+          lng: location.lng,
+          accuracyM: location.accuracyM,
+        }),
+      });
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      refreshProfile();
+    } catch (error) {
+      setSiteGpsError(error instanceof Error ? error.message : "Gagal menandai titik site.");
+    } finally {
+      setSiteGpsUpdatingId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (newSiteOpen && !siteLocation && !siteLocationLoading) void captureSiteLocation();
+  }, [newSiteOpen]);
+
+  const { data } = useQuery({
+    queryKey: ["admin-overview", selectedCompanyId],
+    queryFn: () =>
+      apiFetch<AdminOverviewResponse>(
+        `/api/admin/overview?companyId=${selectedCompanyId || ""}`,
+      ),
+  });
+
+  const { data: pgSchema } = useQuery({
+    queryKey: ["postgres-schema"],
+    enabled: tab === "postgres",
+    queryFn: () =>
+      apiFetch<{
+        sql: string;
+        endpoints: Array<{ module: string; method: string; path: string; desc: string }>;
+      }>("/api/architecture/postgres-schema"),
+  });
+
+  const approveUserMutation = useMutation({
+    mutationFn: (vars: { id: number; approvalStatus: "approved" | "rejected" }) =>
+      apiFetch(`/api/admin/users/${vars.id}/approve`, {
+        method: "PATCH",
+        body: JSON.stringify({ approvalStatus: vars.approvalStatus }),
+      }),
+    onSuccess: () => {
+      setActionError("");
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    },
+    onError: showError,
+  });
+
+  const resetDeviceMutation = useMutation({
+    mutationFn: (id: number) =>
+      apiFetch(`/api/admin/users/${id}/reset-device`, { method: "POST" }),
+    onSuccess: () => {
+      setActionError("");
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    },
+    onError: showError,
+  });
+
+  const createUserMutation = useMutation({
+    mutationFn: () =>
+      apiFetch("/api/admin/users", {
+        method: "POST",
+        body: JSON.stringify({
+          companyId: selectedCompanyId,
+          siteId: uRole === "company_admin" ? null : Number(uSiteId),
+          nik: uNik,
+          fullName: uName,
+          email: uEmail,
+          password: uPass,
+          role: uRole,
+        }),
+      }),
+    onSuccess: () => {
+      setNewUserOpen(false);
+      setUName("");
+      setUNik("");
+      setUEmail("");
+      setUPass("");
+      setActionError("");
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    },
+    onError: showError,
+  });
+
+  const updateUserMutation = useMutation({
+    mutationFn: (form: EditUserForm) =>
+      apiFetch(`/api/admin/users/${form.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          companyId: selectedCompanyId,
+          siteId: form.role === "company_admin" ? null : Number(form.siteId) || null,
+          nik: form.nik,
+          fullName: form.fullName,
+          email: form.email,
+          phone: form.phone,
+          role: form.role,
+          ptkpStatus: form.ptkpStatus,
+          baseSalary: Number(form.baseSalary),
+          approvalStatus: form.approvalStatus,
+          isActive: form.isActive,
+          ...(form.password ? { password: form.password } : {}),
+        }),
+      }),
+    onSuccess: () => {
+      setEditingUser(null);
+      setActionError("");
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      refreshProfile();
+    },
+    onError: showError,
+  });
+
+  const deleteUserMutation = useMutation({
+    mutationFn: (u: AdminUser) =>
+      apiFetch(`/api/admin/users/${u.id}`, {
+        method: "DELETE",
+        body: JSON.stringify({ companyId: selectedCompanyId }),
+      }),
+    onSuccess: () => {
+      setActionError("");
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      refreshProfile();
+    },
+    onError: showError,
+  });
+
+  const createSiteMutation = useMutation({
+    mutationFn: () => {
+      if (!siteLocation) return Promise.reject(new Error("Lokasi site wajib diisi."));
+      return apiFetch("/api/admin/sites", {
+        method: "POST",
+        body: JSON.stringify({
+          companyId: selectedCompanyId,
+          code: sCode,
+          name: sName,
+          address: sAddress,
+          timezone: sTz,
+          geofenceRadiusM: Number(sRadius),
+          lat: siteLocation.lat,
+          lng: siteLocation.lng,
+          accuracyM: siteLocation.accuracyM,
+        }),
+      });
+    },
+    onSuccess: () => {
+      setNewSiteOpen(false);
+      setSCode("");
+      setSName("");
+      setSAddress("");
+      setSiteLocation(null);
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      refreshProfile();
+    },
+    onError: (error) =>
+      setSiteLocationError(error instanceof Error ? error.message : "Gagal menyimpan site."),
+  });
+
+  const downloadSql = () => {
+    if (!pgSchema?.sql) return;
+    const blob = new Blob([pgSchema.sql], { type: "application/sql;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "aplikasi_patroli_postgres_postgis.sql";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const isAdmin = user && ["super_admin", "company_admin"].includes(user.role);
+  const copy = (short: string, long: string) => (IS_ANDROID_BUILD ? short : long);
+
+  return (
+    <div className="space-y-6">
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-surface)] px-3 py-2 text-sm text-[var(--lp-alert-ink)]"
+        >
+          {actionError}
+        </div>
+      )}
+      {IS_ANDROID_BUILD ? (
+        <AndroidPageHeader
+          title="Pengaturan"
+          description="Akun, site & audit."
+          actions={
+            <AndroidToggleRow
+              compact
+              label="Tab pengaturan"
+              options={[
+                { id: "users", label: "Akun", active: tab === "users" },
+                { id: "sites", label: "Site", active: tab === "sites" },
+                { id: "audit", label: "Audit", active: tab === "audit" },
+                { id: "postgres", label: "Skema", active: tab === "postgres" },
+              ]}
+              onToggle={(id) => setTab(id as typeof tab)}
+            />
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
+              Administrasi RBAC, Device Binding & Skema PostgreSQL/PostGIS
+            </h1>
+            <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
+              Kelola personel, persetujuan registrasi mandiri, reset perangkat 1:1, audit log, dan
+              ekspor DDL produksi.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1">
+            {[
+              { id: "users", label: "Pengguna & Device" },
+              { id: "sites", label: "Site & Geofence" },
+              { id: "audit", label: "Audit Log" },
+              { id: "postgres", label: "Skema PostgreSQL/PostGIS" },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id as typeof tab)}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${
+                  tab === t.id
+                    ? "bg-[var(--lp-navy)] text-[var(--lp-surface)]"
+                    : "text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {IS_ANDROID_BUILD && (
+        <AndroidCompactCard
+          title="Ukuran Tampilan"
+          description="Atur besar teks dan ikon aplikasi."
+        >
+          <div
+            className="grid grid-cols-2 gap-1.5"
+            role="radiogroup"
+            aria-label="Ukuran tampilan aplikasi"
+          >
+            {DISPLAY_SCALES.map((option) => {
+              const active = displayScale === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => changeDisplayScale(option.id)}
+                  className={`flex cursor-pointer flex-col items-start gap-0.5 rounded-[var(--lp-radius-control)] border px-2.5 py-2 text-left transition-none ${
+                    active
+                      ? "border-[var(--lp-navy)] bg-[var(--lp-navy)] text-[var(--lp-surface)]"
+                      : "border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]"
+                  }`}
+                >
+                  <span className="text-[12px] font-semibold">{option.label}</span>
+                  <span
+                    className={`text-[10.5px] ${
+                      active ? "text-white/80" : "text-[var(--lp-ink-soft)]"
+                    }`}
+                  >
+                    {option.description}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-[10.5px] text-[var(--lp-ink-soft)]">
+            Perubahan langsung tersimpan di perangkat ini.
+          </p>
+        </AndroidCompactCard>
+      )}
+
+      {tab === "users" &&
+        (IS_ANDROID_BUILD ? (
+          <AndroidCompactCard
+            title="Pengguna"
+            description="Setujui & reset perangkat."
+            actions={
+              isAdmin ? (
+                <AndroidActions
+                  compact
+                  actions={[
+                    {
+                      id: "new-user",
+                      label: "Tambah",
+                      ariaLabel: "Tambah akun",
+                      icon: <Plus className="h-4 w-4" />,
+                      tone: "primary",
+                      onClick: () => setNewUserOpen(true),
+                    },
+                  ]}
+                />
+              ) : undefined
+            }
+          >
+            <AndroidCompactList label="Daftar pengguna">
+              {data?.users.map((u) => {
+                const actions: AndroidActionItem[] = [
+                  ...(u.approval_status === "pending" && isAdmin
+                    ? [
+                        {
+                          id: `approve-${u.id}`,
+                          label: "Setujui",
+                          ariaLabel: `Setujui ${u.full_name}`,
+                          icon: <Check className="h-4 w-4" />,
+                          tone: "primary" as const,
+                          onClick: () =>
+                            approveUserMutation.mutate({
+                              id: u.id,
+                              approvalStatus: "approved",
+                            }),
+                        },
+                        {
+                          id: `reject-${u.id}`,
+                          label: "Tolak",
+                          ariaLabel: `Tolak ${u.full_name}`,
+                          icon: <X className="h-4 w-4" />,
+                          tone: "secondary" as const,
+                          onClick: () =>
+                            approveUserMutation.mutate({
+                              id: u.id,
+                              approvalStatus: "rejected",
+                            }),
+                        },
+                      ]
+                    : []),
+                  ...(u.device_model
+                    ? [
+                        {
+                          id: `reset-${u.id}`,
+                          label: "Reset",
+                          ariaLabel: `Reset perangkat ${u.full_name}`,
+                          icon: <UserCheck className="h-4 w-4" />,
+                          tone: "secondary" as const,
+                          onClick: () => resetDeviceMutation.mutate(u.id),
+                        },
+                      ]
+                    : []),
+                  ...(isAdmin && u.role !== "super_admin"
+                    ? [
+                        {
+                          id: `edit-${u.id}`,
+                          label: "Edit",
+                          ariaLabel: `Edit ${u.full_name}`,
+                          icon: <Pencil className="h-4 w-4" />,
+                          tone: "secondary" as const,
+                          disabled: updateUserMutation.isPending,
+                          onClick: () => openEdit(u),
+                        },
+                      ]
+                    : []),
+                  ...(isAdmin && u.role !== "super_admin" && u.id !== user?.id
+                    ? [
+                        {
+                          id: `delete-${u.id}`,
+                          label: "Hapus",
+                          ariaLabel: `Hapus ${u.full_name}`,
+                          icon: <Trash2 className="h-4 w-4" />,
+                          tone: "alert" as const,
+                          disabled: deleteUserMutation.isPending,
+                          onClick: () => {
+                            const ok = window.confirm(
+                              `Hapus akun ${u.full_name} (${u.email})? Data terkait ikut terhapus.`,
+                            );
+                            if (ok) deleteUserMutation.mutate(u);
+                          },
+                        },
+                      ]
+                    : []),
+                ];
+                return (
+                  <AndroidCompactItem
+                    key={u.id}
+                    title={u.full_name}
+                    meta={`${u.email} · ${u.site_name || "Semua Site"}`}
+                    summary={`${ROLE_LABELS[u.role] || u.role} · ${
+                      u.device_model || "Belum terikat"
+                    }`}
+                    status={
+                      <StatusText
+                        tone={
+                          u.approval_status === "approved"
+                            ? "emerald"
+                            : u.approval_status === "pending"
+                              ? "amber"
+                              : "red"
+                        }
+                      >
+                        {u.approval_status.toUpperCase()}
+                      </StatusText>
+                    }
+                  >
+                    {actions.length ? <AndroidActions compact actions={actions} /> : null}
+                  </AndroidCompactItem>
+                );
+              })}
+            </AndroidCompactList>
+          </AndroidCompactCard>
+        ) : (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-4">
+            <div>
+              <CardTitle>
+                {copy("Pengguna", "Daftar Pengguna & Ikatan Perangkat (1 Akun = 1 Perangkat)")}
+              </CardTitle>
+              <CardDescription>
+                {copy(
+                  "Setujui & reset perangkat.",
+                  "Setujui registrasi mandiri atau reset ikatan perangkat saat petugas mengganti ponsel.",
+                )}
+              </CardDescription>
+            </div>
+            {isAdmin && (
+              <Button size="sm" onClick={() => setNewUserOpen(true)}>
+                <Plus className="h-4 w-4" />
+                <span>{copy("Tambah", "Tambah Akun")}</span>
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
+                <tr>
+                  <th className="py-2 pr-3 font-medium">{copy("Nama", "Nama / NIK")}</th>
+                  <th className="py-2 pr-3 font-medium">{copy("Role", "Role & Site")}</th>
+                  <th className="py-2 pr-3 font-medium">
+                    {copy("Perangkat", "Perangkat Terikat")}
+                  </th>
+                  <th className="py-2 pr-3 font-medium">Status</th>
+                  <th className="py-2 font-medium text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--lp-line)]">
+                {data?.users.map((u) => (
+                  <tr key={u.id}>
+                    <td className="py-2.5 pr-3">
+                      <div className="font-medium">{u.full_name}</div>
+                      <div className="font-mono text-sm text-[var(--lp-ink-soft)]">
+                        {u.email} · {u.nik}
+                      </div>
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <div>{ROLE_LABELS[u.role] || u.role}</div>
+                      <div className="text-sm text-[var(--lp-ink-soft)]">{u.site_name || "Semua Site"}</div>
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono text-sm">
+                      {u.device_model ? (
+                        <span className="inline-flex items-center gap-1 text-[var(--lp-safe-ink)]">
+                          <Smartphone className="h-3.5 w-3.5" />
+                          {u.device_model}
+                        </span>
+                      ) : (
+                        <span className="text-[var(--lp-ink-soft)]">Belum terikat</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <StatusText
+                        tone={
+                          u.approval_status === "approved"
+                            ? "emerald"
+                            : u.approval_status === "pending"
+                              ? "amber"
+                              : "red"
+                        }
+                      >
+                        {u.approval_status.toUpperCase()}
+                      </StatusText>
+                    </td>
+                    <td className="py-2.5 text-right space-x-1">
+                      {u.approval_status === "pending" && isAdmin && (
+                        <>
+                          <Button
+                            size="sm"
+                            className="h-9 px-2 text-sm"
+                            onClick={() =>
+                              approveUserMutation.mutate({ id: u.id, approvalStatus: "approved" })
+                            }
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Setujui</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-9 px-2 text-sm"
+                            onClick={() =>
+                              approveUserMutation.mutate({ id: u.id, approvalStatus: "rejected" })
+                            }
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      )}
+                      {u.device_model && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-9 px-2 text-sm"
+                          onClick={() => resetDeviceMutation.mutate(u.id)}
+                        >
+                          <UserCheck className="h-3.5 w-3.5" />
+                          <span>{copy("Reset", "Reset Device")}</span>
+                        </Button>
+                      )}
+                      {isAdmin && u.role !== "super_admin" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-9 px-2 text-sm"
+                          disabled={updateUserMutation.isPending}
+                          onClick={() => openEdit(u)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>Edit</span>
+                        </Button>
+                      )}
+                      {isAdmin && u.role !== "super_admin" && u.id !== user?.id && (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="h-9 px-2 text-sm"
+                          disabled={deleteUserMutation.isPending}
+                          onClick={() => {
+                            const ok = window.confirm(
+                              `Hapus akun ${u.full_name} (${u.email})? Data absensi, patroli, laporan, dan penggajian yang terkait ikut terhapus. Aksi ini tidak dapat dibatalkan.`,
+                            );
+                            if (ok) deleteUserMutation.mutate(u);
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus</span>
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+        ))}
+
+      {tab === "sites" && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-4">
+            <div>
+              <CardTitle>{copy("Site", "Site & Geofence Radius")}</CardTitle>
+              <CardDescription>
+                {copy("Radius & zona waktu.", "Isolasi lokasi beserta zona waktu masing-masing site")}
+              </CardDescription>
+            </div>
+            {isAdmin && (
+              <Button size="sm" onClick={() => setNewSiteOpen(true)}>
+                <Plus className="h-4 w-4" />
+                <span>{copy("Tambah", "Tambah Site")}</span>
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {siteGpsError && (
+              <p
+                className="sm:col-span-2 text-sm text-[var(--lp-alert-ink)]"
+                role="alert"
+              >
+                {siteGpsError}
+              </p>
+            )}
+            {data?.sites.map((s) => (
+              <div
+                key={s.id}
+                className="rounded-lg border border-[var(--lp-line)] p-4 text-sm space-y-1"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-bold text-[var(--lp-safe-ink)]">
+                    {s.code}
+                  </span>
+                  <span className="font-mono text-[var(--lp-ink-soft)]">
+                    {s.timezone} · Radius {s.geofence_radius_m}m
+                  </span>
+                </div>
+                <p className="text-sm font-semibold">{s.name}</p>
+                <p className="text-[var(--lp-ink-soft)]">{s.address}</p>
+                <p className="font-mono text-sm text-[var(--lp-ink-soft)]">
+                  {s.location_source === "device_gps"
+                    ? `${s.lat.toFixed(6)}, ${s.lng.toFixed(6)}`
+                    : copy("Belum ada titik", "Titik belum ditandai dari GPS")}
+                </p>
+                {isAdmin && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void markSiteGps(s.id)}
+                    disabled={siteGpsUpdatingId === s.id}
+                  >
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {siteGpsUpdatingId === s.id
+                        ? "Mencari GPS..."
+                        : s.location_source === "device_gps"
+                          ? copy("Perbarui", "Perbarui Titik GPS")
+                          : copy("Tandai", "Tandai Titik GPS")}
+                    </span>
+                  </Button>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "audit" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{copy("Audit", "Audit Log Sistem")}</CardTitle>
+            <CardDescription>
+              {copy(
+                "Rekaman aksi sistem.",
+                "Rekaman permanen aksi autentikasi, koreksi absensi, payroll, dan device reset",
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="divide-y divide-[var(--lp-line)] text-sm">
+            {data?.auditLogs.map((a) => (
+              <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div>
+                  <strong>{a.actor_name}</strong> ·{" "}
+                  <span className="font-mono text-[var(--lp-safe-ink)]">
+                    {a.action}
+                  </span>
+                  <p className="text-[var(--lp-ink-soft)]">{a.details}</p>
+                </div>
+                <span className="font-mono text-sm text-[var(--lp-ink-soft)]">
+                  {formatTimestampTz(a.created_at, timezone)}
+                </span>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === "postgres" && (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Database className="h-4 w-4 text-[var(--lp-safe-ink)]" />
+                  <span>
+                    {copy(
+                      "Skema SQL",
+                      "Ekspor Skema PostgreSQL 16 + PostGIS 3.4 & Kontrak API Laravel",
+                    )}
+                  </span>
+                </CardTitle>
+                <CardDescription>
+                  {copy(
+                    "DDL & endpoint API.",
+                    "Mencakup tipe spasial GEOGRAPHY(POINT/POLYGON), indeks GiST, partisi tabel location_tracks, serta enkripsi kolom sensitif (UU PDP).",
+                  )}
+                </CardDescription>
+              </div>
+              <Button size="sm" onClick={downloadSql} disabled={!pgSchema?.sql}>
+                <Download className="h-4 w-4" />
+                <span>{copy("Unduh SQL", "Unduh File .SQL")}</span>
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <pre className="max-h-96 overflow-auto rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-4 font-mono text-sm text-[var(--lp-ink)]">
+                {pgSchema?.sql || "Memuat skema PostgreSQL..."}
+              </pre>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                {copy("Endpoint API", "Daftar Endpoint REST API Produksi (Laravel Sanctum)")}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
+                  <tr>
+                    <th className="py-2 pr-3">Modul</th>
+                    <th className="py-2 pr-3">Method</th>
+                    <th className="py-2 pr-3">Endpoint</th>
+                    <th className="py-2">Deskripsi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--lp-line)]">
+                  {pgSchema?.endpoints.map((ep, idx) => (
+                    <tr key={idx}>
+                      <td className="py-2 pr-3 font-medium">{ep.module}</td>
+                      <td className="py-2 pr-3 font-mono text-[var(--lp-amber-ink)]">{ep.method}</td>
+                      <td className="py-2 pr-3 font-mono text-[var(--lp-safe-ink)]">{ep.path}</td>
+                      <td className="py-2 text-[var(--lp-ink-soft)]">{ep.desc}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Create User Modal */}
+      <Dialog
+        open={newUserOpen}
+        onOpenChange={setNewUserOpen}
+        title={copy("Akun Baru", "Tambah Pengguna Baru")}
+      >
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block font-medium">{copy("Nama", "Nama Lengkap")}</label>
+              <Input value={uName} onChange={(e) => setUName(e.target.value)} />
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">{copy("NIK", "NIK (16 Digit)")}</label>
+              <Input value={uNik} onChange={(e) => setUNik(e.target.value)} />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">Email</label>
+            <Input type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block font-medium">{copy("Role", "Role RBAC")}</label>
+              <Select value={uRole} onChange={(e) => setURole(e.target.value)}>
+                <option value="guard">Petugas / Satpam</option>
+                <option value="supervisor">Supervisor / Danru</option>
+                <option value="company_admin">Admin Perusahaan</option>
+                <option value="client">Klien (Read-Only)</option>
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">{copy("Site", "Site Penugasan")}</label>
+              <Select value={uSiteId} onChange={(e) => setUSiteId(e.target.value)}>
+                {data?.sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">
+              {copy("Sandi (min. 8)", "Kata Sandi Awal (min. 8 karakter)")}
+            </label>
+            <Input type="password" value={uPass} onChange={(e) => setUPass(e.target.value)} />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setNewUserOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => createUserMutation.mutate()}
+              disabled={!uName || !uEmail || uPass.length < 8}
+            >
+              {copy("Simpan", "Simpan Akun")}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Edit User Modal */}
+      <Dialog
+        open={editingUser !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingUser(null);
+        }}
+        title={copy("Edit Akun", "Edit Pengguna")}
+      >
+        {editingUser && (
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block font-medium">{copy("Nama", "Nama Lengkap")}</label>
+                <Input
+                  value={editingUser.fullName}
+                  onChange={(e) => setEditField("fullName", e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">{copy("NIK", "NIK (16 Digit)")}</label>
+                <Input
+                  value={editingUser.nik}
+                  onChange={(e) => setEditField("nik", e.target.value)}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">Email</label>
+              <Input
+                type="email"
+                value={editingUser.email}
+                onChange={(e) => setEditField("email", e.target.value)}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block font-medium">Telepon</label>
+                <Input
+                  value={editingUser.phone}
+                  onChange={(e) => setEditField("phone", e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">{copy("Role", "Role RBAC")}</label>
+                <Select
+                  value={editingUser.role}
+                  disabled={editingUser.id === user?.id}
+                  onChange={(e) => {
+                    const role = e.target.value;
+                    setEditingUser((prev) =>
+                      prev ? { ...prev, role, siteId: role === "company_admin" ? "" : prev.siteId } : prev,
+                    );
+                  }}
+                >
+                  <option value="guard">Petugas / Satpam</option>
+                  <option value="supervisor">Supervisor / Danru</option>
+                  <option value="company_admin">Admin Perusahaan</option>
+                  <option value="client">Klien (Read-Only)</option>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block font-medium">{copy("Site", "Site Penugasan")}</label>
+                <Select
+                  value={editingUser.role === "company_admin" ? "" : editingUser.siteId}
+                  disabled={editingUser.role === "company_admin"}
+                  onChange={(e) => setEditField("siteId", e.target.value)}
+                >
+                  <option value="">Tanpa site</option>
+                  {data?.sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">{copy("Status", "Status Persetujuan")}</label>
+                <Select
+                  value={editingUser.approvalStatus}
+                  onChange={(e) =>
+                    setEditField(
+                      "approvalStatus",
+                      e.target.value as EditUserForm["approvalStatus"],
+                    )
+                  }
+                >
+                  <option value="approved">Disetujui</option>
+                  <option value="pending">Menunggu</option>
+                  <option value="rejected">Ditolak</option>
+                </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block font-medium">{copy("PTKP", "Status PTKP")}</label>
+                <Input
+                  value={editingUser.ptkpStatus}
+                  onChange={(e) => setEditField("ptkpStatus", e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">{copy("Gaji Pokok", "Gaji Pokok (Rp)")}</label>
+                <Input
+                  type="number"
+                  value={editingUser.baseSalary}
+                  onChange={(e) => setEditField("baseSalary", e.target.value)}
+                />
+              </div>
+            </div>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="h-3.5 w-3.5 accent-[var(--lp-navy)]"
+                checked={editingUser.isActive}
+                disabled={editingUser.id === user?.id}
+                onChange={(e) => setEditField("isActive", e.target.checked)}
+              />
+              <span className="font-medium">Akun aktif</span>
+            </label>
+            <div>
+              <label className="mb-1 block font-medium">
+                {copy("Sandi Baru", "Kata Sandi Baru (opsional, kosongkan jika tidak diubah)")}
+              </label>
+              <Input
+                type="password"
+                value={editingUser.password}
+                onChange={(e) => setEditField("password", e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditingUser(null)}
+              >
+                Batal
+              </Button>
+              <Button
+                size="sm"
+                disabled={
+                  !editingUser.fullName ||
+                  !editingUser.nik ||
+                  !editingUser.email ||
+                  (editingUser.password !== "" && editingUser.password.length < 8) ||
+                  updateUserMutation.isPending
+                }
+                onClick={() => updateUserMutation.mutate(editingUser)}
+              >
+                {copy("Simpan", "Simpan Perubahan")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {/* Create Site Modal */}
+      <Dialog
+        open={newSiteOpen}
+        onOpenChange={setNewSiteOpen}
+        title={copy("Site Baru", "Tambah Site / Geofence Baru")}
+      >
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block font-medium">{copy("Kode", "Kode Site")}</label>
+              <Input placeholder="SBY-PERAK" value={sCode} onChange={(e) => setSCode(e.target.value)} />
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">Zona Waktu</label>
+              <Select value={sTz} onChange={(e) => setSTz(e.target.value)}>
+                <option value="WIB">WIB</option>
+                <option value="WITA">WITA</option>
+                <option value="WIT">WIT</option>
+              </Select>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">Nama Site</label>
+            <Input placeholder="Pelabuhan Tanjung Perak" value={sName} onChange={(e) => setSName(e.target.value)} />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">Alamat</label>
+            <Input value={sAddress} onChange={(e) => setSAddress(e.target.value)} />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">
+              {copy("Radius (m)", "Radius Geofence (meter)")}
+            </label>
+            <Input type="number" value={sRadius} onChange={(e) => setSRadius(e.target.value)} />
+          </div>
+          <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">
+                {copy("Titik GPS", "Titik Pusat Site (GPS Perangkat)")}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void captureSiteLocation()}
+                disabled={siteLocationLoading}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{siteLocationLoading ? "Mencari..." : copy("Ulangi", "Ambil Ulang")}</span>
+              </Button>
+            </div>
+            {siteLocation ? (
+              <p className="mt-2 font-mono text-sm text-[var(--lp-ink-soft)]">
+                <MapPin className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                {formatDeviceLocation(siteLocation)}
+              </p>
+            ) : (
+              <p className="mt-2 text-[var(--lp-ink-soft)]">
+                {siteLocationLoading
+                  ? copy("Mencari GPS...", "Mengambil koordinat GPS...")
+                  : copy("Belum ada GPS.", "Lokasi belum tersedia.")}
+              </p>
+            )}
+            {siteLocationError && (
+              <p className="mt-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
+                {siteLocationError}
+              </p>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setNewSiteOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => createSiteMutation.mutate()}
+              disabled={!sCode || !sName || !siteLocation || createSiteMutation.isPending}
+            >
+              {copy("Simpan", "Simpan Site")}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  );
+}

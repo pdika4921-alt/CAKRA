@@ -1,0 +1,841 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Settings } from "lucide-react";
+import { AndroidPageHeader } from "@/components/dashboard/android-compact";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { Input, Select } from "@/components/ui/input";
+import { StatusText } from "@/components/ui/status-text";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { formatRupiah } from "@/lib/format";
+import { IS_ANDROID_BUILD } from "@/lib/platform";
+
+function formatThousands(raw: string): string {
+  const digits = String(raw ?? "").replace(/[^\d]/g, "");
+  if (!digits) return "";
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+interface RupiahInputProps {
+  value: string;
+  onChange: (raw: string) => void;
+  onCommit?: (raw: string) => void;
+  disabled?: boolean;
+  className?: string;
+  prefix?: string;
+}
+
+function RupiahInput({ value, onChange, onCommit, disabled, className, prefix }: RupiahInputProps) {
+  return (
+    <span className={`lp-payroll-input-wrap ${className || ""}`}>
+      {prefix !== "" ? <span className="lp-payroll-input-prefix">{prefix ?? "Rp"}</span> : null}
+      <input
+        inputMode="numeric"
+        value={formatThousands(value)}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, ""))}
+        onBlur={() => onCommit?.(value)}
+      />
+    </span>
+  );
+}
+
+interface PayrollSettings {
+  id: number;
+  hari_kerja_standar: number;
+  tarif_lembur_default: number;
+  persen_bpjs_kesehatan: number;
+  persen_bpjs_tk: number;
+  progresif_tier_1: number;
+  progresif_tier_2: number;
+  progresif_tier_3: number;
+  batas_maksimal_kasbon_persen: number;
+}
+
+interface MasterGaji {
+  user_id: number;
+  full_name: string;
+  site_id: number | null;
+  role: string;
+  jabatan: "Anggota" | "Danru";
+  gaji_pokok: number;
+  tarif_lembur_per_jam: number;
+  ikut_bpjs: number;
+  potongan_bpjs_tetap: number;
+}
+
+interface PayrollPeriod {
+  id: number;
+  bulan: string;
+  tahun: number;
+  site_lokasi: string;
+  status: "DRAFT" | "FINAL";
+  created_at: string;
+}
+
+interface PayrollDetail {
+  id: number;
+  payroll_id: number;
+  user_id: number;
+  full_name: string;
+  jabatan: string;
+  gaji_pokok: number;
+  ikut_bpjs: number;
+  total_hadir: number;
+  gaji_absen: number;
+  total_jam_lembur: number;
+  nominal_lembur: number;
+  tunjangan_progresif: number;
+  potongan_bpjs: number;
+  potongan_kasbon: number;
+  total_thp: number;
+}
+
+export default function PayrollV2Page() {
+  const navigate = useNavigate();
+  const { user, sites, selectedCompanyId } = useAuth();
+  const qc = useQueryClient();
+
+  const [bulan, setBulan] = useState(String(new Date().getMonth() + 1));
+  const [tahun, setTahun] = useState(String(new Date().getFullYear()));
+  const [siteId, setSiteId] = useState("");
+  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [masterOpen, setMasterOpen] = useState(false);
+
+  const {
+    data: settingsRaw,
+    isError: settingsError,
+    error: settingsErrorObj,
+  } = useQuery({
+    queryKey: ["payroll-v2-settings"],
+    queryFn: () => apiFetch<PayrollSettings>("/api/payroll/v2/settings"),
+  });
+
+  const { data: masterGajiRaw, isError: masterGajiError } = useQuery({
+    queryKey: ["payroll-v2-master-gaji", selectedCompanyId],
+    queryFn: () => apiFetch<MasterGaji[]>(`/api/payroll/v2/master-gaji?companyId=${selectedCompanyId || ""}`),
+  });
+
+  const { data: periodsRaw, isError: periodsError } = useQuery({
+    queryKey: ["payroll-v2-periods"],
+    queryFn: () => apiFetch<PayrollPeriod[]>("/api/payroll/v2/periods"),
+  });
+
+  const { data: detailData, isError: detailsError } = useQuery({
+    queryKey: ["payroll-v2-details", selectedPeriodId],
+    queryFn: () => apiFetch<{ period: PayrollPeriod; details: PayrollDetail[] }>(`/api/payroll/v2/periods/${selectedPeriodId}/details`),
+    enabled: selectedPeriodId !== null,
+  });
+
+  // Normalisasi: API bisa saja mengembalikan bentuk tak terduga. Jangan biarkan
+  // `.map` / properti dipanggil pada nilai yang bukan array/objek.
+  const settings = settingsRaw && !Array.isArray(settingsRaw) && typeof settingsRaw === "object" ? settingsRaw : undefined;
+  const masterGaji: MasterGaji[] = Array.isArray(masterGajiRaw) ? masterGajiRaw : [];
+  const periods: PayrollPeriod[] = Array.isArray(periodsRaw) ? periodsRaw : [];
+  const details: PayrollDetail[] = Array.isArray(detailData?.details) ? detailData!.details : [];
+  const period = detailData?.period ?? undefined;
+  const siteList = Array.isArray(sites) ? sites : [];
+
+  const dataError = settingsError || masterGajiError || periodsError || detailsError;
+  const dataErrorMessage =
+    (settingsErrorObj as Error | null)?.message ||
+    "Sebagian data payroll gagal dimuat dari server.";
+
+  const [draftInputs, setDraftInputs] = useState<Record<number, { tunjangan: string; kasbon: string }>>({});
+  const [savedId, setSavedId] = useState<number | null>(null);
+  const saveTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const [openCard, setOpenCard] = useState<number | null>(null);
+
+  // Otomatis pilih periode terbaru agar data payroll langsung tampil saat
+  // halaman dibuka (tanpa harus klik periode dulu).
+  useEffect(() => {
+    if (selectedPeriodId === null && periods.length > 0) {
+      setSelectedPeriodId(periods[0].id);
+    }
+  }, [periods, selectedPeriodId]);
+
+  const getInput = (d: PayrollDetail) => draftInputs[d.id] || {
+    tunjangan: String(d.tunjangan_progresif),
+    kasbon: String(d.potongan_kasbon),
+  };
+
+  const updateDetailMutation = useMutation({
+    mutationFn: (vars: { id: number; tunjangan: string; kasbon: string }) =>
+      apiFetch(`/api/payroll/v2/details/${vars.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          tunjangan_progresif: Number(vars.tunjangan || 0),
+          potongan_kasbon: Number(vars.kasbon || 0),
+        }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] }),
+  });
+
+  const generateMutation = useMutation({
+    mutationFn: () =>
+      apiFetch("/api/payroll/v2/periods", {
+        method: "POST",
+        body: JSON.stringify({ bulan, tahun: Number(tahun), site_lokasi: siteId }),
+      }),
+    onSuccess: (res: any) => {
+      qc.invalidateQueries({ queryKey: ["payroll-v2-periods"] });
+      setSelectedPeriodId(res.id);
+    },
+  });
+
+  const finalizeMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/payroll/v2/periods/${selectedPeriodId}/finalize`, { method: "POST" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] }),
+  });
+
+  const updateSettingsMutation = useMutation({
+    mutationFn: (vars: Partial<PayrollSettings>) =>
+      apiFetch("/api/payroll/v2/settings", { method: "PUT", body: JSON.stringify(vars) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll-v2-settings"] }),
+  });
+
+  const updateMasterMutation = useMutation({
+    mutationFn: (vars: { user_id: number; jabatan: string; gaji_pokok: string; tarif_lembur_per_jam: string; ikut_bpjs: boolean }) =>
+      apiFetch(`/api/payroll/v2/master-gaji/${vars.user_id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          jabatan: vars.jabatan,
+          gaji_pokok: Number(vars.gaji_pokok || 0),
+          tarif_lembur_per_jam: Number(vars.tarif_lembur_per_jam || 0),
+          ikut_bpjs: vars.ikut_bpjs,
+        }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll-v2-master-gaji", selectedCompanyId] }),
+  });
+
+  const totals = useMemo(() => {
+    let thp = 0;
+    let lembur = 0;
+    let kasbon = 0;
+    for (const d of details) {
+      thp += d.total_thp;
+      lembur += d.nominal_lembur;
+      kasbon += d.potongan_kasbon;
+    }
+    return { thp, lembur, kasbon };
+  }, [details]);
+
+  if (IS_ANDROID_BUILD) {
+    const isFinal = period?.status === "FINAL";
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    const periodLabel = period
+      ? `${period.bulan} ${period.tahun} · ${period.site_lokasi || "Semua Site"}`
+      : `${monthNames[Number(bulan) - 1] || bulan} ${tahun}`;
+
+    const handleSaveDetail = (d: PayrollDetail) => {
+      const input = getInput(d);
+      updateDetailMutation.mutate({ id: d.id, tunjangan: input.tunjangan, kasbon: input.kasbon });
+    };
+
+    const scheduleSave = (d: PayrollDetail, next: { tunjangan: string; kasbon: string }) => {
+      if (isFinal) return;
+      if (saveTimers.current[d.id]) clearTimeout(saveTimers.current[d.id]);
+      saveTimers.current[d.id] = setTimeout(() => {
+        updateDetailMutation.mutate({ id: d.id, tunjangan: next.tunjangan, kasbon: next.kasbon }, {
+          onSuccess: () => {
+            setSavedId(d.id);
+            setTimeout(() => setSavedId((cur) => (cur === d.id ? null : cur)), 1500);
+          },
+        });
+      }, 500);
+    };
+
+    return (
+      <div className="lp-payroll-shell">
+        {/* Header */}
+        <header className="lp-payroll-topbar">
+          <button
+            type="button"
+            className="lp-payroll-back"
+            aria-label="Kembali"
+            onClick={() => navigate("/dashboard")}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </button>
+          <div className="lp-payroll-title-wrap">
+            <h1 className="lp-payroll-title">Payroll & Slip Gaji</h1>
+            <p className="lp-payroll-subtitle">Penggajian otomatis & acuan nilai</p>
+          </div>
+          <button
+            type="button"
+            className="lp-payroll-settings-btn"
+            aria-label="Acuan Nilai"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings aria-hidden="true" />
+            <span>Acuan Nilai</span>
+          </button>
+        </header>
+
+        {/* Hero Summary Card */}
+        <div className="lp-payroll-hero">
+          <div className="lp-payroll-hero-top">
+            <span className="lp-payroll-hero-label">Total Pengeluaran THP</span>
+            <span className={`lp-payroll-hero-badge ${isFinal ? "is-final" : "is-draft"}`}>
+              {isFinal ? "FINAL" : "DRAFT"}
+            </span>
+          </div>
+          <p className="lp-payroll-hero-amount">{formatRupiah(totals.thp)}</p>
+          <p className="lp-payroll-hero-period">Periode: {periodLabel}</p>
+          <div className="lp-payroll-hero-metrics">
+            <div className="lp-payroll-hero-metric">
+              <span className="lp-payroll-hero-metric-label">Total Lembur</span>
+              <span className="lp-payroll-hero-metric-value">{formatRupiah(totals.lembur)}</span>
+            </div>
+            <div className="lp-payroll-hero-metric">
+              <span className="lp-payroll-hero-metric-label">Total Kasbon</span>
+              <span className="lp-payroll-hero-metric-value">{formatRupiah(totals.kasbon)}</span>
+            </div>
+            <div className="lp-payroll-hero-metric">
+              <span className="lp-payroll-hero-metric-label">Personel</span>
+              <span className="lp-payroll-hero-metric-value">{details.length}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Filter & Aksi */}
+        <div className="lp-payroll-filter-card">
+          <div className="lp-payroll-filter-row">
+            <div className="lp-payroll-filter-field">
+              <label className="lp-payroll-filter-label">Periode</label>
+              <select
+                className="lp-payroll-select"
+                value={selectedPeriodId ?? ""}
+                onChange={(e) => setSelectedPeriodId(e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">Pilih periode</option>
+                {periods.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.bulan}/{p.tahun} · {p.status}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="lp-payroll-filter-field">
+              <label className="lp-payroll-filter-label">Site</label>
+              <select
+                className="lp-payroll-select"
+                value={siteId}
+                onChange={(e) => setSiteId(e.target.value)}
+              >
+                <option value="">Semua site</option>
+                {siteList.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="lp-payroll-add-period"
+            onClick={() => generateMutation.mutate()}
+            disabled={generateMutation.isPending}
+          >
+            + Periode Baru
+          </button>
+          <div className="lp-payroll-filter-row">
+            <button
+              type="button"
+              className="lp-payroll-btn-outline"
+              onClick={() => generateMutation.mutate()}
+              disabled={generateMutation.isPending}
+            >
+              {generateMutation.isPending ? "Menarik..." : "Tarik Absensi"}
+            </button>
+            <button
+              type="button"
+              className="lp-payroll-btn-solid"
+              onClick={() => (isFinal ? null : finalizeMutation.mutate())}
+              disabled={isFinal || finalizeMutation.isPending || !selectedPeriodId}
+            >
+              {isFinal ? "Dikunci" : "Finalisasi & Kunci"}
+            </button>
+          </div>
+        </div>
+
+        {/* Card list */}
+        {selectedPeriodId && details.length > 0 && (
+          <div className="lp-payroll-card-list">
+            {details.map((d) => {
+              const input = getInput(d);
+              const batas = Math.round(d.gaji_pokok * 0.4);
+              const kasbonNum = Number(input.kasbon || 0);
+              const overLimit = kasbonNum > batas;
+              const thpCalc =
+                d.gaji_absen +
+                d.nominal_lembur +
+                Number(input.tunjangan || 0) -
+                (d.potongan_bpjs + Number(input.kasbon || 0));
+              const badgeColor = d.jabatan === "Danru" ? "gold" : "blue";
+              return (
+                <div key={d.id} className="lp-payroll-emp-card">
+                  {/* Header */}
+                  <div className="lp-payroll-emp-header">
+                    <div className="lp-payroll-emp-name-wrap">
+                      <span className="lp-payroll-emp-name">{d.full_name}</span>
+                      <span className={`lp-payroll-emp-badge is-${badgeColor}`}>{d.jabatan}</span>
+                    </div>
+                    <span className="lp-payroll-emp-bpjs">
+                      BPJS: {d.ikut_bpjs ? "Aktif" : "Non"} · {formatRupiah(d.potongan_bpjs)}
+                    </span>
+                    <button
+                      type="button"
+                      className="lp-payroll-emp-toggle"
+                      aria-label={openCard === d.id ? "Sembunyikan" : "Tampilkan"}
+                      onClick={() => setOpenCard(openCard === d.id ? null : d.id)}
+                    >
+                      {openCard === d.id ? "Sembunyikan" : "Detail"}
+                    </button>
+                  </div>
+
+                  {openCard === d.id ? (
+                  <>
+                  {/* Body 2x2 */}
+                  <div className="lp-payroll-emp-grid">
+                    <div className="lp-payroll-emp-cell">
+                      <span className="lp-payroll-emp-cell-label">Kehadiran</span>
+                      <span className="lp-payroll-emp-cell-value">
+                        {d.total_hadir} Hari
+                      </span>
+                      <span className="lp-payroll-emp-cell-sub">
+                        Gaji Absen: {formatRupiah(d.gaji_absen)}
+                      </span>
+                    </div>
+                    <div className="lp-payroll-emp-cell">
+                      <span className="lp-payroll-emp-cell-label">Lembur</span>
+                      <span className="lp-payroll-emp-cell-value">
+                        {d.total_jam_lembur} Jam
+                      </span>
+                      <span className="lp-payroll-emp-cell-sub">
+                        {formatRupiah(d.nominal_lembur)}
+                      </span>
+                    </div>
+                    <div className="lp-payroll-emp-cell">
+                      <span className="lp-payroll-emp-cell-label">Tunjangan Progresif</span>
+                      <RupiahInput
+                        value={input.tunjangan}
+                        disabled={isFinal}
+                        onChange={(raw) => {
+                          const next = { ...input, tunjangan: raw };
+                          setDraftInputs((prev) => ({ ...prev, [d.id]: next }));
+                          scheduleSave(d, next);
+                        }}
+                        onCommit={() => handleSaveDetail(d)}
+                      />
+                    </div>
+                    <div className="lp-payroll-emp-cell">
+                      <span className="lp-payroll-emp-cell-label">Potongan Kasbon</span>
+                      <RupiahInput
+                        value={input.kasbon}
+                        disabled={isFinal}
+                        onChange={(raw) => {
+                          const next = { ...input, kasbon: raw };
+                          setDraftInputs((prev) => ({ ...prev, [d.id]: next }));
+                          scheduleSave(d, next);
+                        }}
+                        onCommit={() => handleSaveDetail(d)}
+                        className={overLimit ? "is-over" : ""}
+                      />
+                      {overLimit && <span className="lp-payroll-emp-warn">Melebihi 40%</span>}
+                    </div>
+                  </div>
+
+                  {/* Footer */}
+                  <div className="lp-payroll-emp-footer">
+                    <div className="lp-payroll-emp-thp">
+                      <span className="lp-payroll-emp-thp-label">THP Diterima</span>
+                      <span className="lp-payroll-emp-thp-value">{formatRupiah(thpCalc)}</span>
+                    </div>
+                    <div className="lp-payroll-emp-actions">
+                      {savedId === d.id ? <span className="lp-payroll-emp-saved">Tersimpan ✓</span> : null}
+                      <button type="button" className="lp-payroll-emp-slip">Slip PDF</button>
+                    </div>
+                  </div>
+                  </>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {dataError && (
+          <div className="lp-payroll-error" role="alert">
+            <p className="font-semibold">Data payroll gagal dimuat</p>
+            <p className="mt-0.5">{dataErrorMessage}</p>
+          </div>
+        )}
+
+        {/* Settings dialog */}
+        <Dialog open={settingsOpen} onOpenChange={setSettingsOpen} title="Pengaturan Acuan Nominal">
+          {settings && (
+            <div className="space-y-3">
+              {[
+                ["hari_kerja_standar", "Hari Kerja Standar", settings.hari_kerja_standar],
+                ["tarif_lembur_default", "Tarif Lembur Default", settings.tarif_lembur_default],
+                ["progresif_tier_1", "Progresif Tier 1", settings.progresif_tier_1],
+                ["progresif_tier_2", "Progresif Tier 2", settings.progresif_tier_2],
+                ["progresif_tier_3", "Progresif Tier 3", settings.progresif_tier_3],
+                ["batas_maksimal_kasbon_persen", "Batas Kasbon (%)", settings.batas_maksimal_kasbon_persen],
+              ].map(([key, label, value]) => (
+                <div key={key} className="space-y-1">
+                  <label className="text-xs text-[var(--lp-ink-soft)]">{label}</label>
+                  <Input
+                    className="h-9 text-xs"
+                    defaultValue={value as number}
+                    onBlur={(e) =>
+                      updateSettingsMutation.mutate({ [key as string]: Number(e.target.value) } as any)
+                    }
+                  />
+                </div>
+              ))}
+              <div className="flex justify-end">
+                <Button size="sm" onClick={() => setSettingsOpen(false)}>
+                  Tutup
+                </Button>
+              </div>
+            </div>
+          )}
+        </Dialog>
+
+        <p className="lp-tactical-footer">Cakra Guard™</p>
+      </div>
+    );
+  }
+
+  const isFinal = period?.status === "FINAL";
+
+  return (
+    <div className="space-y-4">
+      {IS_ANDROID_BUILD ? (
+        <AndroidPageHeader title="Payroll" description="Penggajian & acuan nilai." />
+      ) : (
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="font-display text-lg font-bold text-[var(--lp-ink)]">Payroll (Penggajian)</h1>
+            <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
+              Generate data absensi, hitung THP, validasi kasbon, finalisasi.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+            Pengaturan Acuan Nominal
+          </Button>
+        </div>
+      )}
+
+      {dataError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-alert-soft,#fee2e2)] px-3 py-2 text-xs text-[var(--lp-alert-ink)]"
+        >
+          <p className="font-semibold">Data payroll gagal dimuat</p>
+          <p className="mt-0.5">{dataErrorMessage}</p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <Card className="min-w-0">
+          <CardHeader className="gap-0.5 p-2.5 pb-1">
+            <CardDescription className="text-[11px]">Total THP</CardDescription>
+            <CardTitle className="font-mono text-sm tabular-nums text-[var(--lp-safe-ink)]">
+              {formatRupiah(totals.thp)}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card className="min-w-0">
+          <CardHeader className="gap-0.5 p-2.5 pb-1">
+            <CardDescription className="text-[11px]">Total Lembur</CardDescription>
+            <CardTitle className="font-mono text-sm tabular-nums">{formatRupiah(totals.lembur)}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card className="min-w-0">
+          <CardHeader className="gap-0.5 p-2.5 pb-1">
+            <CardDescription className="text-[11px]">Total Kasbon</CardDescription>
+            <CardTitle className="font-mono text-sm tabular-nums">{formatRupiah(totals.kasbon)}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card className="min-w-0">
+          <CardHeader className="gap-0.5 p-2.5 pb-1">
+            <CardDescription className="text-[11px]">Status</CardDescription>
+            <CardTitle className="text-sm">
+              {period ? (
+                <StatusText tone={period.status === "FINAL" ? "emerald" : "amber"}>{period.status}</StatusText>
+              ) : (
+                "—"
+              )}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+      </div>
+
+      <Card>
+        <CardContent className="flex flex-wrap items-end gap-2 p-3">
+          <div className="space-y-1">
+            <label className="text-xs text-[var(--lp-ink-soft)]">Bulan</label>
+            <Input className="h-9 w-20 text-xs" value={bulan} onChange={(e) => setBulan(e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs text-[var(--lp-ink-soft)]">Tahun</label>
+            <Input className="h-9 w-24 text-xs" value={tahun} onChange={(e) => setTahun(e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs text-[var(--lp-ink-soft)]">Site</label>
+            <Select className="h-9 w-40 text-xs" value={siteId} onChange={(e) => setSiteId(e.target.value)}>
+              <option value="">Semua site</option>
+              {siteList.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <Button size="sm" onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>
+            {generateMutation.isPending ? "Menarik..." : "Tarik Data Absensi"}
+          </Button>
+          {IS_ANDROID_BUILD ? (
+            <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+              Pengaturan
+            </Button>
+          ) : null}
+          {period && (
+            <Button
+              size="sm"
+              variant={isFinal ? "outline" : "default"}
+              onClick={() => (isFinal ? null : finalizeMutation.mutate())}
+              disabled={isFinal || finalizeMutation.isPending}
+            >
+              {isFinal ? "Dikunci" : "Finalisasi & Kunci"}
+            </Button>
+          )}
+        </CardContent>
+      </Card>
+
+      {periods && periods.length > 0 && (
+        <Card>
+          <CardHeader className="gap-0.5 p-3 pb-1.5">
+            <CardTitle className="text-[13px]">Periode Payroll</CardTitle>
+          </CardHeader>
+          <CardContent className="p-3 pt-0">
+            <div className="flex flex-wrap gap-2">
+              {periods.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSelectedPeriodId(p.id)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${selectedPeriodId === p.id ? "border-[var(--lp-navy)] bg-[var(--lp-navy)] text-white" : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"}`}
+                >
+                  {p.bulan}/{p.tahun} · {p.status}
+                </button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {selectedPeriodId && (
+        <Card>
+          <CardHeader className="gap-0.5 p-3 pb-1.5">
+            <CardTitle className="text-[13px]">Rekap Payroll</CardTitle>
+            <CardDescription className="text-[11px]">
+              Edit tunjangan progresif & kasbon, THP otomatis. Batas kasbon 40% gaji pokok.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto p-3 pt-0">
+            <table className="min-w-full text-xs">
+              <thead>
+                <tr className="border-b border-[var(--lp-line)] text-left">
+                  <th className="py-2 pr-2 font-medium">Nama / Jabatan</th>
+                  <th className="py-2 pr-2 font-medium text-right">Hadir</th>
+                  <th className="py-2 pr-2 font-medium text-right">Gaji Absen</th>
+                  <th className="py-2 pr-2 font-medium text-right">Lembur</th>
+                  <th className="py-2 pr-2 font-medium text-right">Tunjangan</th>
+                  <th className="py-2 pr-2 font-medium text-right">BPJS</th>
+                  <th className="py-2 pr-2 font-medium text-right">Kasbon</th>
+                  <th className="py-2 pr-2 font-medium text-right">THP</th>
+                  <th className="py-2 font-medium">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--lp-line)]">
+                {details.map((d) => {
+                  const input = getInput(d);
+                  const batas = Math.round(d.gaji_pokok * 0.4);
+                  const kasbonNum = Number(input.kasbon || 0);
+                  const overLimit = kasbonNum > batas;
+                  return (
+                    <tr key={d.id}>
+                      <td className="py-2 pr-2">
+                        <div className="font-medium">{d.full_name}</div>
+                        <div className="text-[10px] text-[var(--lp-ink-soft)]">{d.jabatan}</div>
+                      </td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums">{d.total_hadir}</td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums">{formatRupiah(d.gaji_absen)}</td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums">
+                        {d.total_jam_lembur} jam
+                        <div className="text-[10px]">{formatRupiah(d.nominal_lembur)}</div>
+                      </td>
+                      <td className="py-2 pr-2">
+                        <Input
+                          className="h-8 w-24 text-xs"
+                          value={input.tunjangan}
+                          disabled={isFinal}
+                          onChange={(e) => setDraftInputs((prev) => ({ ...prev, [d.id]: { ...input, tunjangan: e.target.value } }))}
+                        />
+                      </td>
+                      <td className="py-2 pr-2 text-right font-mono tabular-nums text-[var(--lp-amber-ink)]">
+                        -{formatRupiah(d.potongan_bpjs)}
+                      </td>
+                      <td className="py-2 pr-2">
+                        <Input
+                          className={`h-8 w-24 text-xs ${overLimit ? "border-[var(--lp-alert)] text-[var(--lp-alert-ink)]" : ""}`}
+                          value={input.kasbon}
+                          disabled={isFinal}
+                          onChange={(e) => setDraftInputs((prev) => ({ ...prev, [d.id]: { ...input, kasbon: e.target.value } }))}
+                        />
+                        {overLimit && <div className="text-[10px] text-[var(--lp-alert-ink)]">Melebihi 40%</div>}
+                      </td>
+                      <td className="py-2 pr-2 text-right font-mono font-bold tabular-nums text-[var(--lp-safe-ink)]">
+                        {formatRupiah(
+                          d.gaji_absen +
+                            d.nominal_lembur +
+                            Number(input.tunjangan || 0) -
+                            (d.potongan_bpjs + Number(input.kasbon || 0)),
+                        )}
+                      </td>
+                      <td className="py-2">
+                        {!isFinal && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 px-2 text-xs"
+                            onClick={() => updateDetailMutation.mutate({ id: d.id, tunjangan: input.tunjangan, kasbon: input.kasbon })}
+                          >
+                            Simpan
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen} title="Pengaturan Acuan Nominal">
+        {settings && (
+          <div className="space-y-3">
+            {[
+              ["hari_kerja_standar", "Hari Kerja Standar", settings.hari_kerja_standar],
+              ["tarif_lembur_default", "Tarif Lembur Default", settings.tarif_lembur_default],
+              ["progresif_tier_1", "Progresif Tier 1", settings.progresif_tier_1],
+              ["progresif_tier_2", "Progresif Tier 2", settings.progresif_tier_2],
+              ["progresif_tier_3", "Progresif Tier 3", settings.progresif_tier_3],
+              ["batas_maksimal_kasbon_persen", "Batas Kasbon (%)", settings.batas_maksimal_kasbon_persen],
+            ].map(([key, label, value]) => (
+              <div key={key} className="space-y-1">
+                <label className="text-xs text-[var(--lp-ink-soft)]">{label}</label>
+                <Input
+                  className="h-9 text-xs"
+                  defaultValue={value as number}
+                  onBlur={(e) =>
+                    updateSettingsMutation.mutate({ [key as string]: Number(e.target.value) } as any)
+                  }
+                />
+              </div>
+            ))}
+            <div className="flex justify-end">
+              <Button size="sm" onClick={() => setSettingsOpen(false)}>
+                Tutup
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      <Dialog open={masterOpen} onOpenChange={setMasterOpen} title="Master Gaji Karyawan">
+        <div className="space-y-2">
+          {(masterGaji || []).map((m) => (
+            <div key={m.user_id} className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--lp-line)] p-2 text-xs">
+              <div className="col-span-2 font-medium">
+                {m.full_name} · {m.jabatan}
+              </div>
+              <Input
+                className="h-8 text-xs"
+                defaultValue={m.gaji_pokok}
+                placeholder="Gaji pokok"
+                onBlur={(e) =>
+                  updateMasterMutation.mutate({
+                    user_id: m.user_id,
+                    jabatan: m.jabatan,
+                    gaji_pokok: e.target.value,
+                    tarif_lembur_per_jam: String(m.tarif_lembur_per_jam),
+                    ikut_bpjs: Boolean(m.ikut_bpjs),
+                  })
+                }
+              />
+              <Input
+                className="h-8 text-xs"
+                defaultValue={m.tarif_lembur_per_jam}
+                placeholder="Tarif lembur"
+                onBlur={(e) =>
+                  updateMasterMutation.mutate({
+                    user_id: m.user_id,
+                    jabatan: m.jabatan,
+                    gaji_pokok: String(m.gaji_pokok),
+                    tarif_lembur_per_jam: e.target.value,
+                    ikut_bpjs: Boolean(m.ikut_bpjs),
+                  })
+                }
+              />
+              <select
+                className="col-span-2 h-8 rounded-md border border-[var(--lp-line)] px-2 text-xs"
+                defaultValue={m.jabatan}
+                onChange={(e) =>
+                  updateMasterMutation.mutate({
+                    user_id: m.user_id,
+                    jabatan: e.target.value,
+                    gaji_pokok: String(m.gaji_pokok),
+                    tarif_lembur_per_jam: String(m.tarif_lembur_per_jam),
+                    ikut_bpjs: Boolean(m.ikut_bpjs),
+                  })
+                }
+              >
+                <option value="Anggota">Anggota</option>
+                <option value="Danru">Danru</option>
+              </select>
+            </div>
+          ))}
+          <div className="flex justify-end">
+            <Button size="sm" onClick={() => setMasterOpen(false)}>
+              Tutup
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {!IS_ANDROID_BUILD && (
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => setMasterOpen(true)}>
+            Master Gaji
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+            Pengaturan Acuan
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

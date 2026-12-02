@@ -1,0 +1,843 @@
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Download, MapPin, MessageSquarePlus, Plus, RefreshCw, ShieldCheck, Upload } from "lucide-react";
+import {
+  AndroidActions,
+  AndroidToggleRow,
+  type AndroidActionItem,
+} from "@/components/dashboard/android-controls";
+import {
+  AndroidCompactCard,
+  AndroidCompactItem,
+  AndroidCompactList,
+  AndroidPageHeader,
+  androidLabel,
+} from "@/components/dashboard/android-compact";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { StatusText } from "@/components/ui/status-text";
+import { apiFetch, getAuthToken } from "@/lib/api";
+import { apiUrl, mediaUrl } from "@/lib/api-base";
+import { useAuth } from "@/lib/auth-context";
+import {
+  formatDeviceLocation,
+  getCurrentDeviceLocation,
+  type DeviceLocation,
+} from "@/lib/device-location";
+import { exportRowsToCsv, formatTimestampTz } from "@/lib/format";
+import { IS_ANDROID_BUILD } from "@/lib/platform";
+
+interface IncidentRow {
+  id: number;
+  site_name: string;
+  reporter_name: string;
+  assignee_name?: string;
+  title: string;
+  category: string;
+  severity: string;
+  status: string;
+  chronology: string;
+  witnesses: string;
+  lat: number;
+  lng: number;
+  photos_json: string;
+  comments_json: string;
+  occurred_at: string;
+}
+
+export default function IncidentsPage() {
+  const navigate = useNavigate();
+  const { user, sites, selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const qc = useQueryClient();
+
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState("Keamanan Perimeter");
+  const [severity, setSeverity] = useState("medium");
+  const [siteId, setSiteId] = useState("1");
+  const [chronology, setChronology] = useState("");
+  const [witnesses, setWitnesses] = useState("");
+  const [uploadedUrls, setUploadedUrls] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [deviceLocation, setDeviceLocation] = useState<DeviceLocation | null>(null);
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  const [commentText, setCommentText] = useState<Record<number, string>>({});
+
+  const { data } = useQuery({
+    queryKey: ["incidents", selectedCompanyId, selectedSiteId],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (selectedSiteId) params.set("siteId", String(selectedSiteId));
+      return apiFetch<{ incidents: IncidentRow[] }>(`/api/incidents?${params.toString()}`);
+    },
+  });
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      Array.from(files)
+        .slice(0, 4)
+        .forEach((f) => fd.append("photos", f));
+      const token = getAuthToken();
+      const res = await fetch(apiUrl("/api/uploads"), {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: fd,
+      });
+      const json = await res.json();
+      if (Array.isArray(json.urls)) {
+        setUploadedUrls((prev) => [...prev, ...json.urls]);
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (createOpen && !deviceLocation && !locationLoading) void captureLocation();
+  }, [createOpen]);
+
+  const captureLocation = async () => {
+    setLocationLoading(true);
+    setLocationError(null);
+    try {
+      setDeviceLocation(await getCurrentDeviceLocation());
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Gagal membaca lokasi perangkat.");
+    } finally {
+      setLocationLoading(false);
+    }
+  };
+
+  const createMutation = useMutation({
+    mutationFn: () => {
+      if (!deviceLocation) {
+        return Promise.reject(new Error("Lokasi perangkat wajib diisi."));
+      }
+      return apiFetch("/api/incidents", {
+        method: "POST",
+        body: JSON.stringify({
+          siteId: Number(siteId),
+          title,
+          category,
+          severity,
+          chronology,
+          witnesses,
+          lat: deviceLocation.lat,
+          lng: deviceLocation.lng,
+          accuracyM: deviceLocation.accuracyM,
+          photos: uploadedUrls,
+        }),
+      });
+    },
+    onSuccess: () => {
+      setCreateOpen(false);
+      setTitle("");
+      setChronology("");
+      setWitnesses("");
+      setUploadedUrls([]);
+      setDeviceLocation(null);
+      qc.invalidateQueries({ queryKey: ["incidents"] });
+    },
+    onError: (error) =>
+      setLocationError(error instanceof Error ? error.message : "Gagal mengirim laporan."),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: (vars: { id: number; status: string }) =>
+      apiFetch(`/api/incidents/${vars.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: vars.status }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["incidents"] }),
+  });
+
+  const commentMutation = useMutation({
+    mutationFn: (vars: { id: number; text: string }) =>
+      apiFetch(`/api/incidents/${vars.id}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ text: vars.text }),
+      }),
+    onSuccess: (_data, vars) => {
+      setCommentText((prev) => ({ ...prev, [vars.id]: "" }));
+      qc.invalidateQueries({ queryKey: ["incidents"] });
+    },
+  });
+
+  const filtered = (data?.incidents || []).filter(
+    (inc) => filterStatus === "all" || inc.status === filterStatus,
+  );
+
+  const canManage = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+
+  const androidHeaderActions: AndroidActionItem[] = [
+    {
+      id: "export",
+      label: "Ekspor CSV",
+      icon: <Download className="h-4 w-4" />,
+      tone: "secondary",
+      onClick: () =>
+        exportRowsToCsv(
+          "laporan-insiden.csv",
+          ["ID", "Judul", "Kategori", "Keparahan", "Status", "Site", "Pelapor", "Waktu"],
+          filtered.map((i) => [
+            i.id,
+            i.title,
+            i.category,
+            i.severity,
+            i.status,
+            i.site_name,
+            i.reporter_name,
+            i.occurred_at,
+          ]),
+        ),
+    },
+    ...(user?.role !== "client"
+      ? [
+          {
+            id: "create",
+            label: "+ Lapor Insiden",
+            icon: <Plus className="h-4 w-4" />,
+            tone: "primary" as const,
+            onClick: () => setCreateOpen(true),
+          },
+        ]
+      : []),
+  ];
+
+﻿  if (IS_ANDROID_BUILD) {
+    const incidents = data?.incidents || [];
+    const kpi = {
+      dilaporkan: incidents.filter((i) => i.status === "dilaporkan").length,
+      diproses: incidents.filter((i) => i.status === "diproses").length,
+      selesai: incidents.filter((i) => i.status === "selesai" || i.status === "ditutup").length,
+    };
+    const list = incidents.filter((i) => filterStatus === "all" || i.status === filterStatus);
+    const pills = [
+      { id: "all", label: "Semua" },
+      { id: "dilaporkan", label: "Dilaporkan" },
+      { id: "diproses", label: "Diproses" },
+      { id: "selesai", label: "Selesai" },
+      { id: "ditutup", label: "Ditutup" },
+    ];
+    const accent = (i: { status: string }) =>
+      i.status === "selesai" || i.status === "ditutup" ? "emerald" : i.status === "diproses" ? "amber" : "red";
+    const statusBadge = (s: string) =>
+      s === "selesai" || s === "ditutup" ? "Selesai" : s === "diproses" ? "Diproses" : "Dilaporkan";
+    const exportCsv = () =>
+      exportRowsToCsv(
+        "laporan-insiden.csv",
+        ["ID", "Judul", "Kategori", "Keparahan", "Status", "Site", "Pelapor", "Waktu"],
+        list.map((i) => [i.id, i.title, i.category, i.severity, i.status, i.site_name, i.reporter_name, i.occurred_at]),
+      );
+
+    return (
+      <div className="lp-incident-shell">
+        <header className="lp-incident-topbar">
+          <button type="button" className="lp-incident-back" aria-label="Kembali" onClick={() => navigate("/dashboard")}>
+            <ArrowLeft aria-hidden="true" />
+          </button>
+          <div className="lp-incident-titlewrap">
+            <h1 className="lp-incident-title">Laporan & Tindak Lanjut Insiden</h1>
+            <p className="lp-incident-subtitle">Monitoring kejadian lapangan real-time</p>
+          </div>
+        </header>
+
+        <div className="lp-incident-actions">
+          <button type="button" className="lp-incident-btn-outline" onClick={exportCsv}>
+            <Download aria-hidden="true" /> Ekspor CSV
+          </button>
+          {user?.role !== "client" ? (
+            <button type="button" className="lp-incident-btn-red" onClick={() => setCreateOpen(true)}>
+              <Plus aria-hidden="true" /> + Lapor Insiden
+            </button>
+          ) : null}
+        </div>
+
+        <div className="lp-incident-kpi">
+          <div className="lp-incident-kpi-card is-red"><span className="lp-incident-kpi-value">{kpi.dilaporkan}</span><span className="lp-incident-kpi-label">Dilaporkan</span></div>
+          <div className="lp-incident-kpi-card is-amber"><span className="lp-incident-kpi-value">{kpi.diproses}</span><span className="lp-incident-kpi-label">Diproses</span></div>
+          <div className="lp-incident-kpi-card is-emerald"><span className="lp-incident-kpi-value">{kpi.selesai}</span><span className="lp-incident-kpi-label">Selesai</span></div>
+        </div>
+
+        <div className="lp-incident-pills">
+          {pills.map((p) => (
+            <button key={p.id} type="button" className={"lp-incident-pill" + (filterStatus === p.id ? " is-active" : "")} onClick={() => setFilterStatus(p.id)}>{p.label}</button>
+          ))}
+        </div>
+
+        {list.length ? (
+          <div className="lp-incident-list">
+            {list.map((inc) => {
+              const photos = JSON.parse(inc.photos_json || "[]") as string[];
+              return (
+                <div key={inc.id} className={"lp-incident-card accent-" + accent(inc)}>
+                  <div className="lp-incident-card-main">
+                    <div className="lp-incident-card-info">
+                      <span className={"lp-incident-status status-" + accent(inc)}>{statusBadge(inc.status)}</span>
+                      <h2 className="lp-incident-card-title">{inc.title}</h2>
+                      <p className="lp-incident-card-meta"><MapPin aria-hidden="true" /> {inc.site_name} · {formatTimestampTz(inc.occurred_at, timezone)}</p>
+                      <div className="lp-incident-card-footer"><span>Pelapor: {inc.reporter_name}</span><button type="button" className="lp-incident-kronologi">Lihat Kronologi &gt;</button></div>
+                    </div>
+                    {photos.length ? <img src={mediaUrl(photos[0])} alt="Bukti" className="lp-incident-thumb" referrerPolicy="no-referrer" /> : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="lp-incident-empty"><ShieldCheck aria-hidden="true" /><p>Tidak ada insiden pada filter ini.</p></div>
+        )}
+
+        <Dialog open={createOpen} onOpenChange={setCreateOpen} title="Lapor Insiden" description="Foto bukti, maks 5MB.">
+          <div className="space-y-3 text-sm">
+            <div><label className="mb-1 block font-medium">Judul</label><Input placeholder="Contoh: pintu terbuka" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+            <div className="grid grid-cols-3 gap-2">
+              <div><label className="mb-1 block font-medium">Site</label><Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>{sites.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}</Select></div>
+              <div><label className="mb-1 block font-medium">Kategori</label><Select value={category} onChange={(e) => setCategory(e.target.value)}><option value="Keamanan Perimeter">Keamanan Perimeter</option><option value="Akses Tidak Sah">Akses Tidak Sah</option><option value="Kerusakan Fasilitas">Kerusakan Fasilitas</option><option value="Keselamatan K3 / Kebakaran">Keselamatan K3 / Kebakaran</option></Select></div>
+              <div><label className="mb-1 block font-medium">Tingkat</label><Select value={severity} onChange={(e) => setSeverity(e.target.value)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></Select></div>
+            </div>
+            <div><label className="mb-1 block font-medium">Kronologi</label><Textarea placeholder="Ceritakan kejadian..." value={chronology} onChange={(e) => setChronology(e.target.value)} /></div>
+            <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
+              <div className="flex items-center justify-between gap-2"><span className="font-medium">Titik GPS</span><Button type="button" variant="outline" size="sm" onClick={() => void captureLocation()} disabled={locationLoading}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /><span>{locationLoading ? "Mencari..." : "Ambil"}</span></Button></div>
+              {deviceLocation ? <p className="mt-2 font-mono text-sm text-[var(--lp-ink-soft)]"><MapPin className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />{formatDeviceLocation(deviceLocation)}</p> : <p className="mt-2 text-[var(--lp-ink-soft)]">Belum ada GPS.</p>}
+              {locationError ? <p className="mt-2 text-sm text-[var(--lp-alert-ink)]" role="alert">{locationError}</p> : null}</div>
+            <div><label className="mb-1 block font-medium">Saksi</label><Input placeholder="Saksi" value={witnesses} onChange={(e) => setWitnesses(e.target.value)} /></div>
+            <div><label className="mb-1 block font-medium">Foto bukti</label><label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-[var(--lp-line)] px-4 py-2.5 cursor-pointer hover:bg-[var(--lp-line-soft)]"><Upload className="h-4 w-4 text-[var(--lp-safe-ink)]" /><span>{uploading ? "Mengunggah..." : "Pilih Foto (maks. 4 berkas)"}</span><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={handlePhotoUpload} className="hidden" /></label>
+              {uploadedUrls.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{uploadedUrls.map((u, i) => (<img key={i} src={mediaUrl(u)} alt="Preview bukti" className="h-14 w-20 rounded border border-[var(--lp-line)] object-cover" />))}</div> : null}</div>
+            <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Batal</Button><Button size="sm" onClick={() => createMutation.mutate()} disabled={!title || !chronology || !deviceLocation || createMutation.isPending}>Kirim Laporan</Button></div>
+          </div>
+        </Dialog>
+
+        <p className="lp-tactical-footer">Cakra Guard™</p>
+      </div>
+    );
+  }
+
+
+  return (
+    <div className="space-y-6">
+      {IS_ANDROID_BUILD ? (
+        <AndroidPageHeader
+          title="Laporan & Tindak Lanjut Insiden"
+          description="Monitoring kejadian lapangan real-time"
+          actions={<AndroidActions actions={androidHeaderActions} />}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
+              Pelaporan Insiden & Berita Acara Lapangan
+            </h1>
+            <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
+              Dokumentasi multi-foto, kronologi waktu nyata, eskalasi supervisor, dan ekspor arsip.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                exportRowsToCsv(
+                  "laporan-insiden.csv",
+                  ["ID", "Judul", "Kategori", "Keparahan", "Status", "Site", "Pelapor", "Waktu"],
+                  filtered.map((i) => [
+                    i.id,
+                    i.title,
+                    i.category,
+                    i.severity,
+                    i.status,
+                    i.site_name,
+                    i.reporter_name,
+                    i.occurred_at,
+                  ]),
+                )
+              }
+            >
+              <Download className="h-4 w-4" />
+              <span>Ekspor CSV</span>
+            </Button>
+            {user?.role !== "client" && (
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                <Plus className="h-4 w-4" />
+                <span>Laporkan Insiden</span>
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {IS_ANDROID_BUILD ? (
+        <AndroidToggleRow
+          label="Filter status insiden"
+          options={[
+            { id: "all", label: "Semua", active: filterStatus === "all" },
+            { id: "dilaporkan", label: "Dilaporkan", active: filterStatus === "dilaporkan" },
+            { id: "diproses", label: "Diproses", active: filterStatus === "diproses" },
+            { id: "selesai", label: "Selesai", active: filterStatus === "selesai" },
+            { id: "ditutup", label: "Ditutup", active: filterStatus === "ditutup" },
+          ]}
+          onToggle={setFilterStatus}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1 w-fit">
+          {[
+            { id: "all", label: "Semua" },
+            { id: "dilaporkan", label: "Dilaporkan" },
+            { id: "diproses", label: "Diproses" },
+            { id: "selesai", label: "Selesai" },
+            { id: "ditutup", label: "Ditutup" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilterStatus(tab.id)}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer transition-colors ${
+                filterStatus === tab.id
+                  ? "bg-[var(--lp-navy)] text-[var(--lp-surface)]"
+                  : "text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {IS_ANDROID_BUILD ? (
+        <AndroidCompactCard
+          title="Daftar insiden"
+          description="Detail: kronologi & foto."
+        >
+          {filtered.length ? (
+            <AndroidCompactList label="Daftar insiden">
+              {filtered.map((inc) => {
+                const photos = JSON.parse(inc.photos_json || "[]") as string[];
+                const comments = JSON.parse(inc.comments_json || "[]") as Array<{
+                  author: string;
+                  text: string;
+                  at: string;
+                }>;
+                const severityTone = (
+                  inc.severity === "critical" || inc.severity === "high"
+                    ? "red"
+                    : inc.severity === "medium"
+                      ? "amber"
+                      : "neutral"
+                ) as "red" | "amber" | "neutral";
+                const statusTone = (
+                  inc.status === "selesai" || inc.status === "ditutup"
+                    ? "emerald"
+                    : inc.status === "diproses"
+                      ? "amber"
+                      : "red"
+                ) as "emerald" | "amber" | "red";
+                return (
+                  <AndroidCompactItem
+                    key={inc.id}
+                    title={inc.title}
+                    meta={
+                      <>
+                        #{inc.id} · {inc.category} · {inc.site_name} ·{" "}
+                        <StatusText tone={severityTone}>{androidLabel(inc.severity)}</StatusText>
+                      </>
+                    }
+                    summary={`Pelapor ${inc.reporter_name} · ${formatTimestampTz(inc.occurred_at, timezone)}`}
+                    status={<StatusText tone={statusTone}>{androidLabel(inc.status)}</StatusText>}
+                  >
+                    {canManage ? (
+                      <div>
+                        <label className="mb-1 block font-medium">Ubah status</label>
+                        <Select
+                          aria-label="Ubah status insiden"
+                          className="h-10 w-full text-sm"
+                          value={inc.status}
+                          onChange={(e) =>
+                            statusMutation.mutate({ id: inc.id, status: e.target.value })
+                          }
+                        >
+                          <option value="dilaporkan">Dilaporkan</option>
+                          <option value="diproses">Diproses</option>
+                          <option value="selesai">Selesai</option>
+                          <option value="ditutup">Ditutup</option>
+                        </Select>
+                      </div>
+                    ) : null}
+                    <p>{inc.chronology}</p>
+                    <p>
+                      Saksi: {inc.witnesses || "-"} · GPS: {inc.lat?.toFixed(5)},{" "}
+                      {inc.lng?.toFixed(5)}
+                    </p>
+                    {photos.length ? (
+                      <div className="flex gap-2 overflow-x-auto pb-1">
+                        {photos.map((src, idx) => (
+                          <img
+                            key={idx}
+                            src={mediaUrl(src)}
+                            alt={`Bukti foto insiden ${inc.id}`}
+                            referrerPolicy="no-referrer"
+                            className="h-16 w-24 shrink-0 rounded-[var(--lp-radius-control)] border border-[var(--lp-line)] object-cover"
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                    {comments.length ? (
+                      <div className="space-y-1">
+                        {comments.map((c, idx) => (
+                          <p key={idx}>
+                            <strong className="text-[var(--lp-ink)]">{c.author}:</strong> {c.text} ·{" "}
+                            {c.at}
+                          </p>
+                        ))}
+                      </div>
+                    ) : null}
+                    {user?.role !== "client" ? (
+                      <div className="space-y-2">
+                        <Input
+                          className="h-10 text-sm"
+                          placeholder="Tulis catatan..."
+                          value={commentText[inc.id] || ""}
+                          onChange={(e) =>
+                            setCommentText((prev) => ({ ...prev, [inc.id]: e.target.value }))
+                          }
+                        />
+                        <AndroidActions
+                          actions={[
+                            {
+                              id: `comment-${inc.id}`,
+                              label: "Kirim",
+                              icon: <MessageSquarePlus className="h-4 w-4" />,
+                              tone: "secondary",
+                              fullWidth: true,
+                              disabled: !commentText[inc.id]?.trim(),
+                              onClick: () =>
+                                commentMutation.mutate({
+                                  id: inc.id,
+                                  text: commentText[inc.id],
+                                }),
+                            },
+                          ]}
+                        />
+                      </div>
+                    ) : null}
+                  </AndroidCompactItem>
+                );
+              })}
+            </AndroidCompactList>
+          ) : (
+            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada insiden.</p>
+          )}
+        </AndroidCompactCard>
+      ) : (
+        <div className="grid grid-cols-1 gap-4">
+          {filtered.map((inc) => {
+            const photos = JSON.parse(inc.photos_json || "[]") as string[];
+            const comments = JSON.parse(inc.comments_json || "[]") as Array<{
+              author: string;
+              text: string;
+              at: string;
+            }>;
+            return (
+              <Card key={inc.id}>
+                <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--lp-ink-soft)]">
+                      <span className="font-mono">#{inc.id}</span>
+                      <span>·</span>
+                      <span>{inc.category}</span>
+                      <span>·</span>
+                      <StatusText
+                        tone={
+                          inc.severity === "critical" || inc.severity === "high"
+                            ? "red"
+                            : inc.severity === "medium"
+                              ? "amber"
+                              : "neutral"
+                        }
+                      >
+                        Keparahan {inc.severity.toUpperCase()}
+                      </StatusText>
+                      <span>·</span>
+                      <span>{inc.site_name}</span>
+                    </div>
+                    <CardTitle className="mt-1 text-base">{inc.title}</CardTitle>
+                    <CardDescription className="mt-0.5">
+                      Pelapor: {inc.reporter_name} ·{" "}
+                      {formatTimestampTz(inc.occurred_at, timezone)}
+                    </CardDescription>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <StatusText
+                      tone={
+                        inc.status === "selesai" || inc.status === "ditutup"
+                          ? "emerald"
+                          : inc.status === "diproses"
+                            ? "amber"
+                            : "red"
+                      }
+                    >
+                      Status: {inc.status.toUpperCase()}
+                    </StatusText>
+                    {canManage && (
+                      <Select
+                        aria-label="Ubah status insiden"
+                        className="h-10 w-36 text-sm"
+                        value={inc.status}
+                        onChange={(e) =>
+                          statusMutation.mutate({ id: inc.id, status: e.target.value })
+                        }
+                      >
+                        <option value="dilaporkan">Dilaporkan</option>
+                        <option value="diproses">Diproses</option>
+                        <option value="selesai">Selesai</option>
+                        <option value="ditutup">Ditutup</option>
+                      </Select>
+                    )}
+                  </div>
+                </CardHeader>
+
+                <CardContent className="space-y-4 text-sm">
+                  <p className="leading-relaxed text-[var(--lp-navy)]">
+                    {inc.chronology}
+                  </p>
+                  <p className="text-[var(--lp-ink-soft)]">
+                    <strong>Saksi:</strong> {inc.witnesses || "-"} ·{" "}
+                    <span className="font-mono">
+                      {inc.lat?.toFixed(5)}, {inc.lng?.toFixed(5)}
+                    </span>
+                  </p>
+
+                  {photos.length > 0 && (
+                    <div className="flex flex-wrap gap-3">
+                      {photos.map((src, idx) => (
+                        <img
+                          key={idx}
+                          src={mediaUrl(src)}
+                          alt={`Bukti foto insiden ${inc.id}`}
+                          referrerPolicy="no-referrer"
+                          className="h-28 w-40 rounded-lg border border-[var(--lp-line)] object-cover"
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="border-t border-[var(--lp-line)] pt-3 space-y-2">
+                    {comments.map((c, idx) => (
+                      <div key={idx} className="text-sm text-[var(--lp-ink-soft)]">
+                        <strong className="text-[var(--lp-ink)]">
+                          {c.author}:
+                        </strong>{" "}
+                        {c.text}{" "}
+                        <span className="font-mono text-sm text-[var(--lp-ink-soft)]">({c.at})</span>
+                      </div>
+                    ))}
+                    {user?.role !== "client" && (
+                      <div className="flex gap-2 pt-1">
+                        <Input
+                          className="h-10 text-sm"
+                          placeholder="Tambahkan catatan tindak lanjut..."
+                          value={commentText[inc.id] || ""}
+                          onChange={(e) =>
+                            setCommentText((prev) => ({ ...prev, [inc.id]: e.target.value }))
+                          }
+                        />
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="h-10 text-sm"
+                          onClick={() =>
+                            commentText[inc.id]?.trim() &&
+                            commentMutation.mutate({
+                              id: inc.id,
+                              text: commentText[inc.id],
+                            })
+                          }
+                        >
+                          <MessageSquarePlus className="h-3.5 w-3.5" />
+                          <span>Kirim</span>
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Create Incident Modal */}
+      <Dialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        title={IS_ANDROID_BUILD ? "Lapor Insiden" : "Buat Laporan Insiden Baru"}
+        description={
+          IS_ANDROID_BUILD
+            ? "Foto bukti, maks 5MB."
+            : "Lampirkan foto bukti lapangan (JPG/PNG/WEBP maks 5MB per foto)."
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <div>
+            <label className="mb-1 block font-medium">
+              {IS_ANDROID_BUILD ? "Judul" : "Judul Insiden"}
+            </label>
+            <Input
+              placeholder={
+                IS_ANDROID_BUILD ? "Contoh: pintu terbuka" : "Contoh: Pintu Gudang B Terbuka Tanpa Segel"
+              }
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="mb-1 block font-medium">Site</label>
+              <Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">Kategori</label>
+              <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="Keamanan Perimeter">Keamanan Perimeter</option>
+                <option value="Akses Tidak Sah">Akses Tidak Sah</option>
+                <option value="Kerusakan Fasilitas">Kerusakan Fasilitas</option>
+                <option value="Keselamatan K3 / Kebakaran">Keselamatan K3 / Kebakaran</option>
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">
+                {IS_ANDROID_BUILD ? "Tingkat" : "Tingkat Keparahan"}
+              </label>
+              <Select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </Select>
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">
+              {IS_ANDROID_BUILD ? "Kronologi" : "Kronologi Kejadian"}
+            </label>
+            <Textarea
+              placeholder={
+                IS_ANDROID_BUILD
+                  ? "Ceritakan kejadian..."
+                  : "Jelaskan urutan kejadian, tindakan awal, dan kondisi terkini..."
+              }
+              value={chronology}
+              onChange={(e) => setChronology(e.target.value)}
+            />
+          </div>
+          <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">
+                {IS_ANDROID_BUILD ? "Titik GPS" : "Titik Kejadian (GPS Perangkat)"}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void captureLocation()}
+                disabled={locationLoading}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {locationLoading
+                    ? "Mencari..."
+                    : IS_ANDROID_BUILD
+                      ? "Ambil"
+                      : "Ambil Lokasi"}
+                </span>
+              </Button>
+            </div>
+            {deviceLocation ? (
+              <p className="mt-2 font-mono text-sm text-[var(--lp-ink-soft)]">
+                <MapPin className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                {formatDeviceLocation(deviceLocation)}
+              </p>
+            ) : (
+              <p className="mt-2 text-[var(--lp-ink-soft)]">
+                {IS_ANDROID_BUILD ? "Belum ada GPS." : "Lokasi belum diambil."}
+              </p>
+            )}
+            {locationError && (
+              <p className="mt-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
+                {locationError}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">
+              {IS_ANDROID_BUILD ? "Saksi" : "Saksi di Lokasi"}
+            </label>
+            <Input
+              placeholder={IS_ANDROID_BUILD ? "Saksi" : "Nama saksi / petugas pendamping"}
+              value={witnesses}
+              onChange={(e) => setWitnesses(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">
+              {IS_ANDROID_BUILD ? "Foto bukti" : "Unggah Multi Foto Bukti"}
+            </label>
+            <label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-[var(--lp-line)] px-4 py-2.5 cursor-pointer hover:bg-[var(--lp-line-soft)]">
+              <Upload className="h-4 w-4 text-[var(--lp-safe-ink)]" />
+              <span>{uploading ? "Mengunggah..." : "Pilih Foto (maks. 4 berkas)"}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                onChange={handlePhotoUpload}
+                className="hidden"
+              />
+            </label>
+            {uploadedUrls.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {uploadedUrls.map((u, i) => (
+                  <img
+                    key={i}
+                    src={mediaUrl(u)}
+                    alt="Preview bukti"
+                    className="h-14 w-20 rounded border border-[var(--lp-line)] object-cover"
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => createMutation.mutate()}
+              disabled={!title || !chronology || !deviceLocation || createMutation.isPending}
+            >
+              Kirim Laporan
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  );
+}

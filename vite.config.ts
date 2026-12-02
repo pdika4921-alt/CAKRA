@@ -1,0 +1,71 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import {defineConfig} from 'vite';
+
+export default defineConfig(({ mode }) => {
+  return {
+    // Gunakan path relatif agar hasil build dapat di-host di root maupun subfolder cPanel.
+    base: './',
+    plugins: [
+      react(),
+      tailwindcss(),
+      // Nama aplikasi di index.html hanya diganti pada build APK.
+      {
+        name: 'android-app-name',
+        apply: 'build',
+        transformIndexHtml(html) {
+          if (mode !== 'android') return html;
+          return html.replace(/Aplikasi Patroli/g, 'Cakra Guard');
+        },
+      },
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+        },
+      },
+      // Halaman beranda tidak dipakai di APK. Buang chunk-nya supaya tidak
+      // ikut terkemas ke assets Capacitor.
+      {
+        name: 'strip-landing-page-from-android',
+        apply: 'build',
+        closeBundle(): void {
+          if (mode !== 'android') return;
+          const assetsDir = path.resolve(__dirname, 'dist/assets');
+          if (!fs.existsSync(assetsDir)) return;
+          for (const file of fs.readdirSync(assetsDir)) {
+            // `landing-art` dipakai ilustrasi login, jangan dihapus.
+            if (file.startsWith("landing-") && !file.startsWith("landing-art-") && file.endsWith(".js")) {
+              fs.unlinkSync(path.join(assetsDir, file));
+            }
+          }
+        },
+      },
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, 'src'),
+      },
+    },
+    server: {
+      // HMR & file watching dapat dimatikan lewat env var DISABLE_HMR=true
+      // (untuk menghemat CPU saat environment berjalan tanpa perubahan kode).
+      hmr: process.env.DISABLE_HMR !== 'true',
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});

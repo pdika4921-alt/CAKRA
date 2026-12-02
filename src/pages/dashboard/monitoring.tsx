@@ -1,0 +1,1728 @@
+import React, { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import L from "leaflet";
+import {
+  AlertTriangle,
+  Battery,
+  CheckCircle2,
+  Crosshair,
+  Layers,
+  Map,
+  MapPin,
+  Navigation,
+  Phone,
+  Play,
+  Radio,
+  Route,
+  Satellite,
+  Search,
+  ShieldCheck,
+  Siren,
+  Smartphone,
+  X,
+} from "lucide-react";
+import {
+  AndroidActions,
+} from "@/components/dashboard/android-controls";
+import {
+  AndroidCompactCard,
+  AndroidCompactItem,
+  AndroidCompactList,
+} from "@/components/dashboard/android-compact";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { StatusText } from "@/components/ui/status-text";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import {
+  formatDeviceLocation,
+  getCurrentDeviceLocation,
+  type DeviceLocation,
+} from "@/lib/device-location";
+import { formatTimestampTz } from "@/lib/format";
+import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useWs } from "@/lib/ws-context";
+
+function mapToken(name: string, fallback: string): string {
+  if (typeof window === "undefined") return fallback;
+  const value = window
+    .getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+  return value || fallback;
+}
+
+const TIMEZONE_MAP: Record<string, string> = {
+  WIB: "Asia/Jakarta",
+  WITA: "Asia/Makassar",
+  WIT: "Asia/Jayapura",
+};
+
+function parseTimestamp(isoOrSql: string | null | undefined): number {
+  if (!isoOrSql) return 0;
+  const normalized = isoOrSql.includes("T")
+    ? isoOrSql
+    : `${isoOrSql.replace(" ", "T")}Z`;
+  const value = new Date(normalized).getTime();
+  return Number.isNaN(value) ? 0 : value;
+}
+
+function formatActivityClock(
+  isoOrSql: string | null | undefined,
+  tz: string,
+): string {
+  const value = parseTimestamp(isoOrSql);
+  if (!value) return "--:--";
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: TIMEZONE_MAP[tz] ?? "Asia/Jakarta",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+interface MonitoringResponse {
+  guards: Array<{
+    user_id: number;
+    full_name: string;
+    role: string;
+    phone: string;
+    site_name: string;
+    lat: number;
+    lng: number;
+    battery_level: number | null;
+    is_online: number;
+    last_activity: string;
+    updated_at: string;
+  }>;
+  checkpoints: Array<{
+    id: number;
+    code: string;
+    name: string;
+    lat: number;
+    lng: number;
+    radius_m: number;
+  }>;
+  sites: Array<{
+    id: number;
+    name: string;
+    lat: number;
+    lng: number;
+    geofence_radius_m: number;
+  }>;
+  incidents: Array<{
+    id: number;
+    title: string;
+    severity: string;
+    status: string;
+    lat: number;
+    lng: number;
+  }>;
+  sosAlerts: Array<{
+    id: number;
+    guard_name: string;
+    guard_phone: string;
+    site_name: string;
+    lat: number;
+    lng: number;
+    status: string;
+    escalation_level: number;
+    accuracy_m?: number | null;
+    note: string;
+    created_at: string;
+    acknowledged_by_name?: string;
+    resolved_by_name?: string;
+    resolution_note?: string;
+  }>;
+  patrolPlayback: Array<{
+    id: number;
+    lat: number;
+    lng: number;
+    scanned_at: string;
+    status: string;
+    checkpoint_name: string;
+    guard_name: string;
+  }>;
+}
+
+/*
+ * Basis peta tanpa API key. CARTO kini mengembalikan gambar placeholder
+ * bertuliskan "API key required" (HTTP 200), sehingga tidak dipakai lagi.
+ * OSM standard dan Esri World Imagery memberikan citra tile asli.
+ */
+const BASE_LAYERS = {
+  street: {
+    label: "Jalan",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19,
+  },
+  satellite: {
+    label: "Satelit",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attribution: "Tiles &copy; Esri &mdash; Sumber: Esri, Maxar, Earthstar Geographics",
+    maxZoom: 19,
+  },
+} as const;
+
+type BaseLayerKey = keyof typeof BASE_LAYERS;
+
+// Auto-pan Leaflet dihitung dalam piksel tanpa memperhitungkan zoom tampilan
+// APK, sehingga posisi popup bisa melompat ke atas. Penggeseran peta
+// dilakukan manual di focusSearchResult.
+const TACTICAL_POPUP_OPTIONS: L.PopupOptions = {
+  autoPan: false,
+};
+
+export default function MonitoringPage() {
+  const { user, selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const { lastEvent, setSosAlarmStatus } = useWs();
+  const qc = useQueryClient();
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const markerRefs = useRef<globalThis.Map<string, L.Marker>>(
+    new globalThis.Map(),
+  );
+  const framedSiteRef = useRef<string | null>(null);
+
+  const [baseLayer, setBaseLayer] = useState<BaseLayerKey>("street");
+  const [showGeofence, setShowGeofence] = useState(true);
+  const [showCheckpoints, setShowCheckpoints] = useState(true);
+  const [showPlayback, setShowPlayback] = useState(true);
+  const [playbackIdx, setPlaybackIdx] = useState(999);
+  const [resolutionNotes, setResolutionNotes] = useState<Record<number, string>>({});
+  const [myLocation, setMyLocation] = useState<DeviceLocation | null>(null);
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [sosLoading, setSosLoading] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [sosQueueOpen, setSosQueueOpen] = useState(!IS_ANDROID_BUILD);
+  const [deviceStatusOpen, setDeviceStatusOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [contactError, setContactError] = useState<string | null>(null);
+
+  const { data, refetch } = useQuery({
+    queryKey: ["monitoring", selectedCompanyId, selectedSiteId],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (selectedSiteId) params.set("siteId", String(selectedSiteId));
+      return apiFetch<MonitoringResponse>(`/api/monitoring/live?${params.toString()}`);
+    },
+  });
+
+  useEffect(() => {
+    if (
+      lastEvent?.event === "sos:triggered" ||
+      lastEvent?.event === "sos:updated" ||
+      lastEvent?.event === "location:updated" ||
+      lastEvent?.event === "patrol:logged"
+    ) {
+      refetch();
+    }
+  }, [lastEvent, refetch]);
+
+  const sosMutation = useMutation({
+    mutationFn: (vars: { id: number; status: string; resolutionNote?: string }) =>
+      apiFetch(`/api/sos/${vars.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: vars.status,
+          resolutionNote: vars.resolutionNote,
+        }),
+      }),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["monitoring"] });
+      setSosAlarmStatus(vars.id, vars.status);
+    },
+  });
+
+  const shareMyLocation = async () => {
+    setLocationLoading(true);
+    setLocationError(null);
+    try {
+      const location = await getCurrentDeviceLocation();
+      setMyLocation(location);
+      await apiFetch("/api/monitoring/position", {
+        method: "POST",
+        body: JSON.stringify({
+          siteId: selectedSiteId || data?.sites[0]?.id || 1,
+          lat: location.lat,
+          lng: location.lng,
+          accuracyM: location.accuracyM,
+          lastActivity: "Lokasi dibagikan dari peta monitoring",
+        }),
+      });
+      mapRef.current?.setView([location.lat, location.lng], 18);
+      qc.invalidateQueries({ queryKey: ["monitoring"] });
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Gagal membagikan lokasi.");
+    } finally {
+      setLocationLoading(false);
+    }
+  };
+
+  const triggerSosFromDevice = async () => {
+    setSosLoading(true);
+    setLocationError(null);
+    try {
+      const location = await getCurrentDeviceLocation();
+      setMyLocation(location);
+      await apiFetch("/api/sos/trigger", {
+        method: "POST",
+        body: JSON.stringify({
+          companyId: selectedCompanyId,
+          siteId: selectedSiteId || data?.sites[0]?.id || 1,
+          lat: location.lat,
+          lng: location.lng,
+          accuracyM: location.accuracyM,
+          note: "SOS dipicu dari lokasi GPS perangkat",
+        }),
+      });
+      mapRef.current?.setView([location.lat, location.lng], 18);
+      qc.invalidateQueries({ queryKey: ["monitoring"] });
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Gagal memicu SOS.");
+    } finally {
+      setSosLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) return;
+    const map = L.map(mapContainerRef.current, {
+      center: IS_ANDROID_BUILD ? [-6.2, 106.8] : [0, 0],
+      zoom: IS_ANDROID_BUILD ? 12 : 2,
+    });
+    mapRef.current = map;
+    layerGroupRef.current = L.layerGroup().addTo(map);
+    requestAnimationFrame(() => map.invalidateSize());
+    return () => {
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Peta mengisi area fleksibel; ukur ulang saat panel/ringkasan berubah tinggi.
+  useEffect(() => {
+    const element = mapContainerRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      mapRef.current?.invalidateSize();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (IS_ANDROID_BUILD && data) {
+      const hasMapPoints =
+        data.guards.length > 0 || data.checkpoints.length > 0 || data.sites.length > 0;
+      const siteKey = `${selectedSiteId ?? "all"}:${hasMapPoints ? "ready" : "empty"}`;
+      if (framedSiteRef.current === siteKey) return;
+      framedSiteRef.current = siteKey;
+      const points: Array<[number, number]> = [
+        ...data.sites.map((s) => [s.lat, s.lng] as [number, number]),
+        ...data.checkpoints.map((cp) => [cp.lat, cp.lng] as [number, number]),
+        ...data.guards.map((g) => [g.lat, g.lng] as [number, number]),
+        ...data.sosAlerts
+          .filter((s) => s.status !== "resolved")
+          .map((s) => [s.lat, s.lng] as [number, number]),
+      ];
+      if (myLocation) points.push([myLocation.lat, myLocation.lng]);
+      if (points.length) {
+        map.fitBounds(L.latLngBounds(points), {
+          paddingTopLeft: [16, 132],
+          paddingBottomRight: [16, 96],
+          maxZoom: 17,
+        });
+      } else {
+        map.setView([-6.2, 106.8], 12);
+      }
+      return;
+    }
+    if (myLocation) {
+      map.setView([myLocation.lat, myLocation.lng], 18);
+      return;
+    }
+    const target = data?.sites.find((s) => s.id === selectedSiteId);
+    if (target) map.setView([target.lat, target.lng], 17);
+  }, [myLocation, data, selectedSiteId]);
+
+  // Tampilkan posisi pengguna saat ini tanpa mengirim ulang ke server.
+  useEffect(() => {
+    if (!IS_ANDROID_BUILD) return;
+    let cancelled = false;
+    void getCurrentDeviceLocation()
+      .then((location) => {
+        if (!cancelled) setMyLocation(location);
+      })
+      .catch(() => {
+        // Izin/lokasi sudah ditangani gerbang lokasi APK.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const config = BASE_LAYERS[baseLayer];
+    const layer = L.tileLayer(config.url, {
+      attribution: config.attribution,
+      maxZoom: config.maxZoom,
+    });
+    layer.addTo(map);
+    return () => {
+      map.removeLayer(layer);
+    };
+  }, [baseLayer]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = layerGroupRef.current;
+    if (!map || !group || !data) return;
+    group.clearLayers();
+    markerRefs.current.clear();
+
+    const palette = {
+      navy: mapToken("--lp-navy", "#1F3A5F"),
+      amber: mapToken("--lp-amber", "#F2B632"),
+      amberInk: mapToken("--lp-amber-ink", "#8A5A00"),
+      alert: mapToken("--lp-alert", "#D9532C"),
+      safe: mapToken("--lp-safe-ink", "#25654A"),
+      surface: mapToken("--lp-surface", "#FBF8F2"),
+      lineSoft: mapToken("--lp-line-soft", "#DED6C8"),
+      inkSoft: mapToken("--lp-ink-soft", "#565F6E"),
+    };
+
+    if (showGeofence) {
+      for (const s of data.sites) {
+        L.circle([s.lat, s.lng], {
+          radius: s.geofence_radius_m,
+          color: palette.navy,
+          fillColor: palette.navy,
+          fillOpacity: 0.08,
+          weight: 1.5,
+          dashArray: "5 5",
+        })
+          .bindPopup(
+            IS_ANDROID_BUILD
+              ? `<strong>${s.name}</strong><br/>Radius ${s.geofence_radius_m}m`
+              : `<strong>${s.name}</strong><br/>Radius Geofence: ${s.geofence_radius_m}m`,
+          )
+          .addTo(group);
+      }
+    }
+
+    if (showCheckpoints) {
+      data.checkpoints.forEach((cp, index) => {
+        if (IS_ANDROID_BUILD) {
+          const marker = L.marker([cp.lat, cp.lng], {
+            icon: L.divIcon({
+              className: "lp-tactical-checkpoint",
+              html: `<span>${index + 1}</span>`,
+              iconSize: [24, 24],
+              iconAnchor: [12, 12],
+              // Popup dibuka di bawah marker agar tidak tertutup banner atas.
+              popupAnchor: [0, 16],
+            }),
+          })
+            .bindPopup(
+              `<strong>Checkpoint ${cp.code}</strong><br/>${cp.name} · Radius ${cp.radius_m}m`,
+              TACTICAL_POPUP_OPTIONS,
+            )
+            .addTo(group);
+          markerRefs.current.set(`cp-${cp.id}`, marker);
+          return;
+        }
+        L.circleMarker([cp.lat, cp.lng], {
+          radius: 6,
+          color: palette.amberInk,
+          fillColor: palette.amber,
+          fillOpacity: 0.9,
+          weight: 2,
+        })
+          .bindPopup(
+            `<strong>${cp.code}</strong><br/>${cp.name} (Radius ${cp.radius_m}m)`,
+          )
+          .addTo(group);
+      });
+    }
+
+    if (showPlayback && data.patrolPlayback.length > 0) {
+      const sliced = data.patrolPlayback.slice(0, Math.max(1, playbackIdx));
+      const coords = sliced.map((p) => [p.lat, p.lng] as [number, number]);
+      L.polyline(coords, {
+        color: palette.amberInk,
+        weight: 3,
+        opacity: IS_ANDROID_BUILD ? 0.9 : 0.8,
+        dashArray: IS_ANDROID_BUILD ? "10 8" : undefined,
+        lineCap: "round",
+      }).addTo(group);
+    }
+
+    for (const inc of data.incidents) {
+      L.circleMarker([inc.lat, inc.lng], {
+        radius: 7,
+        color: palette.amberInk,
+        fillColor: palette.amber,
+        fillOpacity: 0.9,
+        weight: 2,
+      })
+        .bindPopup(
+          IS_ANDROID_BUILD
+            ? `<strong>${inc.title}</strong><br/>${inc.status}`
+            : `<strong>Insiden: ${inc.title}</strong><br/>Status: ${inc.status}`,
+        )
+        .addTo(group);
+    }
+
+    for (const sos of data.sosAlerts.filter((s) => s.status !== "resolved")) {
+      if (IS_ANDROID_BUILD) {
+        L.marker([sos.lat, sos.lng], {
+          icon: L.divIcon({
+            className: "lp-tactical-sos",
+            html: `<span>!</span>`,
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+            popupAnchor: [0, 20],
+          }),
+        })
+          .bindPopup(
+            `<strong>SOS DANGER</strong><br/>${sos.guard_name} · ${sos.site_name}`,
+            TACTICAL_POPUP_OPTIONS,
+          )
+          .addTo(group);
+        continue;
+      }
+      L.circleMarker([sos.lat, sos.lng], {
+        radius: 12,
+        color: palette.alert,
+        fillColor: palette.alert,
+        fillOpacity: 0.95,
+        weight: 3,
+      })
+        .bindPopup(
+          `<strong>SOS AKTIF</strong><br/>${sos.guard_name} (${sos.site_name})`,
+        )
+        .addTo(group);
+    }
+
+    for (const g of data.guards) {
+      if (IS_ANDROID_BUILD) {
+        const online = g.is_online === 1 || Boolean(g.is_online);
+        const marker = L.marker([g.lat, g.lng], {
+          icon: L.divIcon({
+            className: `lp-tactical-person ${online ? "is-online" : "is-offline"}`,
+            html: `<span></span>`,
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+            popupAnchor: [0, 18],
+          }),
+        })
+          .bindPopup(
+            `<strong>${g.full_name}</strong><br/>${g.last_activity}<br/>Baterai ${
+              g.battery_level === null ? "—" : `${g.battery_level}%`
+            }`,
+            TACTICAL_POPUP_OPTIONS,
+          )
+          .addTo(group);
+        markerRefs.current.set(`person-${g.user_id}`, marker);
+        continue;
+      }
+      L.circleMarker([g.lat, g.lng], {
+        radius: 8,
+        color: palette.surface,
+        fillColor: g.is_online ? palette.safe : palette.inkSoft,
+        fillOpacity: 1,
+        weight: 2,
+      })
+        .bindPopup(
+          `<strong>${g.full_name}</strong><br/>${g.last_activity}<br/>Baterai: ${g.battery_level === null ? "tidak tersedia" : `${g.battery_level}%`}`,
+        )
+        .addTo(group);
+    }
+
+    if (myLocation) {
+      if (IS_ANDROID_BUILD) {
+        if (myLocation.accuracyM !== null) {
+          L.circle([myLocation.lat, myLocation.lng], {
+            radius: myLocation.accuracyM,
+            color: "#2563EB",
+            fillColor: "#2563EB",
+            fillOpacity: 0.14,
+            weight: 1.5,
+          }).addTo(group);
+        }
+        L.marker([myLocation.lat, myLocation.lng], {
+          icon: L.divIcon({
+            className: "lp-tactical-self",
+            html: `<span></span>`,
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+            popupAnchor: [0, 18],
+          }),
+        })
+          .bindPopup(
+            `<strong>GPS Anda</strong><br/>${formatDeviceLocation(myLocation)}`,
+            TACTICAL_POPUP_OPTIONS,
+          )
+          .addTo(group);
+      } else {
+        if (myLocation.accuracyM !== null) {
+          L.circle([myLocation.lat, myLocation.lng], {
+            radius: myLocation.accuracyM,
+            color: palette.navy,
+            fillColor: palette.navy,
+            fillOpacity: 0.06,
+            weight: 1,
+          }).addTo(group);
+        }
+        L.circleMarker([myLocation.lat, myLocation.lng], {
+          radius: 9,
+          color: palette.surface,
+          fillColor: palette.navy,
+          fillOpacity: 1,
+          weight: 3,
+        })
+          .bindPopup(
+            `<strong>Perangkat Anda</strong><br/>${formatDeviceLocation(myLocation)}`,
+          )
+          .addTo(group);
+      }
+    }
+  }, [data, showGeofence, showCheckpoints, showPlayback, playbackIdx, myLocation]);
+
+  const canHandleSos = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const maxPlayback = data?.patrolPlayback.length || 0;
+
+  const activeSosAlerts = data?.sosAlerts.filter((s) => s.status !== "resolved") ?? [];
+  const activeSos = activeSosAlerts[0];
+  const onlineGuards = data?.guards.filter((g) => g.is_online === 1).length ?? 0;
+  const checkpointCount = data?.checkpoints.length ?? 0;
+  const contactGuard =
+    data?.guards.find((g) => g.role === "supervisor" && g.phone?.trim()) ??
+    data?.guards.find((g) => g.phone?.trim());
+  const contactPhone = contactGuard?.phone?.trim() ?? "";
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const searchResults = normalizedSearch
+    ? [
+        ...(data?.checkpoints ?? [])
+          .filter((cp) => `${cp.code} ${cp.name}`.toLowerCase().includes(normalizedSearch))
+          .map((cp) => ({
+            key: `cp-${cp.id}`,
+            label: cp.name,
+            meta: `Checkpoint ${cp.code}`,
+            lat: cp.lat,
+            lng: cp.lng,
+          })),
+        ...(data?.guards ?? [])
+          .filter((g) => g.full_name.toLowerCase().includes(normalizedSearch))
+          .map((g) => ({
+            key: `person-${g.user_id}`,
+            label: g.full_name,
+            meta: `Personel · ${g.site_name}`,
+            lat: g.lat,
+            lng: g.lng,
+          })),
+      ].slice(0, 5)
+    : [];
+
+  const focusSearchResult = (result: { key: string; lat: number; lng: number }) => {
+    const map = mapRef.current;
+    if (map) {
+      map.setView([result.lat, result.lng], 18);
+      // Turunkan titik fokus agar popup terbuka di bawah kolom pencarian.
+      map.panBy([0, -64], { animate: false });
+    }
+    markerRefs.current.get(result.key)?.openPopup();
+    setSearchOpen(false);
+  };
+
+  const callSupervisor = () => {
+    setContactError(null);
+    if (!contactPhone) {
+      setContactError("Nomor Danru / Kepala Pos belum tersedia.");
+      return;
+    }
+    window.location.href = `tel:${contactPhone.replace(/[^\d+]/g, "")}`;
+  };
+
+  const activityEntries = [
+    ...(data?.sosAlerts ?? []).map((sos) => ({
+      id: `sos-${sos.id}`,
+      at: parseTimestamp(sos.created_at),
+      time: formatActivityClock(sos.created_at, timezone),
+      title:
+        sos.status === "resolved"
+          ? "SOS selesai ditangani"
+          : sos.status === "en_route"
+            ? "Tim menuju lokasi SOS"
+            : sos.status === "acknowledged"
+              ? "SOS diterima petugas"
+              : `SOS aktif · Level ${sos.escalation_level}`,
+      detail: `${sos.guard_name} · ${sos.site_name}`,
+      tone: sos.status === "resolved" ? "safe" : "alert",
+    })),
+    ...(data?.patrolPlayback ?? []).map((entry) => ({
+      id: `patrol-${entry.id}`,
+      at: parseTimestamp(entry.scanned_at),
+      time: formatActivityClock(entry.scanned_at, timezone),
+      title: "Patroli sektor tercatat",
+      detail: `${entry.guard_name} · ${entry.checkpoint_name}`,
+      tone: "safe",
+    })),
+    ...(data?.guards ?? []).map((guard) => ({
+      id: `guard-${guard.user_id}`,
+      at: parseTimestamp(guard.updated_at),
+      time: formatActivityClock(guard.updated_at, timezone),
+      title: guard.is_online === 1 ? "Personel aktif di sektor" : "Personel offline",
+      detail: `${guard.full_name} · ${guard.site_name}`,
+      tone: guard.is_online === 1 ? "info" : "neutral",
+    })),
+  ]
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 3);
+
+  const androidDeviceStatusPanel = (
+    <div
+      id="android-device-status"
+      hidden={!deviceStatusOpen}
+      className="lp-android-monitoring-panel"
+    >
+      <button
+        type="button"
+        onClick={() => setDeviceStatusOpen(false)}
+        aria-label="Tutup status perangkat"
+        className="lp-android-panel-close"
+      >
+        Tutup
+      </button>
+      <AndroidCompactCard
+        title="Status perangkat"
+        description={`${onlineGuards}/${data?.guards.length ?? 0} online`}
+      >
+        {data?.guards.length ? (
+          <AndroidCompactList label="Status perangkat petugas">
+            {data.guards.map((g) => (
+              <AndroidCompactItem
+                key={g.user_id}
+                title={g.full_name}
+                meta={g.site_name}
+                summary={
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <Battery
+                      className="h-3.5 w-3.5 text-[var(--lp-safe-ink)]"
+                      aria-hidden="true"
+                    />
+                    Baterai {g.battery_level === null ? "—" : `${g.battery_level}%`}
+                  </span>
+                }
+                status={
+                  <StatusText tone={g.is_online ? "emerald" : "neutral"}>
+                    {g.is_online ? "Online" : "Offline"}
+                  </StatusText>
+                }
+              >
+                <p>Aktivitas: {g.last_activity}</p>
+                <p>Update: {formatTimestampTz(g.updated_at, timezone)}</p>
+              </AndroidCompactItem>
+            ))}
+          </AndroidCompactList>
+        ) : (
+          <p className="py-2 text-sm text-[var(--lp-ink-soft)]">
+            Belum ada perangkat petugas.
+          </p>
+        )}
+      </AndroidCompactCard>
+    </div>
+  );
+
+  const androidSosQueuePanel = (
+    <div
+      id="android-sos-queue"
+      hidden={!sosQueueOpen}
+      className="lp-android-monitoring-panel"
+    >
+      <button
+        type="button"
+        onClick={() => setSosQueueOpen(false)}
+        aria-label="Tutup antrean SOS"
+        className="lp-android-panel-close"
+      >
+        Tutup
+      </button>
+      <AndroidCompactCard
+        title="Antrean SOS"
+        description={`${activeSosAlerts.length} aktif · ${
+          data?.sosAlerts.length ?? 0
+        } total`}
+      >
+        <div>
+          {data?.sosAlerts.length ? (
+            <AndroidCompactList label="Daftar SOS">
+              {data.sosAlerts.map((sos) => (
+                <AndroidCompactItem
+                  key={sos.id}
+                  title={sos.guard_name}
+                  meta={sos.site_name}
+                  status={
+                    <StatusText
+                      tone={
+                        sos.status === "resolved"
+                          ? "emerald"
+                          : sos.status === "active"
+                            ? "red"
+                            : "amber"
+                      }
+                    >
+                      {sos.status === "active"
+                        ? `Aktif · Lv ${sos.escalation_level}`
+                        : sos.status === "acknowledged"
+                          ? "Diterima"
+                          : sos.status === "en_route"
+                            ? "Menuju"
+                            : "Selesai"}
+                    </StatusText>
+                  }
+                  className={
+                    sos.status === "active"
+                      ? "border-[var(--lp-alert)] bg-[var(--lp-paper)]"
+                      : undefined
+                  }
+                >
+                  <p>{sos.note}</p>
+                  <p className="font-mono text-sm tabular-nums">
+                    {formatTimestampTz(sos.created_at, timezone)} · {sos.lat.toFixed(5)},{" "}
+                    {sos.lng.toFixed(5)}
+                    {sos.accuracy_m !== null && sos.accuracy_m !== undefined
+                      ? ` · ±${sos.accuracy_m} m`
+                      : ""}
+                  </p>
+                  {sos.resolution_note ? (
+                    <p className="text-[var(--lp-safe-ink)]">
+                      Oleh: {sos.resolved_by_name} · {sos.resolution_note}
+                    </p>
+                  ) : null}
+                  {sos.status !== "resolved" && canHandleSos ? (
+                    <div className="space-y-2">
+                      <AndroidActions
+                        compact
+                        actions={[
+                          ...(sos.status === "active"
+                            ? [
+                                {
+                                  id: `ack-${sos.id}`,
+                                  label: "Terima",
+                                  tone: "primary" as const,
+                                  onClick: () =>
+                                    sosMutation.mutate({
+                                      id: sos.id,
+                                      status: "acknowledged",
+                                    }),
+                                },
+                              ]
+                            : []),
+                          ...(sos.status === "active" || sos.status === "acknowledged"
+                            ? [
+                                {
+                                  id: `enroute-${sos.id}`,
+                                  label: "Menuju",
+                                  icon: <Navigation className="h-4 w-4" />,
+                                  tone: "secondary" as const,
+                                  onClick: () =>
+                                    sosMutation.mutate({
+                                      id: sos.id,
+                                      status: "en_route",
+                                    }),
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                      <Input
+                        className="h-9 text-sm"
+                        placeholder="Catatan..."
+                        value={resolutionNotes[sos.id] || ""}
+                        onChange={(e) =>
+                          setResolutionNotes((prev) => ({
+                            ...prev,
+                            [sos.id]: e.target.value,
+                          }))
+                        }
+                      />
+                      <AndroidActions
+                        compact
+                        actions={[
+                          {
+                            id: `resolve-${sos.id}`,
+                            label: "Selesai",
+                            icon: <CheckCircle2 className="h-4 w-4" />,
+                            tone: "primary" as const,
+                            fullWidth: true,
+                            onClick: () =>
+                              sosMutation.mutate({
+                                id: sos.id,
+                                status: "resolved",
+                                resolutionNote:
+                                  resolutionNotes[sos.id] || "Situasi aman terkendali",
+                              }),
+                          },
+                        ]}
+                      />
+                    </div>
+                  ) : null}
+                </AndroidCompactItem>
+              ))}
+            </AndroidCompactList>
+          ) : (
+            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada SOS.</p>
+          )}
+        </div>
+      </AndroidCompactCard>
+    </div>
+  );
+
+  if (IS_ANDROID_BUILD) {
+    return (
+      <div className="lp-android-tactical">
+        <div className="lp-android-tactical-map">
+          <div ref={mapContainerRef} className="lp-android-map-canvas" />
+
+          <div
+            className={`lp-tactical-alert ${activeSos ? "is-active" : ""}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="lp-tactical-alert-icon" aria-hidden="true">
+              <Siren />
+            </span>
+            <span className="lp-tactical-alert-copy">
+              <strong>SIAGA DARURAT / EMERGENCY</strong>
+              <span>
+                {activeSos
+                  ? `Status: SOS aktif · ${activeSos.guard_name} (${activeSos.site_name})`
+                  : "Status: Aman (Aktivasi Siaga Merah)"}
+              </span>
+            </span>
+          </div>
+
+          <div className="lp-tactical-search">
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              placeholder="Cari Lokasi / Personel..."
+              aria-label="Cari lokasi atau personel"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSearchOpen(false);
+                }}
+                aria-label="Hapus pencarian"
+              >
+                <X aria-hidden="true" />
+              </button>
+            ) : null}
+            {searchOpen && normalizedSearch ? (
+              <div className="lp-tactical-search-results">
+                {searchResults.length ? (
+                  searchResults.map((result) => (
+                    <button
+                      key={result.key}
+                      type="button"
+                      onClick={() => focusSearchResult(result)}
+                    >
+                      <strong>{result.label}</strong>
+                      <span>{result.meta}</span>
+                    </button>
+                  ))
+                ) : (
+                  <p>Tidak ditemukan.</p>
+                )}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="lp-tactical-map-tools">
+            <button
+              type="button"
+              className={layersOpen ? "is-active" : ""}
+              onClick={() => setLayersOpen((value) => !value)}
+              aria-expanded={layersOpen}
+              aria-controls="lp-tactical-layers"
+            >
+              <Layers aria-hidden="true" />
+              <span>Layers</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void shareMyLocation()}
+              disabled={locationLoading}
+            >
+              <Crosshair aria-hidden="true" />
+              <span>{locationLoading ? "GPS..." : "Center GPS"}</span>
+            </button>
+          </div>
+
+          {layersOpen ? (
+            <div
+              id="lp-tactical-layers"
+              className="lp-tactical-layers"
+              role="dialog"
+              aria-label="Lapisan peta"
+            >
+              <p className="lp-tactical-layers-title">Jenis peta</p>
+              <div className="lp-tactical-layer-row">
+                {(Object.keys(BASE_LAYERS) as BaseLayerKey[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={baseLayer === key ? "is-active" : ""}
+                    onClick={() => setBaseLayer(key)}
+                  >
+                    {key === "satellite" ? (
+                      <Satellite aria-hidden="true" />
+                    ) : (
+                      <Map aria-hidden="true" />
+                    )}
+                    <span>{BASE_LAYERS[key].label}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="lp-tactical-layers-title">Lapisan</p>
+              <div className="lp-tactical-layer-row">
+                <button
+                  type="button"
+                  className={showGeofence ? "is-active" : ""}
+                  onClick={() => setShowGeofence((value) => !value)}
+                >
+                  <ShieldCheck aria-hidden="true" />
+                  <span>Geofence</span>
+                </button>
+                <button
+                  type="button"
+                  className={showCheckpoints ? "is-active" : ""}
+                  onClick={() => setShowCheckpoints((value) => !value)}
+                >
+                  <MapPin aria-hidden="true" />
+                  <span>Checkpoint</span>
+                </button>
+                <button
+                  type="button"
+                  className={showPlayback ? "is-active" : ""}
+                  onClick={() => setShowPlayback((value) => !value)}
+                >
+                  <Route aria-hidden="true" />
+                  <span>Jejak Rute</span>
+                </button>
+              </div>
+              {showPlayback && maxPlayback > 0 ? (
+                <label className="lp-tactical-playback">
+                  <span className="inline-flex items-center gap-1">
+                    <Play aria-hidden="true" />
+                    Rute {Math.min(playbackIdx, maxPlayback)}/{maxPlayback}
+                  </span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={maxPlayback}
+                    value={Math.min(playbackIdx, maxPlayback)}
+                    onChange={(event) => setPlaybackIdx(Number(event.target.value))}
+                    aria-label="Slider playback rute patroli"
+                  />
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            className="lp-tactical-fab"
+            onClick={callSupervisor}
+            aria-label="Hubungi Danru atau Kepala Pos"
+          >
+            <Phone aria-hidden="true" />
+            <span>
+              HUBUNGI
+              <br />
+              DANRU / KEPALA POS
+            </span>
+          </button>
+
+          <div className="lp-android-monitoring-panel-wrap">
+            {androidDeviceStatusPanel}
+            {androidSosQueuePanel}
+          </div>
+        </div>
+
+        <section className="lp-android-tactical-sheet" aria-label="Ringkasan peta SOS">
+          <div className="lp-tactical-badges">
+            <span>
+              <i className="lp-tactical-badge-dot" aria-hidden="true" />
+              {onlineGuards} Personel Aktif
+            </span>
+            <span>
+              <MapPin aria-hidden="true" />
+              {checkpointCount} Checkpoints
+            </span>
+          </div>
+
+          <div className="lp-tactical-actions">
+            {user?.role !== "client" ? (
+              <button
+                type="button"
+                className="lp-tactical-action lp-tactical-action--sos"
+                onClick={() => void triggerSosFromDevice()}
+                disabled={sosLoading}
+              >
+                <AlertTriangle aria-hidden="true" />
+                <span>{sosLoading ? "Mengirim..." : "SOS"}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={`lp-tactical-action ${deviceStatusOpen ? "is-active" : ""}`}
+              onClick={() => setDeviceStatusOpen((value) => !value)}
+            >
+              <Smartphone aria-hidden="true" />
+              <span>Status</span>
+            </button>
+            <button
+              type="button"
+              className={`lp-tactical-action ${sosQueueOpen ? "is-active" : ""}`}
+              onClick={() => setSosQueueOpen((value) => !value)}
+            >
+              <Radio aria-hidden="true" />
+              <span>Antrean</span>
+              {activeSosAlerts.length ? <b>{activeSosAlerts.length}</b> : null}
+            </button>
+          </div>
+
+          {contactError || locationError ? (
+            <p className="lp-tactical-error" role="alert">
+              {contactError || locationError}
+            </p>
+          ) : null}
+
+          <div className="lp-tactical-log">
+            <div className="lp-tactical-log-head">
+              <span>Aktivitas terbaru</span>
+              <span className="lp-tactical-live">Live</span>
+            </div>
+            <ul>
+              {activityEntries.length ? (
+                activityEntries.map((entry) => (
+                  <li
+                    key={entry.id}
+                    className={`lp-tactical-log-item lp-tactical-log-item--${entry.tone}`}
+                  >
+                    <span className="lp-tactical-log-dot" aria-hidden="true" />
+                    <span className="lp-tactical-log-copy">
+                      <strong>{entry.title}</strong>
+                      <span>{entry.detail}</span>
+                    </span>
+                    <time>{entry.time}</time>
+                  </li>
+                ))
+              ) : (
+                <li className="lp-tactical-log-empty">Belum ada aktivitas.</li>
+              )}
+            </ul>
+          </div>
+
+          <p className="lp-tactical-footer">Cakra Guard™</p>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className={IS_ANDROID_BUILD ? "lp-android-monitoring" : "space-y-6"}>
+      {!IS_ANDROID_BUILD && (
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
+              Peta Monitoring Live & Eskalasi SOS
+            </h1>
+            <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
+              Pelacakan posisi petugas, layer geofence, playback rute patroli, dan penanganan darurat.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 rounded-lg border border-[var(--lp-line)] p-0.5">
+              <span className="px-1.5 text-sm font-medium text-[var(--lp-ink-soft)]">Peta:</span>
+              {(Object.keys(BASE_LAYERS) as BaseLayerKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setBaseLayer(key)}
+                  className={`rounded-md px-2 py-1 text-sm font-medium cursor-pointer ${
+                    baseLayer === key
+                      ? "bg-[var(--lp-navy)] text-[var(--lp-surface)]"
+                      : "text-[var(--lp-ink-soft)] hover:text-[var(--lp-navy)]"
+                  }`}
+                >
+                  {BASE_LAYERS[key].label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGeofence((v) => !v)}
+              className={`rounded-lg border px-3 py-1.5 text-sm font-medium cursor-pointer ${
+                showGeofence
+                  ? "border-[var(--lp-navy)] bg-[var(--lp-line-soft)] text-[var(--lp-safe-ink)]"
+                  : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"
+              }`}
+            >
+              Layer Geofence
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCheckpoints((v) => !v)}
+              className={`rounded-lg border px-3 py-1.5 text-sm font-medium cursor-pointer ${
+                showCheckpoints
+                  ? "border-[var(--lp-navy)] bg-[var(--lp-line-soft)] text-[var(--lp-safe-ink)]"
+                  : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"
+              }`}
+            >
+              Layer Checkpoint QR
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPlayback((v) => !v)}
+              className={`rounded-lg border px-3 py-1.5 text-sm font-medium cursor-pointer ${
+                showPlayback
+                  ? "border-[var(--lp-amber)] bg-[var(--lp-surface)] text-[var(--lp-amber-ink)]"
+                  : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"
+              }`}
+            >
+              Jejak Rute Patroli
+            </button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void shareMyLocation()}
+              disabled={locationLoading}
+            >
+              <Crosshair className="h-4 w-4" aria-hidden="true" />
+              <span>{locationLoading ? "Mencari GPS..." : "Lokasi Saya"}</span>
+            </Button>
+            {user?.role !== "client" && (
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => void triggerSosFromDevice()}
+                disabled={sosLoading}
+              >
+                <AlertTriangle className="h-4 w-4" />
+                <span>{sosLoading ? "SOS..." : "SOS"}</span>
+              </Button>
+            )}
+          </div>
+          {(locationError || myLocation) && (
+            <p
+              className={`text-sm ${locationError ? "text-[var(--lp-alert-ink)]" : "text-[var(--lp-ink-soft)]"}`}
+              role={locationError ? "alert" : undefined}
+            >
+              {locationError || `Posisi perangkat: ${formatDeviceLocation(myLocation!)}`}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div
+        className={
+          IS_ANDROID_BUILD
+            ? "lp-android-monitoring-body"
+            : "grid grid-cols-1 lg:grid-cols-12 gap-5"
+        }
+      >
+        {/* Map + Playback */}
+        <div className={IS_ANDROID_BUILD ? "lp-android-monitoring-map" : "lg:col-span-8 space-y-4"}>
+          <Card className={IS_ANDROID_BUILD ? "lp-android-map-card overflow-hidden" : "overflow-hidden"}>
+            <div
+              ref={mapContainerRef}
+              className={
+                IS_ANDROID_BUILD ? "lp-android-map-canvas w-full" : "w-full h-[460px]"
+              }
+            />
+            {maxPlayback > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--lp-line)] px-4 py-3 text-sm">
+                <div className="flex items-center gap-2">
+                  <Play className="h-3.5 w-3.5 text-[var(--lp-amber-ink)]" />
+                  <span className="font-medium">
+                    {IS_ANDROID_BUILD ? "Rute:" : "Playback Rute Historis:"}
+                  </span>
+                  <span className="font-mono text-[var(--lp-ink-soft)]">
+                    {Math.min(playbackIdx, maxPlayback)} / {maxPlayback} titik
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={maxPlayback}
+                  value={Math.min(playbackIdx, maxPlayback)}
+                  onChange={(e) => setPlaybackIdx(Number(e.target.value))}
+                  className="w-48 accent-[var(--lp-amber)]"
+                  aria-label="Slider playback rute"
+                />
+              </div>
+            )}
+          </Card>
+
+          {/* Guard Telemetry */}
+          {IS_ANDROID_BUILD ? (
+            <div
+              id="android-device-status"
+              hidden={!deviceStatusOpen}
+              className="lp-android-monitoring-panel"
+            >
+              <button
+                type="button"
+                onClick={() => setDeviceStatusOpen(false)}
+                aria-label="Tutup status perangkat"
+                className="lp-android-panel-close"
+              >
+                Tutup
+              </button>
+              <AndroidCompactCard
+                title="Status perangkat"
+                description={`${
+                  data?.guards.filter((g) => g.is_online).length ?? 0
+                }/${data?.guards.length ?? 0} online`}
+              >
+              {data?.guards.length ? (
+                <AndroidCompactList label="Status perangkat petugas">
+                  {data.guards.map((g) => (
+                    <AndroidCompactItem
+                      key={g.user_id}
+                      title={g.full_name}
+                      meta={g.site_name}
+                      summary={
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Battery
+                            className="h-3.5 w-3.5 text-[var(--lp-safe-ink)]"
+                            aria-hidden="true"
+                          />
+                          Baterai {g.battery_level === null ? "—" : `${g.battery_level}%`}
+                        </span>
+                      }
+                      status={
+                        <StatusText tone={g.is_online ? "emerald" : "neutral"}>
+                          {g.is_online ? "Online" : "Offline"}
+                        </StatusText>
+                      }
+                    >
+                      <p>Aktivitas: {g.last_activity}</p>
+                      <p>Update: {formatTimestampTz(g.updated_at, timezone)}</p>
+                    </AndroidCompactItem>
+                  ))}
+                </AndroidCompactList>
+              ) : (
+                <p className="py-2 text-sm text-[var(--lp-ink-soft)]">
+                  Belum ada perangkat petugas.
+                </p>
+              )}
+              </AndroidCompactCard>
+            </div>
+          ) : (
+            <Card>
+              <CardHeader>
+                <CardTitle>Status Perangkat Petugas Lapangan</CardTitle>
+                <CardDescription>Pembaruan lokasi GPS & indikator baterai</CardDescription>
+              </CardHeader>
+              <CardContent className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
+                    <tr>
+                      <th className="py-2 pr-4 font-medium">Petugas</th>
+                      <th className="py-2 pr-4 font-medium">Site</th>
+                      <th className="py-2 pr-4 font-medium">Aktivitas Terakhir</th>
+                      <th className="py-2 pr-4 font-medium">Baterai</th>
+                      <th className="py-2 font-medium text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--lp-line)]">
+                    {data?.guards.map((g) => (
+                      <tr key={g.user_id} className="hover:bg-[var(--lp-line-soft)]">
+                        <td className="py-2.5 pr-4 font-medium">{g.full_name}</td>
+                        <td className="py-2.5 pr-4 text-[var(--lp-ink-soft)]">{g.site_name}</td>
+                        <td className="py-2.5 pr-4">{g.last_activity}</td>
+                        <td className="py-2.5 pr-4 font-mono tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Battery className="h-3.5 w-3.5 text-[var(--lp-safe-ink)]" />
+                            {g.battery_level === null ? "—" : `${g.battery_level}%`}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <StatusText tone={g.is_online ? "emerald" : "neutral"}>
+                            {g.is_online ? "Online" : "Offline"}
+                          </StatusText>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        {/* SOS Queue & Escalation Panel */}
+        <div
+          className={IS_ANDROID_BUILD ? "lp-android-monitoring-panel-wrap" : "lg:col-span-4 space-y-4"}
+        >
+          {IS_ANDROID_BUILD ? (
+            <div
+              id="android-sos-queue"
+              hidden={!sosQueueOpen}
+              className="lp-android-monitoring-panel"
+            >
+              <button
+                type="button"
+                onClick={() => setSosQueueOpen(false)}
+                aria-label="Tutup antrean SOS"
+                className="lp-android-panel-close"
+              >
+                Tutup
+              </button>
+              <AndroidCompactCard
+                title="Antrean SOS"
+                description={`${
+                  data?.sosAlerts.filter((s) => s.status !== "resolved").length ?? 0
+                } aktif · ${data?.sosAlerts.length ?? 0} total`}
+              >
+              <div>
+                {data?.sosAlerts.length ? (
+                  <AndroidCompactList label="Daftar SOS">
+                    {data.sosAlerts.map((sos) => (
+                      <AndroidCompactItem
+                        key={sos.id}
+                        title={sos.guard_name}
+                        meta={sos.site_name}
+                        status={
+                          <StatusText
+                            tone={
+                              sos.status === "resolved"
+                                ? "emerald"
+                                : sos.status === "active"
+                                  ? "red"
+                                  : "amber"
+                            }
+                          >
+                            {sos.status === "active"
+                              ? `Aktif · Lv ${sos.escalation_level}`
+                              : sos.status === "acknowledged"
+                                ? "Diterima"
+                                : sos.status === "en_route"
+                                  ? "Menuju"
+                                  : "Selesai"}
+                          </StatusText>
+                        }
+                        className={
+                          sos.status === "active"
+                            ? "border-[var(--lp-alert)] bg-[var(--lp-paper)]"
+                            : undefined
+                        }
+                      >
+                        <p>{sos.note}</p>
+                        <p className="font-mono text-sm tabular-nums">
+                          {formatTimestampTz(sos.created_at, timezone)} · {sos.lat.toFixed(5)},{" "}
+                          {sos.lng.toFixed(5)}
+                          {sos.accuracy_m !== null && sos.accuracy_m !== undefined
+                            ? ` · ±${sos.accuracy_m} m`
+                            : ""}
+                        </p>
+                        {sos.resolution_note ? (
+                          <p className="text-[var(--lp-safe-ink)]">
+                            Oleh: {sos.resolved_by_name} · {sos.resolution_note}
+                          </p>
+                        ) : null}
+                        {sos.status !== "resolved" && canHandleSos ? (
+                          <div className="space-y-2">
+                            <AndroidActions
+                              compact
+                              actions={[
+                                ...(sos.status === "active"
+                                  ? [
+                                      {
+                                        id: `ack-${sos.id}`,
+                                        label: "Terima",
+                                        tone: "primary" as const,
+                                        onClick: () =>
+                                          sosMutation.mutate({
+                                            id: sos.id,
+                                            status: "acknowledged",
+                                          }),
+                                      },
+                                    ]
+                                  : []),
+                                ...(sos.status === "active" || sos.status === "acknowledged"
+                                  ? [
+                                      {
+                                        id: `enroute-${sos.id}`,
+                                        label: "Menuju",
+                                        icon: <Navigation className="h-4 w-4" />,
+                                        tone: "secondary" as const,
+                                        onClick: () =>
+                                          sosMutation.mutate({
+                                            id: sos.id,
+                                            status: "en_route",
+                                          }),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            />
+                            <Input
+                              className="h-9 text-sm"
+                              placeholder="Catatan..."
+                              value={resolutionNotes[sos.id] || ""}
+                              onChange={(e) =>
+                                setResolutionNotes((prev) => ({
+                                  ...prev,
+                                  [sos.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <AndroidActions
+                              compact
+                              actions={[
+                                {
+                                  id: `resolve-${sos.id}`,
+                                  label: "Selesai",
+                                  icon: <CheckCircle2 className="h-4 w-4" />,
+                                  tone: "primary" as const,
+                                  fullWidth: true,
+                                  onClick: () =>
+                                    sosMutation.mutate({
+                                      id: sos.id,
+                                      status: "resolved",
+                                      resolutionNote:
+                                        resolutionNotes[sos.id] || "Situasi aman terkendali",
+                                    }),
+                                },
+                              ]}
+                            />
+                          </div>
+                        ) : null}
+                      </AndroidCompactItem>
+                    ))}
+                  </AndroidCompactList>
+                ) : (
+                  <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada SOS.</p>
+                )}
+              </div>
+              </AndroidCompactCard>
+            </div>
+          ) : (
+            <Card>
+              <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Radio className="h-4 w-4 text-[var(--lp-alert-ink)]" />
+                <span>Antrean & Riwayat SOS</span>
+              </CardTitle>
+              <CardDescription>
+                Eskalasi otomatis berjalan jika tidak direspons dalam batas menit site.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {data?.sosAlerts.map((sos) => (
+                <div
+                  key={sos.id}
+                  className={`rounded-lg border p-3.5 text-sm space-y-2.5 ${
+                    sos.status === "resolved"
+                      ? "border-[var(--lp-line)]"
+                      : "border-[var(--lp-alert)] bg-[var(--lp-paper)]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-[var(--lp-ink)]">
+                        {sos.guard_name}
+                      </p>
+                      <p className="text-sm text-[var(--lp-ink-soft)]">{sos.site_name}</p>
+                    </div>
+                    <StatusText
+                      tone={
+                        sos.status === "resolved"
+                          ? "emerald"
+                          : sos.status === "active"
+                            ? "red"
+                            : "amber"
+                      }
+                    >
+                      {sos.status === "active"
+                        ? `Aktif · Lv ${sos.escalation_level}`
+                        : sos.status === "acknowledged"
+                          ? "Diterima"
+                          : sos.status === "en_route"
+                            ? "Menuju Lokasi"
+                            : "Selesai"}
+                    </StatusText>
+                  </div>
+
+                  <p className="text-[var(--lp-ink-soft)]">{sos.note}</p>
+                  <p className="font-mono text-sm tabular-nums text-[var(--lp-ink-soft)]">
+                    {formatTimestampTz(sos.created_at, timezone)} · {sos.lat.toFixed(5)},{" "}
+                    {sos.lng.toFixed(5)}
+                    {sos.accuracy_m !== null && sos.accuracy_m !== undefined
+                      ? ` · ±${sos.accuracy_m} m`
+                      : ""}
+                  </p>
+
+                  {sos.status !== "resolved" && canHandleSos &&
+                    (IS_ANDROID_BUILD ? (
+                      <div className="space-y-2 border-t border-[var(--lp-line)] pt-3">
+                        <AndroidActions
+                          compact
+                          actions={[
+                            ...(sos.status === "active"
+                              ? [
+                                  {
+                                    id: `ack-${sos.id}`,
+                                    label: "Terima SOS",
+                                    tone: "primary" as const,
+                                    onClick: () =>
+                                      sosMutation.mutate({ id: sos.id, status: "acknowledged" }),
+                                  },
+                                ]
+                              : []),
+                            ...(sos.status === "active" || sos.status === "acknowledged"
+                              ? [
+                                  {
+                                    id: `enroute-${sos.id}`,
+                                    label: "Menuju Lokasi",
+                                    icon: <Navigation className="h-4 w-4" />,
+                                    tone: "secondary" as const,
+                                    onClick: () =>
+                                      sosMutation.mutate({ id: sos.id, status: "en_route" }),
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+                        <Input
+                          className="h-9 text-sm"
+                          placeholder="Catatan penyelesaian..."
+                          value={resolutionNotes[sos.id] || ""}
+                          onChange={(e) =>
+                            setResolutionNotes((prev) => ({
+                              ...prev,
+                              [sos.id]: e.target.value,
+                            }))
+                          }
+                        />
+                        <AndroidActions
+                          compact
+                          actions={[
+                            {
+                              id: `resolve-${sos.id}`,
+                              label: "Selesai",
+                              icon: <CheckCircle2 className="h-4 w-4" />,
+                              tone: "primary" as const,
+                              fullWidth: true,
+                              onClick: () =>
+                                sosMutation.mutate({
+                                  id: sos.id,
+                                  status: "resolved",
+                                  resolutionNote:
+                                    resolutionNotes[sos.id] || "Situasi aman terkendali",
+                                }),
+                            },
+                          ]}
+                        />
+                      </div>
+                    ) : (
+                      <div className="space-y-2 pt-1 border-t border-[var(--lp-line)]">
+                        <div className="flex flex-wrap gap-1.5">
+                          {sos.status === "active" && (
+                            <Button
+                              size="sm"
+                              variant="amber"
+                              className="h-9 text-sm"
+                              onClick={() =>
+                                sosMutation.mutate({ id: sos.id, status: "acknowledged" })
+                              }
+                            >
+                              Terima SOS
+                            </Button>
+                          )}
+                          {(sos.status === "active" || sos.status === "acknowledged") && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="h-9 text-sm"
+                              onClick={() =>
+                                sosMutation.mutate({ id: sos.id, status: "en_route" })
+                              }
+                            >
+                              <Navigation className="h-3 w-3" />
+                              <span>Menuju Lokasi</span>
+                            </Button>
+                          )}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <Input
+                            className="h-10 text-sm"
+                            placeholder="Catatan penyelesaian..."
+                            value={resolutionNotes[sos.id] || ""}
+                            onChange={(e) =>
+                              setResolutionNotes((prev) => ({
+                                ...prev,
+                                [sos.id]: e.target.value,
+                              }))
+                            }
+                          />
+                          <Button
+                            size="sm"
+                            className="h-10 text-sm"
+                            onClick={() =>
+                              sosMutation.mutate({
+                                id: sos.id,
+                                status: "resolved",
+                                resolutionNote: resolutionNotes[sos.id] || "Situasi aman terkendali",
+                              })
+                            }
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Selesai</span>
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+
+                  {sos.resolution_note && (
+                    <p className="text-sm text-[var(--lp-safe-ink)]">
+                      Tutup oleh {sos.resolved_by_name}: {sos.resolution_note}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

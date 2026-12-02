@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="880" viewBox="0 0 390 880">
+<defs>
+<linearGradient id="blob" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DCE8FB"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient>
+<linearGradient id="red" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F0414C"/><stop offset="1" stop-color="#C8101E"/></linearGradient>
+<linearGradient id="navy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1E3F7A"/><stop offset="1" stop-color="#0F2247"/></linearGradient>
+<linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3B82F6"/><stop offset="1" stop-color="#2563EB"/></linearGradient>
+</defs>
+<rect width="390" height="880" fill="#FFFFFF"/>
+<path d="M0 0 H150 C110 40 60 70 0 64 Z" fill="url(#blob)"/>
+<path d="M390 90 C350 110 330 150 390 190 Z" fill="url(#blob)"/>
+<path d="M0 752 C90 722 200 792 390 727 V880 H0 Z" fill="url(#red)"/>
+<path d="M0 770 C100 745 220 815 390 750 V880 H0 Z" fill="url(#navy)"/>
+<path d="M0 810 C120 780 230 850 390 790 V880 H0 Z" fill="url(#blue)" opacity="0.55"/>
+</svg>

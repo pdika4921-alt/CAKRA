@@ -1,0 +1,165 @@
+import React, { Suspense } from "react";
+import {
+  BrowserRouter,
+  HashRouter,
+  Navigate,
+  Route,
+  Routes,
+} from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AuthProvider, useAuth } from "@/lib/auth-context";
+import { IS_ANDROID_BUILD, IS_NATIVE_APP } from "@/lib/platform";
+import { AndroidLocationGate } from "@/components/android-location-gate";
+import { WsProvider } from "@/lib/ws-context";
+import { applyDisplayScale, readDisplayScale } from "@/lib/display-prefs";
+
+// Judul WebView APK mengikuti nama aplikasi; web tetap memakai judul index.html.
+if (IS_ANDROID_BUILD && typeof document !== "undefined") {
+  document.title = "Cakra Guard";
+}
+
+// Terapkan ukuran tampilan tersimpan sebelum render pertama agar tidak berkedip.
+if (IS_ANDROID_BUILD && typeof document !== "undefined") {
+  applyDisplayScale(readDisplayScale());
+}
+
+// Setiap halaman di-load terpisah (lazy) agar bundle awal tidak memuat
+// seluruh aplikasi sekaligus — modul berat seperti recharts/leaflet/motion
+// hanya diunduh saat rutenya dibuka.
+// Beranda sengaja tidak dimuat sama sekali di build APK.
+const LandingPage = IS_ANDROID_BUILD
+  ? null
+  : React.lazy(() => import("@/pages/landing"));
+const LoginPage = React.lazy(() => import("@/pages/login"));
+const DashboardLayout = React.lazy(() => import("@/pages/dashboard/layout"));
+const OverviewPage = React.lazy(() => import("@/pages/dashboard/overview"));
+const OperationalSummaryPage = React.lazy(() => import("@/pages/dashboard/operational-summary"));
+const MonitoringPage = React.lazy(() => import("@/pages/dashboard/monitoring"));
+const AttendancePage = React.lazy(() => import("@/pages/dashboard/attendance"));
+const PatrolsPage = React.lazy(() => import("@/pages/dashboard/patrols"));
+const IncidentsPage = React.lazy(() => import("@/pages/dashboard/incidents"));
+const ReportsPage = React.lazy(() => import("@/pages/dashboard/reports"));
+const ChatPage = React.lazy(() => import("@/pages/dashboard/chat"));
+const ShiftsPage = React.lazy(() => import("@/pages/dashboard/shifts"));
+const PayrollPage = React.lazy(() => import("@/pages/dashboard/payroll"));
+const PayrollV2Page = React.lazy(() => import("@/pages/dashboard/payroll-v2"));
+const KasbonPage = React.lazy(() => import("@/pages/dashboard/kasbon"));
+const ProfilePage = React.lazy(() => import("@/pages/dashboard/profile"));
+const SettingsPage = React.lazy(() => import("@/pages/dashboard/settings"));
+// Halaman uji visual (bukan bagian modul dashboard)
+const DemoPage = React.lazy(() => import("@/pages/demo"));
+const DemoSignInPage = React.lazy(() => import("@/pages/demo/signin"));
+
+// APK memuat berkas lokal sehingga tidak ada rewrite URL dari server.
+// HashRouter menjaga semua rute tetap berada di dalam satu berkas index.html.
+const isNativeApp = IS_NATIVE_APP;
+const AppRouter = isNativeApp ? HashRouter : BrowserRouter;
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 10_000,
+      retry: 1,
+    },
+  },
+});
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-[60vh] items-center justify-center">
+      <div className="flex flex-col items-center gap-3 text-sm text-slate-500">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-sky-500" />
+        Memuat halaman…
+      </div>
+    </div>
+  );
+}
+
+function RequireAuth({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  return <>{children}</>;
+}
+
+export default function App() {
+  React.useEffect(() => {
+    if (!isNativeApp) return;
+    // HashRouter memakai "#/..." untuk rute. Anchor biasa ("#harga",
+    // "#konten-utama") harus tetap menggulir, bukan mengubah rute.
+    const handleAnchorClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const anchor = event.target.closest("a[href^='#']");
+      const href = anchor?.getAttribute("href");
+      if (!href || href.startsWith("#/")) return;
+      const id = decodeURIComponent(href.slice(1));
+      if (!id) return;
+      const target = document.getElementById(id);
+      if (!target) return;
+      event.preventDefault();
+      target.scrollIntoView({ block: "start" });
+      target.setAttribute("tabindex", "-1");
+      target.focus({ preventScroll: true });
+    };
+    document.addEventListener("click", handleAnchorClick);
+    return () => document.removeEventListener("click", handleAnchorClick);
+  }, []);
+
+  const app = (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <WsProvider>
+          <AppRouter>
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                {isNativeApp ? (
+                  <Route path="/" element={<Navigate to="/login" replace />} />
+                ) : (
+                  LandingPage && <Route path="/" element={<LandingPage />} />
+                )}
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/demo" element={<DemoPage />} />
+                <Route path="/demo-signin" element={<DemoSignInPage />} />
+                <Route
+                  path="/dashboard"
+                  element={
+                    <RequireAuth>
+                      <DashboardLayout />
+                    </RequireAuth>
+                  }
+                >
+                  <Route index element={<OverviewPage />} />
+                  <Route path="summary" element={<OperationalSummaryPage />} />
+                  <Route path="monitoring" element={<MonitoringPage />} />
+                  <Route path="attendance" element={<AttendancePage />} />
+                  <Route path="patrols" element={<PatrolsPage />} />
+                  <Route path="incidents" element={<IncidentsPage />} />
+                  <Route path="reports" element={<ReportsPage />} />
+                  <Route path="chat" element={<ChatPage />} />
+                  <Route path="shifts" element={<ShiftsPage />} />
+                  <Route path="payroll" element={<PayrollV2Page />} />
+                  <Route path="kasbon" element={<KasbonPage />} />
+                  <Route path="profile" element={<ProfilePage />} />
+                  <Route path="settings" element={<SettingsPage />} />
+                </Route>
+                <Route
+                  path="*"
+                  element={
+                    <Navigate to={isNativeApp ? "/login" : "/"} replace />
+                  }
+                />
+              </Routes>
+            </Suspense>
+          </AppRouter>
+        </WsProvider>
+      </AuthProvider>
+    </QueryClientProvider>
+  );
+
+  return IS_ANDROID_BUILD ? (
+    <AndroidLocationGate>{app}</AndroidLocationGate>
+  ) : (
+    app
+  );
+}

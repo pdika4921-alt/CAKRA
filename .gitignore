@@ -1,0 +1,25 @@
+node_modules/
+build/
+dist/
+dist.zip
+coverage/
+.DS_Store
+*.log
+
+# Rahasia: hanya .env.example yang boleh masuk repositori.
+.env*
+!.env.example
+
+# Hasil build APK dan cache Android (sudah ditangani .gitignore di android/).
+apk/*.apk
+android/.gradle/
+android/build/
+android/app/build/
+
+# Database lokal dan unggahan uji.
+data/*.db
+data/*.db-*
+uploads/
+
+# Arsip sumber duplikat.
+cakra-guard-deployment-source.zip

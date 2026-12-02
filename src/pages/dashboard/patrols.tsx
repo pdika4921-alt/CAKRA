@@ -1,0 +1,963 @@
+import React, { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import QRCode from "qrcode";
+import jsQR from "jsqr";
+import { ArrowLeft, MapPin, Plus, Printer, RefreshCw, WifiOff } from "lucide-react";
+import { AndroidActions, type AndroidActionItem } from "@/components/dashboard/android-controls";
+import {
+  AndroidCompactCard,
+  AndroidCompactItem,
+  AndroidCompactList,
+  AndroidPageHeader,
+  androidLabel,
+} from "@/components/dashboard/android-compact";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { Input, Select } from "@/components/ui/input";
+import { StatusText } from "@/components/ui/status-text";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import {
+  formatDeviceLocation,
+  getCurrentDeviceLocation,
+  type DeviceLocation,
+} from "@/lib/device-location";
+import { formatTimestampTz } from "@/lib/format";
+import { IS_ANDROID_BUILD } from "@/lib/platform";
+
+interface PatrolResponse {
+  checkpoints: Array<{
+    id: number;
+    site_id: number;
+    site_name: string;
+    code: string;
+    name: string;
+    qr_secret: string;
+    lat: number;
+    lng: number;
+    radius_m: number;
+    sequence_order: number;
+  }>;
+  routes: Array<{
+    id: number;
+    name: string;
+    site_name: string;
+    interval_minutes: number;
+    tolerance_minutes: number;
+    checkpoint_ids: string;
+  }>;
+  logs: Array<{
+    id: number;
+    checkpoint_name: string;
+    checkpoint_code: string;
+    guard_name: string;
+    site_name: string;
+    idempotency_key: string;
+    scanned_at: string;
+    distance_m: number;
+    notes: string;
+    status: string;
+  }>;
+}
+
+export default function PatrolsPage() {
+  const navigate = useNavigate();
+  const { user, sites, selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const qc = useQueryClient();
+
+  const [qrImages, setQrImages] = useState<Record<number, string>>({});
+  const [printQrModal, setPrintQrModal] = useState(false);
+  const [newCpOpen, setNewCpOpen] = useState(false);
+  const [cpSiteId, setCpSiteId] = useState("1");
+  const [cpCode, setCpCode] = useState("");
+  const [cpName, setCpName] = useState("");
+  const [cpRadius, setCpRadius] = useState("35");
+  const [cpLocation, setCpLocation] = useState<DeviceLocation | null>(null);
+  const [cpLocationLoading, setCpLocationLoading] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  const [offlineQueue, setOfflineQueue] = useState<
+    Array<{
+      checkpointId: number;
+      checkpointName: string;
+      idempotencyKey: string;
+      notes: string;
+      scannedAt: string;
+      lat: number;
+      lng: number;
+      accuracyM: number | null;
+    }>
+  >([]);
+
+  // APK-only report state
+  const [reportStatus, setReportStatus] = useState<"safe" | "attention" | "incident">("safe");
+  const [reportNotes, setReportNotes] = useState("");
+  const [reportPhoto, setReportPhoto] = useState<string | null>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [detectedCp, setDetectedCp] = useState<{ id: number; code: string; name: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // QR live scanner (APK)
+  const qrVideoRef = useRef<HTMLVideoElement>(null);
+  const qrCanvasRef = useRef<HTMLCanvasElement>(null);
+  const qrStreamRef = useRef<MediaStream | null>(null);
+  const [qrActive, setQrActive] = useState(false);
+
+  const captureCheckpointLocation = async () => {
+    setCpLocationLoading(true);
+    setLocationError(null);
+    try {
+      setCpLocation(await getCurrentDeviceLocation());
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Gagal membaca lokasi perangkat.");
+    } finally {
+      setCpLocationLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (newCpOpen && !cpLocation && !cpLocationLoading) void captureCheckpointLocation();
+  }, [newCpOpen]);
+
+  const { data } = useQuery({
+    queryKey: ["patrols", selectedCompanyId, selectedSiteId],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (selectedSiteId) params.set("siteId", String(selectedSiteId));
+      return apiFetch<PatrolResponse>(`/api/patrols?${params.toString()}`);
+    },
+  });
+
+  useEffect(() => {
+    if (!data?.checkpoints) return;
+    let active = true;
+    Promise.all(
+      data.checkpoints.map(async (cp) => {
+        const url = await QRCode.toDataURL(
+          JSON.stringify({ code: cp.code, secret: cp.qr_secret, id: cp.id }),
+          { width: 220, margin: 1 },
+        );
+        return [cp.id, url] as const;
+      }),
+    ).then((entries) => {
+      if (active) setQrImages(Object.fromEntries(entries));
+    });
+    return () => {
+      active = false;
+    };
+  }, [data?.checkpoints]);
+
+  const createCpMutation = useMutation({
+    mutationFn: () => {
+      if (!cpLocation) return Promise.reject(new Error("Lokasi checkpoint wajib diisi."));
+      return apiFetch("/api/checkpoints", {
+        method: "POST",
+        body: JSON.stringify({
+          siteId: Number(cpSiteId),
+          code: cpCode,
+          name: cpName,
+          radiusM: Number(cpRadius),
+          lat: cpLocation.lat,
+          lng: cpLocation.lng,
+          accuracyM: cpLocation.accuracyM,
+        }),
+      });
+    },
+    onSuccess: () => {
+      setNewCpOpen(false);
+      setCpCode("");
+      setCpName("");
+      setCpLocation(null);
+      qc.invalidateQueries({ queryKey: ["patrols"] });
+    },
+    onError: (error) =>
+      setLocationError(error instanceof Error ? error.message : "Gagal menyimpan checkpoint."),
+  });
+
+  const syncOfflineMutation = useMutation({
+    mutationFn: (logs: typeof offlineQueue) =>
+      apiFetch("/api/patrols/sync", {
+        method: "POST",
+        body: JSON.stringify({ logs }),
+      }),
+    onSuccess: () => {
+      setOfflineQueue([]);
+      qc.invalidateQueries({ queryKey: ["patrols"] });
+    },
+  });
+
+  const queueOfflineScan = async () => {
+    const cp = data?.checkpoints[0];
+    if (!cp) return;
+    setLocationError(null);
+    try {
+      const location = await getCurrentDeviceLocation();
+      setOfflineQueue((prev) => [
+        ...prev,
+        {
+          checkpointId: cp.id,
+          checkpointName: cp.name,
+          idempotencyKey: `offline-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          notes: "Scan tersimpan lokal dengan koordinat GPS perangkat",
+          scannedAt: new Date().toISOString().replace("T", " ").slice(0, 19),
+          lat: location.lat,
+          lng: location.lng,
+          accuracyM: location.accuracyM,
+        },
+      ]);
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Gagal membaca lokasi perangkat.");
+    }
+  };
+
+  const canManage = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+
+  // QR live scanning for APK
+  useEffect(() => {
+    if (!IS_ANDROID_BUILD) return;
+    let raf = 0;
+    let stopped = false;
+    const cps = () => (data?.checkpoints || []);
+    const start = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+          audio: false,
+        });
+        qrStreamRef.current = stream;
+        if (qrVideoRef.current) {
+          qrVideoRef.current.srcObject = stream;
+          await qrVideoRef.current.play().catch(() => {});
+        }
+        setQrActive(true);
+        const tick = () => {
+          if (stopped) return;
+          const video = qrVideoRef.current;
+          const canvas = qrCanvasRef.current;
+          if (video && canvas && video.readyState >= 2) {
+            const w = video.videoWidth;
+            const h = video.videoHeight;
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d", { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, w, h);
+              const img = ctx.getImageData(0, 0, w, h);
+              const code = jsQR(img.data, w, h, { inversionAttempts: "dontInvert" });
+              if (code?.data) {
+                const raw = code.data.trim();
+                let parsed: { id?: number; code?: string; secret?: string; name?: string } | null = null;
+                try {
+                  parsed = JSON.parse(raw);
+                } catch {
+                  parsed = { code: raw };
+                }
+                const list = cps();
+                const match = list.find(
+                  (cp) =>
+                    cp.id === parsed?.id ||
+                    cp.code === parsed?.code ||
+                    cp.qr_secret === parsed?.secret ||
+                    cp.code === raw ||
+                    cp.qr_secret === raw,
+                );
+                if (match) {
+                  setDetectedCp({ id: match.id, code: match.code, name: match.name });
+                }
+              }
+            }
+          }
+          raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      } catch {
+        setQrActive(false);
+      }
+    };
+    void start();
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      qrStreamRef.current?.getTracks().forEach((t) => t.stop());
+      qrStreamRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [IS_ANDROID_BUILD, data?.checkpoints]);
+
+  const patrolStatusLabel = (status: string) =>
+    status === "on_time"
+      ? "Tepat waktu"
+      : status === "late"
+        ? "Terlambat"
+        : status === "location_invalid"
+          ? "GPS tidak valid"
+          : androidLabel(status);
+
+  const androidHeaderActions: AndroidActionItem[] = [
+    {
+      id: "print-qr",
+      label: "Cetak QR",
+      icon: <Printer className="h-4 w-4" />,
+      tone: "secondary",
+      onClick: () => setPrintQrModal(true),
+    },
+    ...(canManage
+      ? [
+          {
+            id: "add-checkpoint",
+            label: "Tambah CP",
+            icon: <Plus className="h-4 w-4" />,
+            tone: "primary" as const,
+            onClick: () => setNewCpOpen(true),
+          },
+        ]
+      : []),
+  ];
+
+  if (IS_ANDROID_BUILD) {
+    const checkpoints = data?.checkpoints || [];
+    const logs = data?.logs || [];
+    const scannedIds = new Set(logs.map((l) => l.checkpoint_code));
+    const completedCount = scannedIds.size;
+    const totalCount = checkpoints.length || 12;
+    const progressPct = Math.round((completedCount / totalCount) * 100);
+
+    const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      setPhotoUploading(true);
+      try {
+        const formData = new FormData();
+        formData.append("photos", file);
+        const result = await apiFetch<{ urls: string[] }>("/api/uploads", {
+          method: "POST",
+          body: formData,
+        });
+        if (result.urls?.length) setReportPhoto(result.urls[0]);
+      } catch (error) {
+        setLocationError(error instanceof Error ? error.message : "Gagal mengunggah foto.");
+      } finally {
+        setPhotoUploading(false);
+        event.target.value = "";
+      }
+    };
+
+    const handleSubmit = async () => {
+      const cp = detectedCp;
+      if (!cp) {
+        setLocationError("Arahkan kamera ke QR checkpoint atau pilih pos manual.");
+        return;
+      }
+      setSubmitting(true);
+      setLocationError(null);
+      try {
+        const location = await getCurrentDeviceLocation();
+        const key = `patrol-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        await apiFetch("/api/patrols/sync", {
+          method: "POST",
+          body: JSON.stringify({
+            checkpointId: cp.id,
+            idempotencyKey: key,
+            notes:
+              reportStatus === "safe"
+                ? `Aman. ${reportNotes}`.trim()
+                : reportStatus === "attention"
+                  ? `Perhatian. ${reportNotes}`.trim()
+                  : `Insiden. ${reportNotes}`.trim(),
+            scannedAt: new Date().toISOString().replace("T", " ").slice(0, 19),
+            lat: location.lat,
+            lng: location.lng,
+            accuracyM: location.accuracyM,
+            photoUrl: reportPhoto,
+          }),
+        });
+        setDetectedCp(null);
+        setReportNotes("");
+        setReportPhoto(null);
+        qc.invalidateQueries({ queryKey: ["patrols"] });
+      } catch (error) {
+        setLocationError(error instanceof Error ? error.message : "Gagal mengirim laporan.");
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    return (
+      <div className="lp-patrol-shell">
+        <header className="lp-patrol-topbar">
+          <button
+            type="button"
+            className="lp-patrol-back"
+            aria-label="Kembali"
+            onClick={() => navigate("/dashboard")}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </button>
+          <h1 className="lp-patrol-title">Buat Laporan Patroli</h1>
+          <span className="lp-patrol-progress-badge">
+            {completedCount}/{totalCount} Pos Selesai
+          </span>
+        </header>
+
+        {/* Viewfinder QR */}
+        <div className="lp-patrol-viewfinder">
+          <video ref={qrVideoRef} className="lp-patrol-video" autoPlay muted playsInline />
+          <canvas ref={qrCanvasRef} style={{ display: "none" }} />
+          <div className="lp-patrol-scan-frame">
+            <span className="lp-patrol-corner tl" />
+            <span className="lp-patrol-corner tr" />
+            <span className="lp-patrol-corner bl" />
+            <span className="lp-patrol-corner br" />
+            <span className="lp-patrol-laser" />
+          </div>
+          <button
+            type="button"
+            className="lp-patrol-manual-btn"
+            onClick={() => {
+              const cp = checkpoints[0];
+              if (cp) setDetectedCp({ id: cp.id, code: cp.code, name: cp.name });
+            }}
+          >
+            Pilih Pos Manual
+          </button>
+          <span className={`lp-patrol-detected ${detectedCp ? "is-found" : ""}`}>
+            {detectedCp
+              ? `Pos ${detectedCp.code} - ${detectedCp.name} Terdeteksi ✓`
+              : "Arahkan Kamera ke QR Checkpoint..."}
+          </span>
+        </div>
+
+        {/* Form Laporan Cepat */}
+        <div className="lp-patrol-form-card">
+          <p className="lp-patrol-form-label">Status Kondisi</p>
+          <div className="lp-patrol-status-pills">
+            <button
+              type="button"
+              className={`lp-patrol-pill is-green ${reportStatus === "safe" ? "is-active" : ""}`}
+              onClick={() => setReportStatus("safe")}
+            >
+              Aman
+            </button>
+            <button
+              type="button"
+              className={`lp-patrol-pill is-yellow ${reportStatus === "attention" ? "is-active" : ""}`}
+              onClick={() => setReportStatus("attention")}
+            >
+              Perhatian
+            </button>
+            <button
+              type="button"
+              className={`lp-patrol-pill is-red ${reportStatus === "incident" ? "is-active" : ""}`}
+              onClick={() => setReportStatus("incident")}
+            >
+              Insiden
+            </button>
+          </div>
+
+          <p className="lp-patrol-form-label">Catatan Lapangan</p>
+          <textarea
+            className="lp-patrol-notes"
+            placeholder="Situasi sekitar gerbang timur kondusif..."
+            value={reportNotes}
+            onChange={(e) => setReportNotes(e.target.value)}
+            rows={3}
+          />
+
+          <button
+            type="button"
+            className="lp-patrol-photo-btn"
+            onClick={() => photoInputRef.current?.click()}
+            disabled={photoUploading}
+          >
+            {photoUploading ? "Mengunggah..." : reportPhoto ? "Foto terlampir" : "+ Tambah Foto Bukti"}
+          </button>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => void handlePhotoUpload(e)}
+            style={{ position: "absolute", opacity: 0, width: 0, height: 0, pointerEvents: "none" }}
+            aria-label="Ambil foto bukti"
+          />
+          {reportPhoto && (
+            <div style={{ position: "relative", width: 80, height: 80, marginTop: 4 }}>
+              <img
+                src={reportPhoto}
+                alt="Foto bukti"
+                style={{ width: 80, height: 80, objectFit: "cover", borderRadius: 8 }}
+              />
+              <button
+                type="button"
+                aria-label="Hapus foto"
+                onClick={() => setReportPhoto(null)}
+                style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: 0, background: "#dc2626", color: "#fff", cursor: "pointer" }}
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+
+        {locationError ? (
+          <p className="lp-patrol-error" role="alert">
+            {locationError}
+          </p>
+        ) : null}
+
+        <button
+          type="button"
+          className="lp-patrol-submit"
+          onClick={() => void handleSubmit()}
+          disabled={submitting || !detectedCp}
+        >
+          {submitting ? "Mengirim..." : "Kirim Laporan Patroli"}
+        </button>
+
+        <p className="lp-tactical-footer">Cakra Guard™</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {IS_ANDROID_BUILD ? (
+        <AndroidPageHeader
+          title="Patroli"
+          description="Checkpoint, rute & offline."
+          actions={<AndroidActions className="no-print" actions={androidHeaderActions} />}
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
+              Master Checkpoint QR, Rute & Sinkronisasi Offline
+            </h1>
+            <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
+              Cetak plakat QR Code unik per titik, kelola interval rute, dan uji sinkronisasi batch
+              idempoten.
+            </p>
+          </div>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setPrintQrModal(true)}>
+              <Printer className="h-4 w-4" />
+              <span>Cetak QR PDF</span>
+            </Button>
+            {canManage && (
+              <Button size="sm" onClick={() => setNewCpOpen(true)}>
+                <Plus className="h-4 w-4" />
+                <span>Tambah Checkpoint</span>
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Antrean offline */}
+      {user?.role !== "client" &&
+        (IS_ANDROID_BUILD ? (
+          <AndroidCompactCard
+            title="Antrean offline"
+            description={`${offlineQueue.length} scan siap sinkron.`}
+            actions={
+              <AndroidActions
+                actions={[
+                  {
+                    id: "add-scan",
+                    label: `Scan (${offlineQueue.length})`,
+                    icon: <MapPin className="h-4 w-4" />,
+                    tone: "secondary",
+                    onClick: () => void queueOfflineScan(),
+                  },
+                  {
+                    id: "sync",
+                    label: syncOfflineMutation.isPending ? "Sinkron..." : "Sinkronkan",
+                    icon: <RefreshCw className="h-4 w-4" />,
+                    tone: "primary",
+                    disabled: offlineQueue.length === 0 || syncOfflineMutation.isPending,
+                    onClick: () => syncOfflineMutation.mutate(offlineQueue),
+                  },
+                ]}
+              />
+            }
+          >
+            {locationError ? (
+              <p className="text-sm text-[var(--lp-alert-ink)]" role="alert">
+                {locationError}
+              </p>
+            ) : null}
+            {offlineQueue.length ? (
+              <AndroidCompactList label="Antrean scan offline">
+                {offlineQueue.map((item) => (
+                  <AndroidCompactItem
+                    key={item.idempotencyKey}
+                    title={item.checkpointName}
+                    meta={item.scannedAt}
+                    summary="Lokal · GPS"
+                  >
+                    <p>Kunci: {item.idempotencyKey}</p>
+                    <p>
+                      GPS: {item.lat.toFixed(5)}, {item.lng.toFixed(5)} · ±{item.accuracyM ?? "-"} m
+                    </p>
+                    <p>Catatan: {item.notes}</p>
+                  </AndroidCompactItem>
+                ))}
+              </AndroidCompactList>
+            ) : (
+              <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada antrean offline.</p>
+            )}
+          </AndroidCompactCard>
+        ) : (
+          <Card>
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <WifiOff className="h-4 w-4 text-[var(--lp-amber-ink)]" />
+                  <span>Antrean Offline-First & Idempotency (GPS Perangkat)</span>
+                </CardTitle>
+                <CardDescription>
+                  Simpan hasil scan lokal tanpa koneksi, lalu sinkronkan batch dengan kunci unik
+                  idempotency agar tidak terduplikasi.
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => void queueOfflineScan()}>
+                  + Tambah Scan Lokasi ({offlineQueue.length})
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={offlineQueue.length === 0 || syncOfflineMutation.isPending}
+                  onClick={() => syncOfflineMutation.mutate(offlineQueue)}
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  <span>Sinkronkan Sekarang</span>
+                </Button>
+              </div>
+            </CardHeader>
+            {locationError && (
+              <p className="border-t border-[var(--lp-line)] px-4 py-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
+                {locationError}
+              </p>
+            )}
+          </Card>
+        ))}
+
+      {IS_ANDROID_BUILD ? (
+        <>
+          <AndroidCompactCard title="Checkpoint" description="Detail: QR & kode.">
+            {data?.checkpoints.length ? (
+              <AndroidCompactList label="Daftar checkpoint">
+                {data.checkpoints.map((cp) => (
+                  <AndroidCompactItem
+                    key={cp.id}
+                    title={`${cp.code} · ${cp.name}`}
+                    meta={`${cp.site_name} · Radius ${cp.radius_m}m`}
+                    leading={
+                      qrImages[cp.id] ? (
+                        <img
+                          src={qrImages[cp.id]}
+                          alt=""
+                          className="h-10 w-10 rounded-[var(--lp-radius-control)] border border-[var(--lp-line)] object-cover"
+                        />
+                      ) : null
+                    }
+                  >
+                    {qrImages[cp.id] ? (
+                      <img
+                        src={qrImages[cp.id]}
+                        alt={`QR Code ${cp.code}`}
+                        className="h-28 w-28 rounded-[var(--lp-radius-control)] border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1"
+                      />
+                    ) : null}
+                    <p>Kode QR: {cp.qr_secret}</p>
+                  </AndroidCompactItem>
+                ))}
+              </AndroidCompactList>
+            ) : (
+              <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada checkpoint.</p>
+            )}
+          </AndroidCompactCard>
+
+          {data?.routes.length ? (
+            <AndroidCompactCard title="Rute patroli" description="Interval & toleransi.">
+              <AndroidCompactList label="Daftar rute patroli">
+                {data.routes.map((route) => (
+                  <AndroidCompactItem
+                    key={route.id}
+                    title={route.name}
+                    meta={`${route.site_name} · tiap ${route.interval_minutes} menit`}
+                    summary={`${route.checkpoint_ids.split(",").filter(Boolean).length} checkpoint`}
+                  >
+                    <p>Toleransi: {route.tolerance_minutes} menit.</p>
+                  </AndroidCompactItem>
+                ))}
+              </AndroidCompactList>
+            </AndroidCompactCard>
+          ) : null}
+        </>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {data?.checkpoints.map((cp) => (
+            <Card key={cp.id} className="flex flex-col justify-between">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between text-sm text-[var(--lp-ink-soft)]">
+                  <span className="font-mono font-semibold text-[var(--lp-safe-ink)]">
+                    {cp.code}
+                  </span>
+                  <span>Radius {cp.radius_m}m</span>
+                </div>
+                <CardTitle className="text-sm">{cp.name}</CardTitle>
+                <CardDescription>{cp.site_name}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col items-center gap-3">
+                {qrImages[cp.id] ? (
+                  <img
+                    src={qrImages[cp.id]}
+                    alt={`QR Code ${cp.code}`}
+                    className="h-32 w-32 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1.5"
+                  />
+                ) : (
+                  <div className="h-32 w-32 rounded-lg bg-[var(--lp-line)] " />
+                )}
+                <span className="font-mono text-sm text-[var(--lp-ink-soft)]">{cp.qr_secret}</span>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {IS_ANDROID_BUILD ? (
+        data?.logs.length ? (
+          <AndroidCompactCard
+            title="Log aktivitas patroli"
+            description="Detail: catatan & kunci."
+          >
+            <AndroidCompactList label="Daftar aktivitas patroli">
+              {data.logs.map((log) => {
+                const tone = (
+                  log.status === "on_time"
+                    ? "emerald"
+                    : log.status === "late"
+                      ? "amber"
+                      : "red"
+                ) as "emerald" | "amber" | "red";
+                return (
+                  <AndroidCompactItem
+                    key={log.id}
+                    title={`${log.checkpoint_code} · ${log.checkpoint_name}`}
+                    meta={`${log.guard_name} · ${formatTimestampTz(log.scanned_at, timezone)}`}
+                    summary={<span className="tabular-nums">{log.distance_m}m dari CP</span>}
+                    status={<StatusText tone={tone}>{patrolStatusLabel(log.status)}</StatusText>}
+                  >
+                    <p>Site: {log.site_name}</p>
+                    <p>Catatan: {log.notes || "-"}</p>
+                    <p>Kunci: {log.idempotency_key}</p>
+                  </AndroidCompactItem>
+                );
+              })}
+            </AndroidCompactList>
+          </AndroidCompactCard>
+        ) : null
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle>Log Aktivitas Patroli</CardTitle>
+            <CardDescription>
+              Riwayat pemindaian QR, jarak validasi GPS, dan kunci idempotency
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
+                <tr>
+                  <th className="py-2 pr-4 font-medium">Waktu Scan ({timezone})</th>
+                  <th className="py-2 pr-4 font-medium">Petugas</th>
+                  <th className="py-2 pr-4 font-medium">Checkpoint</th>
+                  <th className="py-2 pr-4 font-medium">Jarak GPS</th>
+                  <th className="py-2 pr-4 font-medium">Catatan</th>
+                  <th className="py-2 font-medium text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--lp-line)]">
+                {data?.logs.map((log) => (
+                  <tr key={log.id}>
+                    <td className="py-2.5 pr-4 font-mono text-sm tabular-nums">
+                      {formatTimestampTz(log.scanned_at, timezone)}
+                    </td>
+                    <td className="py-2.5 pr-4 font-medium">{log.guard_name}</td>
+                    <td className="py-2.5 pr-4">
+                      <span className="font-mono text-[var(--lp-safe-ink)]">
+                        {log.checkpoint_code}
+                      </span>{" "}
+                      · {log.checkpoint_name}
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono tabular-nums">{log.distance_m}m</td>
+                    <td className="py-2.5 pr-4 text-[var(--lp-ink-soft)] max-w-xs truncate">{log.notes}</td>
+                    <td className="py-2.5 text-right">
+                      <StatusText
+                        tone={
+                          log.status === "on_time"
+                            ? "emerald"
+                            : log.status === "late"
+                              ? "amber"
+                              : "red"
+                        }
+                      >
+                        {log.status === "on_time"
+                          ? "Tepat Waktu"
+                          : log.status === "late"
+                            ? "Terlambat"
+                            : log.status === "location_invalid"
+                              ? "GPS Tidak Valid"
+                              : "Luar Radius"}
+                      </StatusText>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Print QR Sheet Dialog */}
+      <Dialog
+        open={printQrModal}
+        onOpenChange={setPrintQrModal}
+        title="Lembar Cetak QR Checkpoint (PDF)"
+        maxWidthClass="max-w-3xl"
+      >
+        <div className="space-y-4">
+          <div className="no-print flex justify-end">
+            <Button size="sm" onClick={() => window.print()}>
+              <Printer className="h-4 w-4" />
+              <span>Cetak / Simpan PDF</span>
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            {data?.checkpoints.map((cp) => (
+              <div
+                key={cp.id}
+                className="flex items-center gap-4 rounded-lg border border-[var(--lp-line)] p-4 text-[var(--lp-ink)] bg-[var(--lp-surface)]"
+              >
+                {qrImages[cp.id] && (
+                  <img src={qrImages[cp.id]} alt={cp.code} className="h-24 w-24 shrink-0" />
+                )}
+                <div className="text-sm">
+                  <p className="font-mono font-bold text-sm">{cp.code}</p>
+                  <p className="font-semibold mt-0.5">{cp.name}</p>
+                  <p className="text-[var(--lp-ink-soft)] mt-1">{cp.site_name}</p>
+                  <p className="text-sm text-[var(--lp-ink-soft)] mt-1">
+                    Pindai menggunakan Cakra Guard
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Dialog>
+
+      {/* New Checkpoint Dialog */}
+      <Dialog
+        open={newCpOpen}
+        onOpenChange={setNewCpOpen}
+        title={IS_ANDROID_BUILD ? "Tambah CP" : "Tambah Master Checkpoint QR"}
+      >
+        <div className="space-y-3 text-sm">
+          <div>
+            <label className="mb-1 block font-medium">Site</label>
+            <Select value={cpSiteId} onChange={(e) => setCpSiteId(e.target.value)}>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block font-medium">
+                {IS_ANDROID_BUILD ? "Kode" : "Kode Checkpoint"}
+              </label>
+              <Input
+                placeholder="CP-SCBD-05"
+                value={cpCode}
+                onChange={(e) => setCpCode(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">
+                {IS_ANDROID_BUILD ? "Radius (m)" : "Radius Validasi (meter)"}
+              </label>
+              <Input
+                type="number"
+                value={cpRadius}
+                onChange={(e) => setCpRadius(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">
+              {IS_ANDROID_BUILD ? "Nama" : "Nama Lokasi Checkpoint"}
+            </label>
+            <Input
+              placeholder={IS_ANDROID_BUILD ? "Contoh: Ruang Server" : "Contoh: Ruang Server Lantai 3"}
+              value={cpName}
+              onChange={(e) => setCpName(e.target.value)}
+            />
+          </div>
+          <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">
+                {IS_ANDROID_BUILD ? "GPS" : "Koordinat Checkpoint (GPS Perangkat)"}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void captureCheckpointLocation()}
+                disabled={cpLocationLoading}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {cpLocationLoading ? "Mencari..." : IS_ANDROID_BUILD ? "Ambil" : "Ambil Ulang"}
+                </span>
+              </Button>
+            </div>
+            {cpLocation ? (
+              <p className="mt-2 font-mono text-sm text-[var(--lp-ink-soft)]">
+                <MapPin className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                {formatDeviceLocation(cpLocation)}
+              </p>
+            ) : (
+              <p className="mt-2 text-[var(--lp-ink-soft)]">
+                {cpLocationLoading ? "Mengambil koordinat GPS..." : "Lokasi belum tersedia."}
+              </p>
+            )}
+            {locationError && (
+              <p className="mt-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
+                {locationError}
+              </p>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setNewCpOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => createCpMutation.mutate()}
+              disabled={!cpCode || !cpName || !cpLocation || createCpMutation.isPending}
+            >
+              Generate QR & Simpan
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  );
+}

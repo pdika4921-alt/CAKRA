@@ -1,0 +1,6 @@
+{
+  "name": "Aplikasi Patroli",
+  "description": "Platform Manajemen Operasional Satuan Pengamanan, Patroli QR/GPS, Absensi Biometrik, SOS Real-Time, dan Payroll Terpadu.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

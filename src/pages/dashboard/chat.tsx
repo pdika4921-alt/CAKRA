@@ -1,0 +1,544 @@
+import React, { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  CheckCheck,
+  MapPin,
+  Megaphone,
+  MessageSquarePlus,
+  Search,
+  Send,
+  ShieldBan,
+  Users,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { getCurrentDeviceLocation } from "@/lib/device-location";
+import { formatTimestampTz } from "@/lib/format";
+import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useWs } from "@/lib/ws-context";
+
+interface ChatRoom {
+  id: number;
+  room_type: string;
+  name: string;
+  last_message?: string;
+  last_at?: string;
+  last_attachment_url?: string;
+  unread_count?: number;
+}
+
+interface ChatMessage {
+  id: number;
+  room_id: number;
+  sender_id: number;
+  sender_name: string;
+  sender_role: string;
+  message_type: string;
+  body: string;
+  attachment_url?: string;
+  lat?: number;
+  lng?: number;
+  is_read: number;
+  is_moderated: number;
+  created_at: string;
+}
+
+export default function ChatPage() {
+  const { user, selectedCompanyId, timezone } = useAuth();
+  const { lastEvent } = useWs();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+
+  const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
+  const [threadRoomId, setThreadRoomId] = useState<number | null>(null);
+  const [chatFilter, setChatFilter] = useState<"all" | "group" | "danru" | "atensi">("all");
+  const [chatSearch, setChatSearch] = useState("");
+  const [body, setBody] = useState("");
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  const { data: roomsData } = useQuery({
+    queryKey: ["chat-rooms", selectedCompanyId],
+    queryFn: () =>
+      apiFetch<{ rooms: ChatRoom[] }>(
+        `/api/chat/rooms?companyId=${selectedCompanyId || ""}`,
+      ),
+  });
+
+  useEffect(() => {
+    if (!activeRoomId && roomsData?.rooms?.length) {
+      setActiveRoomId(roomsData.rooms[0].id);
+    }
+  }, [activeRoomId, roomsData]);
+
+  const { data: msgsData, refetch: refetchMsgs } = useQuery({
+    queryKey: ["chat-messages", activeRoomId],
+    enabled: Boolean(activeRoomId),
+    queryFn: () =>
+      apiFetch<{ messages: ChatMessage[] }>(`/api/chat/rooms/${activeRoomId}/messages`),
+  });
+
+  useEffect(() => {
+    if (lastEvent?.event === "chat:message") {
+      refetchMsgs();
+      qc.invalidateQueries({ queryKey: ["chat-rooms"] });
+    }
+  }, [lastEvent, refetchMsgs, qc]);
+
+  const sendMutation = useMutation({
+    mutationFn: (payload: { body: string; messageType?: string; lat?: number; lng?: number }) =>
+      apiFetch(`/api/chat/rooms/${activeRoomId}/messages`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      setBody("");
+      refetchMsgs();
+      qc.invalidateQueries({ queryKey: ["chat-rooms"] });
+    },
+  });
+
+  const moderateMutation = useMutation({
+    mutationFn: (id: number) =>
+      apiFetch(`/api/chat/messages/${id}/moderate`, { method: "PATCH" }),
+    onSuccess: () => refetchMsgs(),
+  });
+
+  const shareLocation = async () => {
+    if (!activeRoomId) return;
+    setLocationError(null);
+    try {
+      const location = await getCurrentDeviceLocation();
+      sendMutation.mutate({
+        body: "Berbagi lokasi posisi siaga dari GPS perangkat",
+        messageType: "location",
+        lat: location.lat,
+        lng: location.lng,
+      });
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Gagal membagikan lokasi.");
+    }
+  };
+
+  const canModerate = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const activeRoom = roomsData?.rooms.find((room) => room.id === activeRoomId);
+
+  const { data: monitoringData } = useQuery({
+    queryKey: ["monitoring-for-chat", selectedCompanyId],
+    enabled: IS_ANDROID_BUILD,
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      return apiFetch<{ guards: Array<{ is_online: number }> }>(
+        `/api/monitoring/live?${params.toString()}`,
+      );
+    },
+    staleTime: 30000,
+  });
+  const siagaCount =
+    monitoringData?.guards?.filter((g) => g.is_online === 1).length ?? 0;
+
+  const filteredRooms = (roomsData?.rooms || []).filter((r) => {
+    const q = chatSearch.trim().toLowerCase();
+    if (q && !r.name.toLowerCase().includes(q) && !(r.last_message || "").toLowerCase().includes(q)) {
+      return false;
+    }
+    if (chatFilter === "group") return r.room_type !== "direct";
+    if (chatFilter === "danru") return /danru|posko/i.test(r.name);
+    if (chatFilter === "atensi")
+      return /atensi|instruksi|broadcast/i.test(`${r.name} ${r.last_message || ""}`);
+    return true;
+  });
+
+  const pinnedBroadcast =
+    (roomsData?.rooms || [])
+      .map((r) => r.last_message)
+      .find((m) => /atensi|instruksi|broadcast/i.test(m || "")) ||
+    (roomsData?.rooms?.[0]?.last_message ?? "Instruksi terbaru dari Danru akan tampil di sini.");
+
+  const roomInitials = (name: string) =>
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? "")
+      .join("") || "R";
+
+  if (IS_ANDROID_BUILD) {
+    if (threadRoomId) {
+      return (
+        <div className="lp-chat-thread">
+          <header className="lp-chat-topbar">
+            <button
+              type="button"
+              className="lp-chat-back"
+              aria-label="Kembali ke daftar chat"
+              onClick={() => setThreadRoomId(null)}
+            >
+              <ArrowLeft aria-hidden="true" />
+            </button>
+            <h1 className="lp-chat-title">
+              {roomsData?.rooms.find((r) => r.id === threadRoomId)?.name || "Chat"}
+            </h1>
+            <span className="lp-chat-siaga">
+              <span className="lp-chat-siaga-dot" aria-hidden="true" />
+              {siagaCount} Personel Siaga
+            </span>
+          </header>
+
+          <Card className="lp-chat-thread-card">
+            <div className="lp-chat-thread-messages">
+              {msgsData?.messages.map((m) => {
+                const isMine = m.sender_id === user?.id;
+                return (
+                  <div
+                    key={m.id}
+                    className={`lp-chat-bubble-row ${isMine ? "is-mine" : ""}`}
+                  >
+                    <div className={`lp-chat-bubble ${isMine ? "is-mine" : ""}`}>
+                      <div className="lp-chat-bubble-head">
+                        <span className="lp-chat-bubble-name">{m.sender_name}</span>
+                        <span className="lp-chat-bubble-time">
+                          {formatTimestampTz(m.created_at, timezone)}
+                        </span>
+                        {canModerate && !m.is_moderated ? (
+                          <button
+                            type="button"
+                            onClick={() => moderateMutation.mutate(m.id)}
+                            className="lp-chat-moderate"
+                            aria-label={`Moderasi pesan ${m.sender_name}`}
+                          >
+                            <ShieldBan className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                      <p className="lp-chat-bubble-body">{m.body}</p>
+                      {m.attachment_url ? (
+                        <p className="lp-chat-bubble-attach">Foto lampiran</p>
+                      ) : null}
+                      {m.message_type === "location" && m.lat ? (
+                        <p className="lp-chat-bubble-loc">
+                          Lokasi - {m.lat.toFixed(5)}, {m.lng?.toFixed(5)}
+                        </p>
+                      ) : null}
+                      {isMine ? (
+                        <CheckCheck
+                          className="lp-chat-bubble-check"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!body.trim() || !threadRoomId) return;
+                setActiveRoomId(threadRoomId);
+                sendMutation.mutate({ body });
+              }}
+              className="lp-chat-thread-input"
+            >
+              <button
+                type="button"
+                className="lp-chat-loc-btn"
+                aria-label="Bagikan lokasi GPS perangkat"
+                onClick={() => void shareLocation()}
+                disabled={sendMutation.isPending}
+              >
+                <MapPin className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <input
+                className="lp-chat-text-input"
+                placeholder="Tulis pesan..."
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="lp-chat-send-btn"
+                disabled={!body.trim() || sendMutation.isPending}
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </form>
+            {locationError ? (
+              <p className="lp-chat-loc-error" role="alert">
+                {locationError}
+              </p>
+            ) : null}
+          </Card>
+        </div>
+      );
+    }
+
+    return (
+      <div className="lp-chat-listview">
+        <header className="lp-chat-topbar">
+          <button
+            type="button"
+            className="lp-chat-back"
+            aria-label="Kembali"
+            onClick={() => navigate("/dashboard")}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </button>
+          <h1 className="lp-chat-title">Komunikasi & Chat Regu</h1>
+          <span className="lp-chat-siaga">
+            <span className="lp-chat-siaga-dot" aria-hidden="true" />
+            {siagaCount} Personel Siaga
+          </span>
+          <button
+            type="button"
+            className="lp-chat-search-btn"
+            aria-label="Cari chat"
+            onClick={() => setChatSearch((v) => (v ? "" : " "))}
+          >
+            <Search aria-hidden="true" />
+          </button>
+        </header>
+
+        {chatSearch.trim() === " " ? (
+          <div className="lp-chat-searchbar">
+            <Search aria-hidden="true" />
+            <input
+              autoFocus
+              className="lp-chat-search-input"
+              placeholder="Cari nama atau pesan..."
+              value=""
+              onChange={(e) => setChatSearch(e.target.value)}
+            />
+          </div>
+        ) : chatSearch.trim() !== "" ? (
+          <div className="lp-chat-searchbar">
+            <Search aria-hidden="true" />
+            <input
+              autoFocus
+              className="lp-chat-search-input"
+              placeholder="Cari nama atau pesan..."
+              value={chatSearch}
+              onChange={(e) => setChatSearch(e.target.value)}
+            />
+          </div>
+        ) : null}
+
+        <div className="lp-chat-filters">
+          {[
+            { id: "all", label: "Semua" },
+            { id: "group", label: "Grup Regu" },
+            { id: "danru", label: "Danru / Posko" },
+            { id: "atensi", label: "Atensi" },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`lp-chat-pill ${chatFilter === f.id ? "is-active" : ""}`}
+              onClick={() => setChatFilter(f.id as typeof chatFilter)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="lp-chat-pinned" role="status">
+          <span className="lp-chat-pinned-icon" aria-hidden="true">
+            <Megaphone />
+          </span>
+          <div className="lp-chat-pinned-body">
+            <span className="lp-chat-pinned-label">Atensi Tersemat</span>
+            <p className="lp-chat-pinned-text">{pinnedBroadcast}</p>
+          </div>
+        </div>
+
+        <ul className="lp-chat-list">
+          {filteredRooms.map((r) => {
+            const unread = r.unread_count ?? 0;
+            const preview = r.last_attachment_url
+              ? "Foto"
+              : r.last_message || "Belum ada pesan";
+            const time = r.last_at ? formatTimestampTz(r.last_at, timezone) : "";
+            const isDanru = /danru/i.test(r.name);
+            return (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  className="lp-chat-item"
+                  onClick={() => {
+                    setActiveRoomId(r.id);
+                    setThreadRoomId(r.id);
+                  }}
+                >
+                  <div className="lp-chat-avatar">
+                    <span className="lp-chat-avatar-initials">
+                      {roomInitials(r.name)}
+                    </span>
+                    <span className="lp-chat-online-dot" aria-hidden="true" />
+                    {isDanru ? (
+                      <span className="lp-chat-role-badge">Danru</span>
+                    ) : null}
+                  </div>
+                  <div className="lp-chat-item-body">
+                    <div className="lp-chat-item-row1">
+                      <span className="lp-chat-item-name">{r.name}</span>
+                      <span className="lp-chat-item-time">{time}</span>
+                    </div>
+                    <div className="lp-chat-item-row2">
+                      <span className="lp-chat-item-preview">{preview}</span>
+                      <span className="lp-chat-item-status">
+                        {unread > 0 ? (
+                          <span className="lp-chat-unread">{unread}</span>
+                        ) : null}
+                        <CheckCheck className="lp-chat-check" aria-hidden="true" />
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+          {filteredRooms.length === 0 ? (
+            <li className="lp-chat-empty">Belum ada percakapan.</li>
+          ) : null}
+        </ul>
+
+        <button
+          type="button"
+          className="lp-chat-fab"
+          aria-label="Pesan baru atau broadcast atensi"
+          onClick={() => {
+            const first = roomsData?.rooms?.[0];
+            if (first) {
+              setActiveRoomId(first.id);
+              setThreadRoomId(first.id);
+            }
+          }}
+        >
+          <MessageSquarePlus aria-hidden="true" />
+        </button>
+
+        <p className="lp-tactical-footer">Cakra Guard™</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[540px]">
+      <Card className="lg:col-span-4 overflow-y-auto divide-y divide-[var(--lp-line)]">
+        {roomsData?.rooms.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            onClick={() => setActiveRoomId(r.id)}
+            className={`w-full text-left p-4 transition-colors cursor-pointer ${
+              activeRoomId === r.id
+                ? "bg-[var(--lp-line-soft)]"
+                : "hover:bg-[var(--lp-line-soft)]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-[var(--lp-ink)] truncate">
+                {r.name}
+              </span>
+              <span className="text-sm font-mono text-[var(--lp-safe-ink)]">
+                {r.room_type === "direct" ? "1-1" : "GRUP"}
+              </span>
+            </div>
+            <p className="mt-1 text-sm text-[var(--lp-ink-soft)] truncate">
+              {r.last_message || "Belum ada pesan"}
+            </p>
+          </button>
+        ))}
+      </Card>
+
+      <Card className="lg:col-span-8 flex flex-col justify-between overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {msgsData?.messages.map((m) => {
+            const isMine = m.sender_id === user?.id;
+            return (
+              <div
+                key={m.id}
+                className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}
+              >
+                <div
+                  className={`max-w-[80%] rounded-xl px-3.5 py-2.5 text-sm border ${
+                    isMine
+                      ? "bg-[var(--lp-navy)] border-[var(--lp-navy)] text-[var(--lp-ink)]"
+                      : "bg-[var(--lp-line-soft)] border-[var(--lp-line)]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-4 mb-1">
+                    <span className="font-semibold text-sm text-[var(--lp-safe-ink)]">
+                      {m.sender_name}
+                    </span>
+                    {canModerate && !m.is_moderated && (
+                      <button
+                        type="button"
+                        onClick={() => moderateMutation.mutate(m.id)}
+                        className="text-[var(--lp-ink-soft)] hover:text-[var(--lp-alert-ink)] cursor-pointer"
+                        title="Moderasi pesan"
+                      >
+                        <ShieldBan className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                  <p className="leading-relaxed">{m.body}</p>
+                  {m.message_type === "location" && m.lat && (
+                    <p className="mt-1 font-mono text-sm text-[var(--lp-amber-ink)]">
+                      Koordinat: {m.lat.toFixed(5)}, {m.lng?.toFixed(5)}
+                    </p>
+                  )}
+                  <div className="mt-1 flex items-center justify-end gap-1 text-sm text-[var(--lp-ink-soft)] font-mono">
+                    <span>{formatTimestampTz(m.created_at, timezone)}</span>
+                    <CheckCheck className="h-3 w-3 text-[var(--lp-safe-ink)]" />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!body.trim() || !activeRoomId) return;
+            sendMutation.mutate({ body });
+          }}
+          className="border-t border-[var(--lp-line)] p-3 flex items-center gap-2"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label="Bagikan lokasi GPS perangkat"
+            title="Bagikan lokasi GPS perangkat"
+            onClick={() => void shareLocation()}
+            disabled={sendMutation.isPending}
+          >
+            <MapPin className="h-4 w-4 text-[var(--lp-amber-ink)]" />
+          </Button>
+          <Input
+            placeholder="Tulis pesan koordinasi regu..."
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+          />
+          <Button type="submit" size="sm" disabled={!body.trim() || sendMutation.isPending}>
+            <Send className="h-4 w-4" />
+            <span>Kirim</span>
+          </Button>
+        </form>
+        {locationError && (
+          <p className="border-t border-[var(--lp-line)] px-3 py-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
+            {locationError}
+          </p>
+        )}
+      </Card>
+    </div>
+  );
+}

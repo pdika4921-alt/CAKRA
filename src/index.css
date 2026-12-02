@@ -1,0 +1,175 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "leaflet/dist/leaflet.css";
+@import "./landing.css";
+@import "./login.css";
+@import "./android-dashboard.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    /* Token HSL dashboard mengikuti palet --lp-* di landing.css. */
+    --background: 39 39 93;
+    --foreground: 222 22 15;
+    --card: 40 53 97;
+    --card-foreground: 222 22 15;
+    --border: 39 19 73;
+    --muted: 38 25 83;
+    --muted-foreground: 218 12 38;
+    --primary: 215 51 25;
+    --primary-foreground: 40 53 97;
+    --accent: 41 88 57;
+    --accent-foreground: 222 22 15;
+    --destructive: 14 69 51;
+    --destructive-foreground: 40 53 97;
+    --radius: 0.75rem;
+
+    /* Warna distribusi chart. Makna status tetap sama, palet disatukan
+       dengan beranda/login: biru laut, kuning rompi, SOS, dan hijau aman. */
+    --chart-hadir: 154 45 34;
+    --chart-terlambat: 41 88 57;
+    --chart-izin: 215 51 25;
+    --chart-sakit: 218 12 38;
+    --chart-alpa: 14 69 51;
+    --chart-lembur: 215 52 19;
+    --chart-dilaporkan: 14 69 51;
+    --chart-diproses: 41 88 57;
+    --chart-selesai: 154 45 34;
+    --chart-severity-low: 215 51 25;
+    --chart-severity-medium: 41 88 57;
+    --chart-severity-high: 40 100 27;
+    --chart-severity-critical: 14 69 51;
+  }
+
+  /* Mode gelap tetap memakai biru laut tua, bukan emerald neon. Toggle
+     dashboard sudah dihapus, blok ini hanya pengaman bila kelas dark
+     ditambahkan dari luar. */
+  .dark {
+    --background: 215 52 19;
+    --foreground: 40 53 97;
+    --card: 215 51 25;
+    --card-foreground: 40 53 97;
+    --border: 215 24 40;
+    --muted: 215 40 24;
+    --muted-foreground: 39 19 73;
+    --primary: 41 88 57;
+    --primary-foreground: 222 22 15;
+    --accent: 215 51 25;
+    --accent-foreground: 40 53 97;
+    --destructive: 14 69 51;
+    --destructive-foreground: 40 53 97;
+
+    --chart-hadir: 154 45 42;
+    --chart-terlambat: 41 88 62;
+    --chart-izin: 215 51 45;
+    --chart-sakit: 39 19 73;
+    --chart-alpa: 14 69 61;
+    --chart-lembur: 215 52 52;
+    --chart-dilaporkan: 14 69 61;
+    --chart-diproses: 41 88 62;
+    --chart-selesai: 154 45 42;
+    --chart-severity-low: 215 51 45;
+    --chart-severity-medium: 41 88 62;
+    --chart-severity-high: 41 88 72;
+    --chart-severity-critical: 14 69 61;
+  }
+
+  body {
+    font-family: "Source Sans 3", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: "Bricolage Grotesque", "Familjen Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono {
+    font-family: "Source Sans 3", "IBM Plex Sans", sans-serif;
+  }
+}
+
+/* Dashboard internal memakai perubahan transform/opacity saja, maksimal 200ms. */
+.lp-dashboard a:focus-visible,
+.lp-dashboard button:focus-visible,
+.lp-dashboard input:focus-visible,
+.lp-dashboard select:focus-visible,
+.lp-dashboard textarea:focus-visible,
+.lp-dashboard [tabindex]:focus-visible {
+  outline: 2px solid var(--lp-navy);
+  outline-offset: 2px;
+}
+
+.lp-dashboard-nav-link {
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.leaflet-container {
+  font-family: "Source Sans 3", sans-serif;
+  background-color: var(--lp-paper);
+  z-index: 1;
+}
+
+/* Teks bawaan Leaflet harus mengikuti ukuran fungsional aplikasi. */
+.leaflet-control-attribution,
+.leaflet-control-attribution a,
+.leaflet-control-zoom a,
+.leaflet-popup-content {
+  font-family: "Source Sans 3", sans-serif;
+  font-size: 14px;
+}
+
+.leaflet-control-attribution {
+  background: var(--lp-surface);
+  color: var(--lp-ink-soft);
+}
+
+.leaflet-control-attribution a {
+  color: var(--lp-navy);
+}
+
+/* Animasi masuk untuk ilustrasi berbasis SVG. Hanya opacity + transform. */
+@keyframes lp-art-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lp-art-rise {
+  animation: lp-art-rise 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-dashboard *,
+  .lp-dashboard *::before,
+  .lp-dashboard *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .lp-art-rise {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #1f2430 !important;
+  }
+}

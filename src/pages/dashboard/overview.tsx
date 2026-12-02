@@ -1,0 +1,390 @@
+import React from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Bell,
+  CalendarDays,
+  ChevronRight,
+  ClipboardList,
+  Download,
+  MessageSquareWarning,
+  Printer,
+  QrCode,
+  ScanFace,
+  Settings,
+  Siren,
+  Wallet,
+} from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { ALL_ROLES } from "@/lib/dashboard-nav";
+import { exportRowsToCsv, formatRupiah, formatTimestampTz } from "@/lib/format";
+import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import AttendanceIncidentDistribution from "@/components/dashboard/attendance-incident-distribution";
+
+interface OverviewResponse {
+  kpis: {
+    guardCount: number;
+    onlineGuards: number;
+    patrolCompliancePct: number;
+    patrolTotal: number;
+    openIncidents: number;
+    activeSos: number;
+    kasbonTotal: number;
+  };
+  attendanceStats: Array<{ status: string; count: number }>;
+  incidentsByCategory: Array<{ category: string; count: number }>;
+  weeklyTrend: Array<{ day: string; kepatuhan: number; kehadiran: number; insiden: number }>;
+  recentAudit: Array<{
+    id: number;
+    actor_name: string;
+    action: string;
+    entity_type: string;
+    details: string;
+    created_at: string;
+  }>;
+}
+
+function AndroidOverview({ data }: { data?: OverviewResponse }) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const online = data ? `${data.kpis.onlineGuards}/${data.kpis.guardCount}` : "–/–";
+  const compliance = data ? `${data.kpis.patrolCompliancePct}%` : "–";
+
+  const secondaryActions = [
+    { to: "/dashboard/chat", label: "Chat", icon: MessageSquareWarning, iconImage: "/gambar/ICONMENU/ikon_chat.png", roles: ALL_ROLES },
+    { to: "/dashboard/incidents", label: "Laporan Insiden", icon: ClipboardList, iconImage: "/gambar/ICONMENU/ikon_laporan_insiden.png", roles: ALL_ROLES },
+    {
+      to: "/dashboard/shifts",
+      label: "Jadwal Shift",
+      icon: CalendarDays,
+      iconImage: "/gambar/ICONMENU/ikon_jadwal_shift.png",
+      roles: ["super_admin", "company_admin", "supervisor", "client"],
+    },
+    {
+      to: "/dashboard/payroll",
+      label: "Payroll",
+      icon: Wallet,
+      iconImage: "/gambar/ICONMENU/ikon_payroll.png",
+      roles: ["super_admin", "company_admin", "supervisor", "guard"],
+    },
+    {
+      to: "/dashboard/kasbon",
+      label: "Kasbon",
+      icon: Wallet,
+      iconImage: "/gambar/ICONMENU/ikon_payroll.png",
+      roles: ["super_admin", "company_admin", "supervisor", "guard"],
+    },
+    {
+      to: "/dashboard/settings",
+      label: "Pengaturan",
+      icon: Settings,
+      iconImage: "/gambar/ICONMENU/ikon_pengaturan.png",
+      roles: ["super_admin", "company_admin", "supervisor"],
+    },
+  ].filter((action) => !user || action.roles.includes(user.role));
+
+  return (
+    <div
+      className="lp-android-overview lp-home-cheerful"
+      style={{ backgroundImage: 'url("/gambar/latar_home_flat.jpg")' }}
+    >
+      {/* Header tunggal beserta tanggal dan jam ada di DashboardLayout. */}
+
+      {/* Kartu Apel Sore */}
+      <section className="lp-android-notice lp-home-apel" aria-labelledby="lp-android-apel-title">
+        <span className="lp-home-apel-icon" aria-hidden="true"><Bell /></span>
+        <div className="lp-home-apel-body">
+          <h1 id="lp-android-apel-title">Apel Sore</h1>
+          <p>Apel sore pukul 16.00 WIB</p>
+          <div className="lp-android-pills">
+            <span className="lp-android-pill lp-android-pill--safe">Online: <strong>{online}</strong></span>
+            <span className="lp-android-pill lp-android-pill--amber">Patroli: <strong>{compliance}</strong></span>
+          </div>
+        </div>
+      </section>
+
+      {/* Banner Utama Absensi (Ungu) */}
+      <button
+        type="button"
+        className="lp-home-absensi"
+        onClick={() => navigate("/dashboard/attendance")}
+        aria-label="Absensi dengan wajah"
+      >
+        <span className="lp-home-absensi-icon" aria-hidden="true">
+          <img src="/gambar/ICONMENU/ikon_absensi.png" alt="" />
+        </span>
+        <span className="lp-home-absensi-copy">
+          <strong className="lp-home-absensi-title">Absensi</strong>
+          <span className="lp-home-absensi-sub">Absen dengan wajah</span>
+        </span>
+        <ChevronRight className="lp-home-absensi-chevron" aria-hidden="true" />
+      </button>
+
+      {/* Dua Kartu Aksi Utama (Merah & Biru) */}
+      <div className="lp-home-dual">
+        <button
+          type="button"
+          className="lp-home-sos"
+          onClick={() => navigate("/dashboard/monitoring")}
+          aria-label="SOS - Buka peta"
+        >
+          <span className="lp-home-sos-copy">
+            <strong className="lp-home-sos-title">SOS</strong>
+            <span className="lp-home-sos-sub">Buka peta</span>
+          </span>
+          <span className="lp-home-sos-icon" aria-hidden="true">
+            <img src="/gambar/ICONMENU/ikon_sos.png" alt="" />
+          </span>
+        </button>
+        <button
+          type="button"
+          className="lp-home-patrol"
+          onClick={() => navigate("/dashboard/patrols")}
+          aria-label="Buat Laporan Patroli"
+        >
+          <strong className="lp-home-patrol-title">Buat Laporan Patroli</strong>
+          <span className="lp-home-patrol-icon" aria-hidden="true">
+            <img src="/gambar/ICONMENU/ikon_laporan_patroli.png" alt="" />
+          </span>
+        </button>
+      </div>
+
+      {/* Grid Menu Sekunder (3 Kolom seragam) */}
+      <nav className="lp-android-menu-list" aria-label="Aksi cepat dashboard">
+        <div className="lp-home-menu-grid">
+          {secondaryActions.map((action) => {
+            const Icon = action.icon;
+            return (
+              <Link key={action.to} to={action.to} className="lp-android-menu-card lp-home-menu-card">
+                <span className="lp-android-menu-icon lp-home-menu-icon" aria-hidden="true">
+                  {action.iconImage ? <img src={action.iconImage} alt="" /> : <Icon />}
+                </span>
+                <span className="lp-android-menu-label">{action.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
+
+export default function OverviewPage() {
+  const { selectedCompanyId, selectedSiteId, timezone } = useAuth();
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["overview", selectedCompanyId, selectedSiteId],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (selectedSiteId) params.set("siteId", String(selectedSiteId));
+      return apiFetch<OverviewResponse>(`/api/dashboard/overview?${params.toString()}`);
+    },
+  });
+
+  const handleExportCsv = () => {
+    if (!data) return;
+    // exportRowsToCsv(...);
+  };
+
+  if (IS_ANDROID_BUILD) {
+    return <AndroidOverview data={data} />;
+  }
+
+  if (isLoading) {
+    return (
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className={`rounded-xl border border-[var(--lp-line)] h-20 bg-[var(--lp-surface)]`}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <Card>
+        <CardContent className="p-6 text-sm text-[var(--lp-alert-ink)]">
+          Gagal memuat statistik operasional.
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const gridStroke = "var(--lp-line)";
+  const tickColor = "var(--lp-ink-soft)";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-lg font-bold text-[var(--lp-ink)]">
+            Dashboard Operasional Pengamanan
+          </h1>
+          <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
+            Statistik kepatuhan patroli, kehadiran, insiden, dan saldo kasbon aktif.
+          </p>
+        </div>
+        <div className="no-print flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleExportCsv}>
+            <Download className="h-4 w-4" />
+            <span>Ekspor Excel/CSV</span>
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => window.print()}>
+            <Printer className="h-4 w-4" />
+            <span>Cetak PDF</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* KPI Row */}
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <Card className="min-w-0">
+          <CardHeader className="gap-0.5 p-3 pb-1.5">
+            <CardDescription>Personel Online</CardDescription>
+            <CardTitle className="font-mono text-base leading-tight tabular-nums sm:text-lg">
+              {data.kpis.onlineGuards} / {data.kpis.guardCount}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-3 pb-3 pt-0 text-sm text-[var(--lp-safe-ink)]">
+            GPS aktif & siap tugas
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader className="gap-0.5 p-3 pb-1.5">
+            <CardDescription>Kepatuhan Patroli</CardDescription>
+            <CardTitle className="font-mono text-base leading-tight tabular-nums text-[var(--lp-safe-ink)] sm:text-lg">
+              {data.kpis.patrolCompliancePct}%
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-3 pb-3 pt-0 text-sm text-[var(--lp-ink-soft)]">
+            {data.kpis.patrolTotal} checkpoint tercatat
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader className="gap-0.5 p-3 pb-1.5">
+            <CardDescription>Insiden & SOS</CardDescription>
+            <CardTitle className="font-mono text-base leading-tight tabular-nums text-[var(--lp-amber-ink)] sm:text-lg">
+              {data.kpis.openIncidents} Insiden · {data.kpis.activeSos} SOS
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-3 pb-3 pt-0 text-sm text-[var(--lp-ink-soft)]">
+            Perlu tindak lanjut
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader className="gap-0.5 p-3 pb-1.5">
+            <CardDescription>Kasbon Berjalan</CardDescription>
+            <CardTitle className="break-words font-mono text-base leading-tight tabular-nums sm:text-lg">
+              {formatRupiah(data.kpis.kasbonTotal)}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-3 pb-3 pt-0 text-sm text-[var(--lp-ink-soft)]">
+            Potongan payroll berjalan
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Distribusi Status Absensi & Insiden — dua donut chart */}
+      <AttendanceIncidentDistribution />
+
+      {/* Charts Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <Card className="lg:col-span-12">
+          <CardHeader>
+            <CardTitle>Tren Kepatuhan Patroli & Kehadiran (7 Hari)</CardTitle>
+            <CardDescription>Persentase pemindaian tepat waktu dan absensi valid</CardDescription>
+          </CardHeader>
+          <CardContent className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={data.weeklyTrend}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                <XAxis dataKey="day" stroke={tickColor} fontSize={14} />
+                <YAxis domain={[70, 100]} stroke={tickColor} fontSize={14} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "var(--lp-surface)",
+                    borderColor: gridStroke,
+                    fontSize: "14px",
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="kepatuhan"
+                  name="Kepatuhan (%)"
+                  stroke="var(--lp-safe-ink)"
+                  fill="var(--lp-safe-ink)"
+                  fillOpacity={0.18}
+                  strokeWidth={2}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="kehadiran"
+                  name="Kehadiran (%)"
+                  stroke="var(--lp-amber)"
+                  fill="var(--lp-amber)"
+                  fillOpacity={0.1}
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Audit Log Snapshot */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Aktivitas Audit Terbaru</CardTitle>
+          <CardDescription>
+            Catatan kronologis perubahan sensitif dalam zona waktu {timezone}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="divide-y divide-[var(--lp-line)]">
+            {data.recentAudit.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-[var(--lp-ink)]">
+                    {item.actor_name}
+                  </span>
+                  <span className="mx-2 text-[var(--lp-ink-soft)]">·</span>
+                  <span className="font-mono text-[var(--lp-safe-ink)]">
+                    {item.action}
+                  </span>
+                  <p className="mt-0.5 text-[var(--lp-ink-soft)]">
+                    {item.details}
+                  </p>
+                </div>
+                <span className="font-mono text-sm tabular-nums text-[var(--lp-ink-soft)]">
+                  {formatTimestampTz(item.created_at, timezone)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
