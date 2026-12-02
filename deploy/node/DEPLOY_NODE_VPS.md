@@ -90,6 +90,9 @@ git pull
 npm install
 npm run build          # menghasilkan dist/ untuk web (APK tidak butuh ini)
 mkdir -p logs
+
+# Jalankan production secara langsung (uji/manual)
+NODE_ENV=production npm run start
 ```
 
 > `npm run build` wajib bila domain juga menyajikan dashboard web dari Node.
@@ -134,9 +137,10 @@ npm install -g pm2
 
 ### 5.2 Start aplikasi
 
-Dari root project:
+Dari root project (build wajib dilakukan sebelum start):
 
 ```bash
+npm run build
 mkdir -p logs
 pm2 start deploy/node/ecosystem.config.cjs
 pm2 save

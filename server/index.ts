@@ -3221,7 +3221,14 @@ async function startServer() {
   if (process.env.NODE_ENV === "production") {
     const distDir = path.resolve(process.cwd(), "dist");
     app.use(express.static(distDir));
-    app.get("/{*splat}", (_req, res) => {
+    // Express 4 memakai pola "*" (bukan sintaks Express 5 /{*splat}).
+    // Route API sudah didaftarkan di atas, sehingga semua route non-API
+    // termasuk /dashboard dikembalikan ke index.html untuk BrowserRouter.
+    app.get("*", (req, res) => {
+      if (req.path === "/api" || req.path.startsWith("/api/")) {
+        res.status(404).json({ error: "API route tidak ditemukan" });
+        return;
+      }
       res.sendFile(path.join(distDir, "index.html"));
     });
   } else {

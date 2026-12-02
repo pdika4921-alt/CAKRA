@@ -27,9 +27,33 @@ Perintah lain:
 ```bash
 npm run lint       # type-check TypeScript (tsc --noEmit)
 npm run build      # build produksi ke dist/
-npm run start      # jalankan mode produksi (NODE_ENV=production, butuh npm run build dulu)
+npm run start      # jalankan Express production (NODE_ENV=production)
 npm run preview    # pratinjau hasil build via Vite
 ```
+
+### Deploy web production di VPS
+
+Jangan menjalankan `npm run dev` untuk domain production karena itu mengaktifkan
+Vite HMR dan membutuhkan WebSocket Vite. Jalankan build terlebih dahulu, lalu
+start server Express dalam mode production:
+
+```bash
+npm install
+npm run build
+NODE_ENV=production npm run start
+```
+
+Untuk PM2, gunakan konfigurasi production yang sudah menetapkan `NODE_ENV=production`:
+
+```bash
+npm run build
+pm2 start deploy/node/ecosystem.config.cjs
+pm2 save
+```
+
+Dalam mode production, Express melayani folder `dist/` dan mengembalikan
+`dist/index.html` untuk route SPA seperti `/dashboard`. Vite middleware/HMR
+hanya dipakai saat `NODE_ENV` bukan `production`.
 
 > **Catatan port:** port default adalah **3001**, bukan 3000 — di mesin ini
 > port 3000 sudah dipakai aplikasi lain yang menempel di IPv6 sehingga
