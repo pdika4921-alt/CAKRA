@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
@@ -27,7 +27,8 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { ALL_ROLES } from "@/lib/dashboard-nav";
-import { exportRowsToCsv, formatRupiah, formatTimestampTz } from "@/lib/format";
+import { downloadCsv } from "@/lib/file-export";
+import { formatRupiah, formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -183,6 +184,11 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
 
 export default function OverviewPage() {
   const { selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const [exporting, setExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["overview", selectedCompanyId, selectedSiteId],
@@ -194,9 +200,51 @@ export default function OverviewPage() {
     },
   });
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     if (!data) return;
-    // exportRowsToCsv(...);
+    setExporting(true);
+    setExportNotice(null);
+    try {
+      const saved = await downloadCsv({
+        filename: `rekap-dashboard-${new Date().toISOString().slice(0, 10)}.csv`,
+        headers: ["Kategori", "Metrik", "Nilai", "Keterangan"],
+        rows: [
+          ["KPI", "Personel online", `${data.kpis.onlineGuards}/${data.kpis.guardCount}`, "GPS aktif"],
+          ["KPI", "Kepatuhan patroli", `${data.kpis.patrolCompliancePct}%`, `${data.kpis.patrolTotal} checkpoint`],
+          ["KPI", "Insiden terbuka", data.kpis.openIncidents, ""],
+          ["KPI", "SOS aktif", data.kpis.activeSos, ""],
+          ["KPI", "Saldo kasbon aktif", data.kpis.kasbonTotal, formatRupiah(data.kpis.kasbonTotal)],
+          ...data.attendanceStats.map((x) => ["Absensi", x.status, x.count, ""]),
+          ...data.incidentsByCategory.map((x) => ["Insiden", x.category, x.count, ""]),
+          ...data.weeklyTrend.map((x) => [
+            "Tren",
+            x.day,
+            x.kepatuhan,
+            `Kehadiran ${x.kehadiran}, insiden ${x.insiden}`,
+          ]),
+          ...data.recentAudit.map((x) => [
+            "Audit",
+            x.action,
+            x.details,
+            `${x.actor_name} - ${formatTimestampTz(x.created_at, timezone)}`,
+          ]),
+        ],
+        title: "Rekap Dashboard Cakra Guard",
+      });
+      setExportNotice({
+        tone: "success",
+        message: `${saved.filename} berhasil dibuat (${saved.location}).`,
+      });
+    } catch (exportError) {
+      setExportNotice({
+        tone: "error",
+        message: `Gagal mengunduh rekap: ${
+          exportError instanceof Error ? exportError.message : "terjadi kesalahan"
+        }`,
+      });
+    } finally {
+      setExporting(false);
+    }
   };
 
   if (IS_ANDROID_BUILD) {
@@ -241,9 +289,14 @@ export default function OverviewPage() {
           </p>
         </div>
         <div className="no-print flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleExportCsv}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleExportCsv()}
+            disabled={exporting}
+          >
             <Download className="h-4 w-4" />
-            <span>Ekspor Excel/CSV</span>
+            <span>{exporting ? "Menyiapkan..." : "Ekspor Excel/CSV"}</span>
           </Button>
           <Button variant="secondary" size="sm" onClick={() => window.print()}>
             <Printer className="h-4 w-4" />
@@ -251,6 +304,12 @@ export default function OverviewPage() {
           </Button>
         </div>
       </div>
+
+      {exportNotice ? (
+        <p className={`lp-download-note lp-download-note--${exportNotice.tone}`} role="status">
+          {exportNotice.message}
+        </p>
+      ) : null}
 
       {/* KPI Row */}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">

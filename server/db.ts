@@ -390,6 +390,22 @@ export function initDatabase() {
   ensureColumn("users", "face_enrollment_url", "TEXT");
   ensureColumn("users", "face_embedding", "TEXT");
   ensureColumn("users", "pin_hash", "TEXT");
+  // Persetujuan kasbon: nilai final ditentukan approver, bukan nilai pengajuan.
+  ensureColumn("cash_advances", "approved_amount", "INTEGER");
+  ensureColumn("cash_advances", "approved_installments", "INTEGER");
+  ensureColumn("cash_advances", "approval_note", "TEXT");
+  ensureColumn("cash_advances", "approved_at", "TEXT");
+  // Data lama yang sudah disetujui memakai nominal/cicilan pengajuan.
+  db.exec(
+    `UPDATE cash_advances
+        SET approved_amount = amount,
+            approved_installments = installments
+      WHERE status IN ('supervisor_approved', 'approved', 'settled')
+        AND approved_amount IS NULL`,
+  );
+  db.exec(
+    `UPDATE cash_advances SET approved_installments = installments WHERE approved_installments IS NULL`,
+  );
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS payroll_settings (

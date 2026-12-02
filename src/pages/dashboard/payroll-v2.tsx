@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Settings } from "lucide-react";
+import { ArrowLeft, Download, Settings } from "lucide-react";
 import { AndroidPageHeader } from "@/components/dashboard/android-compact";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,7 +10,14 @@ import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { downloadCsv, downloadPdf } from "@/lib/file-export";
 import { formatRupiah } from "@/lib/format";
+import {
+  createPayrollSlipPdf,
+  payrollSlipCsv,
+  payrollSlipFilename,
+  type PayrollSlipData,
+} from "@/lib/payroll-slip";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 
 function formatThousands(raw: string): string {
@@ -94,6 +101,19 @@ interface PayrollDetail {
   total_thp: number;
 }
 
+interface KasbonApprovalRow {
+  id: number;
+  user_id: number;
+  amount: number;
+  installments: number;
+  remaining_balance: number;
+  status: string;
+  approved_amount?: number | null;
+  approved_installments?: number | null;
+  approval_note?: string | null;
+  approved_by_name?: string | null;
+}
+
 export default function PayrollV2Page() {
   const navigate = useNavigate();
   const { user, sites, selectedCompanyId } = useAuth();
@@ -131,12 +151,23 @@ export default function PayrollV2Page() {
     enabled: selectedPeriodId !== null,
   });
 
+  const { data: kasbonData } = useQuery({
+    queryKey: ["payroll-v2-kasbon", selectedCompanyId, selectedPeriodId],
+    queryFn: () =>
+      apiFetch<{ kasbons?: KasbonApprovalRow[] }>(
+        `/api/kasbon?companyId=${selectedCompanyId || ""}`,
+      ),
+  });
+
   // Normalisasi: API bisa saja mengembalikan bentuk tak terduga. Jangan biarkan
   // `.map` / properti dipanggil pada nilai yang bukan array/objek.
   const settings = settingsRaw && !Array.isArray(settingsRaw) && typeof settingsRaw === "object" ? settingsRaw : undefined;
   const masterGaji: MasterGaji[] = Array.isArray(masterGajiRaw) ? masterGajiRaw : [];
   const periods: PayrollPeriod[] = Array.isArray(periodsRaw) ? periodsRaw : [];
   const details: PayrollDetail[] = Array.isArray(detailData?.details) ? detailData!.details : [];
+  const kasbons: KasbonApprovalRow[] = Array.isArray(kasbonData?.kasbons)
+    ? kasbonData.kasbons
+    : [];
   const period = detailData?.period ?? undefined;
   const siteList = Array.isArray(sites) ? sites : [];
 
@@ -144,11 +175,86 @@ export default function PayrollV2Page() {
   const dataErrorMessage =
     (settingsErrorObj as Error | null)?.message ||
     "Sebagian data payroll gagal dimuat dari server.";
+  const currentPeriodLabel = period
+    ? `${period.bulan} ${period.tahun}${period.site_lokasi ? ` - ${period.site_lokasi}` : ""}`
+    : `${bulan}/${tahun}`;
+
+  const exportSlip = async (detail: PayrollDetail, format: "pdf" | "csv") => {
+    setDownloadingSlip(format);
+    setDownloadState(null);
+    try {
+      // Pakai nilai yang sedang tampil (termasuk edit yang belum selesai
+      // disimpan otomatis) agar slip tidak memakai angka lama.
+      const pending = draftInputs[detail.id];
+      const tunjangan = Number(pending?.tunjangan ?? detail.tunjangan_progresif);
+      const kasbon = Number(pending?.kasbon ?? detail.potongan_kasbon);
+      const totalThp =
+        detail.gaji_absen +
+        detail.nominal_lembur +
+        tunjangan -
+        (detail.potongan_bpjs + kasbon);
+      const slip: PayrollSlipData = {
+        full_name: detail.full_name,
+        jabatan: detail.jabatan,
+        gaji_pokok: detail.gaji_pokok,
+        total_hadir: detail.total_hadir,
+        gaji_absen: detail.gaji_absen,
+        total_jam_lembur: detail.total_jam_lembur,
+        nominal_lembur: detail.nominal_lembur,
+        tunjangan_progresif: tunjangan,
+        potongan_bpjs: detail.potongan_bpjs,
+        potongan_kasbon: kasbon,
+        total_thp: totalThp,
+      };
+      const meta = {
+        periodLabel: currentPeriodLabel,
+        status: period?.status || "DRAFT",
+        companyName: "Cakra Guard",
+      };
+      const filename = payrollSlipFilename(slip, currentPeriodLabel, format);
+      const saved =
+        format === "pdf"
+          ? await downloadPdf({
+              filename,
+              blob: await createPayrollSlipPdf(slip, meta),
+              title: `Slip Gaji ${detail.full_name}`,
+            })
+          : await (() => {
+              const csv = payrollSlipCsv(slip, meta);
+              return downloadCsv({
+                filename,
+                headers: csv.headers,
+                rows: csv.rows,
+                title: `Slip Gaji ${detail.full_name}`,
+              });
+            })();
+      setDownloadState({
+        tone: "success",
+        message: `${saved.filename} berhasil dibuat (${saved.location}). ${
+          saved.shared ? "Dialog buka/simpan sudah dibuka." : "Buka lewat aplikasi Files/PDF."
+        }`,
+      });
+    } catch (error) {
+      setDownloadState({
+        tone: "error",
+        message: `Gagal mengunduh slip ${format.toUpperCase()}: ${
+          error instanceof Error ? error.message : "terjadi kesalahan"
+        }`,
+      });
+    } finally {
+      setDownloadingSlip(null);
+    }
+  };
 
   const [draftInputs, setDraftInputs] = useState<Record<number, { tunjangan: string; kasbon: string }>>({});
   const [savedId, setSavedId] = useState<number | null>(null);
   const saveTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const [openCard, setOpenCard] = useState<number | null>(null);
+  const [downloadingSlip, setDownloadingSlip] = useState<"pdf" | "csv" | null>(null);
+  const [downloadState, setDownloadState] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
 
   // Otomatis pilih periode terbaru agar data payroll langsung tampil saat
   // halaman dibuka (tanpa harus klik periode dulu).
@@ -227,10 +333,6 @@ export default function PayrollV2Page() {
 
   if (IS_ANDROID_BUILD) {
     const isFinal = period?.status === "FINAL";
-    const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-    const periodLabel = period
-      ? `${period.bulan} ${period.tahun} · ${period.site_lokasi || "Semua Site"}`
-      : `${monthNames[Number(bulan) - 1] || bulan} ${tahun}`;
 
     const handleSaveDetail = (d: PayrollDetail) => {
       const input = getInput(d);
@@ -286,7 +388,7 @@ export default function PayrollV2Page() {
             </span>
           </div>
           <p className="lp-payroll-hero-amount">{formatRupiah(totals.thp)}</p>
-          <p className="lp-payroll-hero-period">Periode: {periodLabel}</p>
+          <p className="lp-payroll-hero-period">Periode: {currentPeriodLabel}</p>
           <div className="lp-payroll-hero-metrics">
             <div className="lp-payroll-hero-metric">
               <span className="lp-payroll-hero-metric-label">Total Lembur</span>
@@ -302,6 +404,12 @@ export default function PayrollV2Page() {
             </div>
           </div>
         </div>
+
+        {downloadState ? (
+          <p className={`lp-download-note lp-download-note--${downloadState.tone}`} role="status">
+            {downloadState.message}
+          </p>
+        ) : null}
 
         {/* Filter & Aksi */}
         <div className="lp-payroll-filter-card">
@@ -378,6 +486,18 @@ export default function PayrollV2Page() {
                 d.nominal_lembur +
                 Number(input.tunjangan || 0) -
                 (d.potongan_bpjs + Number(input.kasbon || 0));
+              const approvedKasbon = kasbons.find(
+                (k) =>
+                  k.user_id === d.user_id &&
+                  (k.status === "approved" || k.status === "settled") &&
+                  Number(k.approved_amount || 0) > 0,
+              );
+              const approvedNominal = Number(approvedKasbon?.approved_amount || 0);
+              const approvedTenor = Number(approvedKasbon?.approved_installments || 0);
+              const approvedPerPeriod =
+                approvedNominal > 0 && approvedTenor > 0
+                  ? Math.ceil(approvedNominal / approvedTenor)
+                  : 0;
               const badgeColor = d.jabatan === "Danru" ? "gold" : "blue";
               return (
                 <div key={d.id} className="lp-payroll-emp-card">
@@ -449,6 +569,12 @@ export default function PayrollV2Page() {
                         className={overLimit ? "is-over" : ""}
                       />
                       {overLimit && <span className="lp-payroll-emp-warn">Melebihi 40%</span>}
+                      {approvedKasbon ? (
+                        <span className="lp-payroll-emp-cell-sub">
+                          Disetujui {formatRupiah(approvedNominal)} · Tenor {approvedTenor}x ·
+                          Cicilan {formatRupiah(approvedPerPeriod)}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
 
@@ -460,7 +586,24 @@ export default function PayrollV2Page() {
                     </div>
                     <div className="lp-payroll-emp-actions">
                       {savedId === d.id ? <span className="lp-payroll-emp-saved">Tersimpan ✓</span> : null}
-                      <button type="button" className="lp-payroll-emp-slip">Slip PDF</button>
+                      <button
+                        type="button"
+                        className="lp-payroll-emp-slip"
+                        onClick={() => void exportSlip(d, "pdf")}
+                        disabled={downloadingSlip !== null}
+                      >
+                        <Download aria-hidden="true" />
+                        {downloadingSlip === "pdf" ? "..." : "PDF"}
+                      </button>
+                      <button
+                        type="button"
+                        className="lp-payroll-emp-slip"
+                        onClick={() => void exportSlip(d, "csv")}
+                        disabled={downloadingSlip !== null}
+                      >
+                        <Download aria-hidden="true" />
+                        {downloadingSlip === "csv" ? "..." : "Excel"}
+                      </button>
                     </div>
                   </div>
                   </>
@@ -534,6 +677,12 @@ export default function PayrollV2Page() {
           </Button>
         </div>
       )}
+
+      {downloadState ? (
+        <p className={`lp-download-note lp-download-note--${downloadState.tone}`} role="status">
+          {downloadState.message}
+        </p>
+      ) : null}
 
       {dataError && (
         <div
@@ -714,16 +863,38 @@ export default function PayrollV2Page() {
                         )}
                       </td>
                       <td className="py-2">
-                        {!isFinal && (
+                        <div className="flex flex-wrap gap-1">
+                          {!isFinal && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 px-2 text-xs"
+                              onClick={() => updateDetailMutation.mutate({ id: d.id, tunjangan: input.tunjangan, kasbon: input.kasbon })}
+                            >
+                              Simpan
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
                             className="h-8 px-2 text-xs"
-                            onClick={() => updateDetailMutation.mutate({ id: d.id, tunjangan: input.tunjangan, kasbon: input.kasbon })}
+                            disabled={downloadingSlip !== null}
+                            onClick={() => void exportSlip(d, "pdf")}
                           >
-                            Simpan
+                            <Download className="h-3.5 w-3.5" />
+                            PDF
                           </Button>
-                        )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 px-2 text-xs"
+                            disabled={downloadingSlip !== null}
+                            onClick={() => void exportSlip(d, "csv")}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Excel
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );

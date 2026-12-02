@@ -1745,6 +1745,8 @@ async function startServer() {
         | {
             id: number;
             site_id: number;
+            code: string;
+            qr_secret: string;
             lat: number;
             lng: number;
             radius_m: number;
@@ -1753,6 +1755,38 @@ async function startServer() {
           }
         | undefined;
       if (!cp) continue;
+
+      // Checkpoint hanya sah jika payload QR benar-benar berasal dari scan
+      // dan cocok dengan kode/secret checkpoint. Foto saja tidak cukup.
+      const rawQr = item.qrPayload ?? item.qrSecret;
+      if (!rawQr) {
+        results.push({
+          idempotencyKey: String(item.idempotencyKey),
+          status: "qr_required",
+          inserted: false,
+        });
+        continue;
+      }
+      let qrPayload: { id?: unknown; code?: unknown; secret?: unknown } | null = null;
+      try {
+        qrPayload = JSON.parse(String(rawQr));
+      } catch {
+        qrPayload = { code: String(rawQr) };
+      }
+      const qrSecretMatches =
+        Boolean(qrPayload?.secret) &&
+        String(qrPayload?.secret) === cp.qr_secret &&
+        (qrPayload?.id === undefined || Number(qrPayload.id) === cp.id);
+      const qrCodeMatches = Boolean(qrPayload?.code) && String(qrPayload?.code) === cp.code;
+      const qrRawSecretMatches = String(rawQr) === cp.qr_secret;
+      if (!qrSecretMatches && !qrCodeMatches && !qrRawSecretMatches) {
+        results.push({
+          idempotencyKey: String(item.idempotencyKey),
+          status: "qr_invalid",
+          inserted: false,
+        });
+        continue;
+      }
 
       const location = readDeviceLocation(item);
       if (!location || cp.location_source !== "device_gps") {
@@ -1869,6 +1903,22 @@ async function startServer() {
       severity,
     });
     res.status(201).json({ id: result.lastInsertRowid });
+  });
+
+  app.get("/api/incidents/:id", requireAuth, (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const row = db
+      .prepare(
+        `SELECT i.*, u.full_name as reporter_name, a.full_name as assignee_name, s.name as site_name
+         FROM incidents i
+         JOIN users u ON u.id = i.reporter_id
+         LEFT JOIN users a ON a.id = i.assigned_to
+         JOIN sites s ON s.id = i.site_id
+         WHERE i.id = ? AND i.company_id = ?`,
+      )
+      .get(Number(req.params.id), companyId);
+    if (!row) return res.status(404).json({ error: "Insiden tidak ditemukan." });
+    res.json({ incident: row });
   });
 
   app.patch(
@@ -2232,18 +2282,29 @@ async function startServer() {
         for (const emp of employees) {
           const activeKasbon = db
             .prepare(
-              `SELECT id, amount, installments, remaining_balance
+              `SELECT id, amount, installments, remaining_balance, approved_amount, approved_installments
                FROM cash_advances WHERE company_id = ? AND user_id = ? AND status = 'approved' AND remaining_balance > 0
                ORDER BY id ASC LIMIT 1`,
             )
             .get(companyId, emp.id) as
-            | { id: number; amount: number; installments: number; remaining_balance: number }
+            | {
+                id: number;
+                amount: number;
+                installments: number;
+                remaining_balance: number;
+                approved_amount?: number | null;
+                approved_installments?: number | null;
+              }
             | undefined;
 
+          const approvedAmount = Number(activeKasbon?.approved_amount || activeKasbon?.amount || 0);
+          const approvedInstallments = Number(
+            activeKasbon?.approved_installments || activeKasbon?.installments || 1,
+          );
           const installmentAmt = activeKasbon
             ? Math.min(
-                activeKasbon.remaining_balance,
-                Math.round(activeKasbon.amount / activeKasbon.installments),
+                Number(activeKasbon.remaining_balance),
+                Math.round(approvedAmount / Math.max(1, approvedInstallments)),
               )
             : 0;
 
@@ -2453,7 +2514,7 @@ async function startServer() {
     requireRole("super_admin", "company_admin", "supervisor"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
-      const { status } = req.body || {};
+      const { status, approvedAmount, approvedInstallments, note } = req.body || {};
       if (!["supervisor_approved", "approved", "rejected"].includes(status)) {
         return res.status(400).json({ error: "Status kasbon tidak valid." });
       }
@@ -2462,18 +2523,65 @@ async function startServer() {
           error: "Persetujuan final kasbon hanya dapat dilakukan oleh HRD / Admin Perusahaan.",
         });
       }
+      const id = Number(req.params.id);
+      const current = db
+        .prepare(`SELECT * FROM cash_advances WHERE id = ? AND company_id = ?`)
+        .get(id, companyId) as Record<string, unknown> | undefined;
+      if (!current) {
+        return res.status(404).json({ error: "Pengajuan kasbon tidak ditemukan." });
+      }
+
+      let finalAmount = Number(approvedAmount);
+      let finalInstallments = Number(approvedInstallments);
+      if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
+        finalAmount = Number(current.approved_amount || current.amount);
+      }
+      if (!Number.isFinite(finalInstallments) || finalInstallments < 1) {
+        finalInstallments = Number(current.approved_installments || current.installments || 1);
+      }
+      // Approver boleh mengurangi nominal, tidak boleh menambah di atas pengajuan
+      // maupun melewati batas sistem.
+      finalAmount = Math.min(Math.round(finalAmount), Math.round(Number(current.amount)), 10_000_000);
+      finalInstallments = Math.max(1, Math.min(Math.round(finalInstallments), 24));
+
+      const isApproval = status === "approved" || status === "supervisor_approved";
       db.prepare(
-        `UPDATE cash_advances SET status = ?, approved_by_name = ? WHERE id = ? AND company_id = ?`,
-      ).run(status, req.user!.full_name, Number(req.params.id), companyId);
+        `UPDATE cash_advances
+            SET status = ?,
+                approved_by_name = ?,
+                approved_amount = ?,
+                approved_installments = ?,
+                approval_note = ?,
+                approved_at = ?,
+                remaining_balance = ?
+          WHERE id = ? AND company_id = ?`,
+      ).run(
+        status,
+        req.user!.full_name,
+        isApproval ? finalAmount : null,
+        isApproval ? finalInstallments : null,
+        note ? String(note).slice(0, 300) : null,
+        isApproval ? new Date().toISOString().replace("T", " ").slice(0, 19) : null,
+        isApproval ? finalAmount : Number(current.remaining_balance || 0),
+        id,
+        companyId,
+      );
       logAudit(
         companyId,
         req.user,
         `KASBON_${status.toUpperCase()}`,
         "cash_advance",
-        Number(req.params.id),
-        `Status kasbon diperbarui ke ${status}`,
+        id,
+        isApproval
+          ? `Disetujui ${finalAmount} dalam ${finalInstallments} cicilan (${Math.ceil(finalAmount / finalInstallments)} per periode)`
+          : `Status kasbon diperbarui ke ${status}`,
       );
-      res.json({ ok: true });
+      res.json({
+        ok: true,
+        approvedAmount: isApproval ? finalAmount : null,
+        approvedInstallments: isApproval ? finalInstallments : null,
+        installmentPerPeriod: isApproval ? Math.ceil(finalAmount / finalInstallments) : 0,
+      });
     },
   );
 
@@ -2607,7 +2715,32 @@ async function startServer() {
       totalJamLembur = Math.round(totalJamLembur * 100) / 100;
       const nominalLembur = Math.round(totalJamLembur * (mg.tarif_lembur_per_jam || 25000));
       const potonganBpjs = mg.ikut_bpjs ? mg.potongan_bpjs_tetap : 0;
-      const potonganKasbon = 0;
+      // Potongan kasbon memakai nominal & tenor yang disetujui approver.
+      const kasbon = db
+        .prepare(
+          `SELECT remaining_balance, amount, installments, approved_amount, approved_installments
+             FROM cash_advances
+            WHERE company_id = ? AND user_id = ? AND status = 'approved' AND remaining_balance > 0
+            ORDER BY id ASC LIMIT 1`,
+        )
+        .get(companyId, u.id) as
+        | {
+            remaining_balance: number;
+            amount: number;
+            installments: number;
+            approved_amount?: number | null;
+            approved_installments?: number | null;
+          }
+        | undefined;
+      const potonganKasbon = kasbon
+        ? Math.min(
+            Number(kasbon.remaining_balance),
+            Math.round(
+              Number(kasbon.approved_amount || kasbon.amount) /
+                Math.max(1, Number(kasbon.approved_installments || kasbon.installments || 1)),
+            ),
+          )
+        : 0;
       const totalThp = gajiAbsen + nominalLembur + tunjangan - (potonganBpjs + potonganKasbon);
 
       db.prepare(
@@ -2657,7 +2790,29 @@ async function startServer() {
   });
 
   app.post("/api/payroll/v2/periods/:id/finalize", requireAuth, requireRole("super_admin", "company_admin"), (req, res) => {
-    db.prepare("UPDATE payroll_periode SET status = 'FINAL' WHERE id = ?").run(Number(req.params.id));
+    const periodId = Number(req.params.id);
+    db.transaction(() => {
+      db.prepare("UPDATE payroll_periode SET status = 'FINAL' WHERE id = ?").run(periodId);
+      // Kurangi saldo kasbon sesuai potongan yang masuk payroll.
+      const rows = db
+        .prepare(`SELECT user_id, potongan_kasbon FROM payroll_detail WHERE payroll_id = ? AND potongan_kasbon > 0`)
+        .all(periodId) as Array<{ user_id: number; potongan_kasbon: number }>;
+      for (const row of rows) {
+        const ka = db
+          .prepare(
+            `SELECT id, remaining_balance FROM cash_advances
+              WHERE user_id = ? AND status = 'approved' AND remaining_balance > 0
+              ORDER BY id ASC LIMIT 1`,
+          )
+          .get(row.user_id) as { id: number; remaining_balance: number } | undefined;
+        if (!ka) continue;
+        db.prepare(`UPDATE cash_advances SET remaining_balance = ?, status = ? WHERE id = ?`).run(
+          Math.max(0, Number(ka.remaining_balance) - Number(row.potongan_kasbon)),
+          Math.max(0, Number(ka.remaining_balance) - Number(row.potongan_kasbon)) <= 0 ? "settled" : "approved",
+          ka.id,
+        );
+      }
+    })();
     res.json({ ok: true });
   });
 

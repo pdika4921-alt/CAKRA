@@ -88,6 +88,7 @@ export default function PatrolsPage() {
       lat: number;
       lng: number;
       accuracyM: number | null;
+      qrPayload: string;
     }>
   >([]);
 
@@ -98,6 +99,9 @@ export default function PatrolsPage() {
   const [photoUploading, setPhotoUploading] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [detectedCp, setDetectedCp] = useState<{ id: number; code: string; name: string } | null>(null);
+  const [detectedQrPayload, setDetectedQrPayload] = useState<string | null>(null);
+  const [qrWarning, setQrWarning] = useState<string | null>(null);
+  const lastRejectedQrRef = useRef<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // QR live scanner (APK)
@@ -207,6 +211,7 @@ export default function PatrolsPage() {
           lat: location.lat,
           lng: location.lng,
           accuracyM: location.accuracyM,
+          qrPayload: JSON.stringify({ id: cp.id, code: cp.code, secret: cp.qr_secret }),
         },
       ]);
     } catch (error) {
@@ -257,16 +262,32 @@ export default function PatrolsPage() {
                   parsed = { code: raw };
                 }
                 const list = cps();
-                const match = list.find(
-                  (cp) =>
-                    cp.id === parsed?.id ||
-                    cp.code === parsed?.code ||
-                    cp.qr_secret === parsed?.secret ||
-                    cp.code === raw ||
-                    cp.qr_secret === raw,
-                );
+                // Checkpoint hanya valid jika payload QR cocok dengan secret
+                // atau kode checkpoint. ID saja tidak cukup: foto / teks biasa
+                // tidak boleh dianggap sebagai hasil scan QR.
+                const match = list.find((cp) => {
+                  if (parsed?.secret) {
+                    return (
+                      cp.qr_secret === parsed.secret &&
+                      (parsed.id === undefined || cp.id === parsed.id)
+                    );
+                  }
+                  if (parsed?.code) return cp.code === parsed.code;
+                  return cp.code === raw || cp.qr_secret === raw;
+                });
                 if (match) {
+                  lastRejectedQrRef.current = null;
                   setDetectedCp({ id: match.id, code: match.code, name: match.name });
+                  setDetectedQrPayload(raw);
+                  setQrWarning(null);
+                  setLocationError(null);
+                } else if (lastRejectedQrRef.current !== raw) {
+                  // Tampilkan peringatan sekali per payload agar frame kamera
+                  // yang berulang tidak membanjiri layar.
+                  lastRejectedQrRef.current = raw;
+                  setQrWarning(
+                    "QR tidak dikenali atau bukan checkpoint site ini. Checkpoint tidak ditandai. Pindai QR resmi Cakra Guard.",
+                  );
                 }
               }
             }
@@ -339,7 +360,7 @@ export default function PatrolsPage() {
         });
         if (result.urls?.length) setReportPhoto(result.urls[0]);
       } catch (error) {
-        setLocationError(error instanceof Error ? error.message : "Gagal mengunggah foto.");
+        setLocationError(error instanceof Error ? error.message : "Gagal mengunggah foto lapang.");
       } finally {
         setPhotoUploading(false);
         event.target.value = "";
@@ -348,8 +369,10 @@ export default function PatrolsPage() {
 
     const handleSubmit = async () => {
       const cp = detectedCp;
-      if (!cp) {
-        setLocationError("Arahkan kamera ke QR checkpoint atau pilih pos manual.");
+      if (!cp || !detectedQrPayload) {
+        setLocationError(
+          "Checkpoint wajib dipindai melalui QR code yang valid. Foto lapang tidak menggantikan hasil scan QR.",
+        );
         return;
       }
       setSubmitting(true);
@@ -357,11 +380,14 @@ export default function PatrolsPage() {
       try {
         const location = await getCurrentDeviceLocation();
         const key = `patrol-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        await apiFetch("/api/patrols/sync", {
+        const response = await apiFetch<{
+          results?: Array<{ status?: string; inserted?: boolean }>;
+        }>("/api/patrols/sync", {
           method: "POST",
           body: JSON.stringify({
             checkpointId: cp.id,
             idempotencyKey: key,
+            qrPayload: detectedQrPayload,
             notes:
               reportStatus === "safe"
                 ? `Aman. ${reportNotes}`.trim()
@@ -375,7 +401,21 @@ export default function PatrolsPage() {
             photoUrl: reportPhoto,
           }),
         });
+        const rejected = response.results?.find(
+          (result) =>
+            result.status === "qr_required" ||
+            result.status === "qr_invalid" ||
+            result.status === "location_invalid",
+        );
+        if (rejected) {
+          throw new Error(
+            rejected.status === "qr_required" || rejected.status === "qr_invalid"
+              ? "QR checkpoint tidak valid atau tidak cocok. Pindai ulang QR yang benar."
+              : "Lokasi GPS perangkat tidak valid. Aktifkan GPS lalu coba lagi.",
+          );
+        }
         setDetectedCp(null);
+        setDetectedQrPayload(null);
         setReportNotes("");
         setReportPhoto(null);
         qc.invalidateQueries({ queryKey: ["patrols"] });
@@ -414,22 +454,35 @@ export default function PatrolsPage() {
             <span className="lp-patrol-corner br" />
             <span className="lp-patrol-laser" />
           </div>
-          <button
-            type="button"
-            className="lp-patrol-manual-btn"
-            onClick={() => {
-              const cp = checkpoints[0];
-              if (cp) setDetectedCp({ id: cp.id, code: cp.code, name: cp.name });
-            }}
-          >
-            Pilih Pos Manual
-          </button>
+          {detectedCp ? (
+            <button
+              type="button"
+              className="lp-patrol-manual-btn"
+              onClick={() => {
+                setDetectedCp(null);
+                setDetectedQrPayload(null);
+                setQrWarning(null);
+                lastRejectedQrRef.current = null;
+              }}
+            >
+              Scan Ulang QR
+            </button>
+          ) : null}
           <span className={`lp-patrol-detected ${detectedCp ? "is-found" : ""}`}>
             {detectedCp
               ? `Pos ${detectedCp.code} - ${detectedCp.name} Terdeteksi ✓`
               : "Arahkan Kamera ke QR Checkpoint..."}
           </span>
+          <p className="lp-patrol-qr-note">
+            Checkpoint hanya terbaca dari scan QR yang cocok. Foto lapang tidak menggantikan scan QR.
+          </p>
         </div>
+
+        {qrWarning ? (
+          <p className="lp-patrol-error" role="alert">
+            {qrWarning}
+          </p>
+        ) : null}
 
         {/* Form Laporan Cepat */}
         <div className="lp-patrol-form-card">
@@ -473,22 +526,24 @@ export default function PatrolsPage() {
             onClick={() => photoInputRef.current?.click()}
             disabled={photoUploading}
           >
-            {photoUploading ? "Mengunggah..." : reportPhoto ? "Foto terlampir" : "+ Tambah Foto Bukti"}
+            {photoUploading ? "Mengunggah..." : reportPhoto ? "Foto lapang terlampir" : "+ Tambah Foto Lapang"}
           </button>
           <input
             ref={photoInputRef}
             type="file"
             accept="image/*"
-            capture="environment"
             onChange={(e) => void handlePhotoUpload(e)}
             style={{ position: "absolute", opacity: 0, width: 0, height: 0, pointerEvents: "none" }}
-            aria-label="Ambil foto bukti"
+            aria-label="Ambil foto lapang"
           />
+          <p className="lp-patrol-photo-help">
+            Foto lapang bersifat opsional dan tidak menggantikan validasi scan QR checkpoint.
+          </p>
           {reportPhoto && (
             <div style={{ position: "relative", width: 80, height: 80, marginTop: 4 }}>
               <img
                 src={reportPhoto}
-                alt="Foto bukti"
+                alt="Foto lapang"
                 style={{ width: 80, height: 80, objectFit: "cover", borderRadius: 8 }}
               />
               <button

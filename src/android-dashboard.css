@@ -191,3 +191,13 @@ button.lp-profile-menu-row { cursor:pointer; }
 .lp-reports-title-wrap { align-items:flex-start; flex-direction:column; gap:2px; }
 @media (min-width:600px) { .lp-reports-title-wrap { flex-direction:row; align-items:center; gap:12px; }.lp-reports-brand { margin:0; } }
 .lp-reports-head { padding-bottom:12px; border-bottom:1px solid rgba(201,218,245,.8); }
+
+/* Revisi Cakra Guard: QR wajib scan, foto lapang, dan unduhan file */
+.lp-patrol-qr-note { position:absolute; left:10px; right:10px; bottom:42px; margin:0; padding:5px 8px; border-radius:8px; background:#7c2d12d9; color:#fff; font-size:10px; line-height:1.35; text-align:center; font-weight:600; }
+.lp-patrol-photo-help { margin:0; color:#64748b; font-size:10.5px; line-height:1.35; }
+.lp-download-note { margin:2px 0 10px; padding:9px 11px; border-radius:10px; font-size:11px; line-height:1.45; border:1px solid #bfd3f5; background:#f3f7fe; color:#17305f; }
+.lp-download-note--success { border-color:#86efac; background:#f0fdf4; color:#166534; }
+.lp-download-note--error { border-color:#fca5a5; background:#fef2f2; color:#991b1b; }
+.lp-payroll-emp-slip { display:inline-flex; align-items:center; gap:4px; }
+.lp-payroll-emp-slip svg { width:13px; height:13px; }
+.lp-payroll-emp-slip:disabled { opacity:.55; cursor:wait; }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Download, MapPin, MessageSquarePlus, Plus, RefreshCw, ShieldCheck, Upload } from "lucide-react";
+import { ArrowLeft, Clock3, Download, MapPin, MessageSquarePlus, Plus, RefreshCw, ShieldCheck, Upload } from "lucide-react";
 import {
   AndroidActions,
   AndroidToggleRow,
@@ -27,7 +27,8 @@ import {
   getCurrentDeviceLocation,
   type DeviceLocation,
 } from "@/lib/device-location";
-import { exportRowsToCsv, formatTimestampTz } from "@/lib/format";
+import { downloadCsv } from "@/lib/file-export";
+import { formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 
 interface IncidentRow {
@@ -46,6 +47,21 @@ interface IncidentRow {
   photos_json: string;
   comments_json: string;
   occurred_at: string;
+}
+
+interface IncidentComment {
+  author: string;
+  text: string;
+  at: string;
+}
+
+function parseJsonArray<T>(raw?: string | null): T[] {
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 export default function IncidentsPage() {
@@ -68,6 +84,12 @@ export default function IncidentsPage() {
   const [locationError, setLocationError] = useState<string | null>(null);
 
   const [commentText, setCommentText] = useState<Record<number, string>>({});
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [downloadState, setDownloadState] = useState<{
+    tone: "success" | "error";
+    message: string;
+  } | null>(null);
 
   const { data } = useQuery({
     queryKey: ["incidents", selectedCompanyId, selectedSiteId],
@@ -78,6 +100,18 @@ export default function IncidentsPage() {
       return apiFetch<{ incidents: IncidentRow[] }>(`/api/incidents?${params.toString()}`);
     },
   });
+
+  const {
+    data: detailData,
+    isLoading: detailLoading,
+    isError: detailError,
+    error: detailErrorObj,
+  } = useQuery({
+    queryKey: ["incident", detailId],
+    queryFn: () => apiFetch<{ incident: IncidentRow }>(`/api/incidents/${detailId}`),
+    enabled: detailId !== null,
+  });
+  const incidentDetail = detailData?.incident;
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -159,7 +193,10 @@ export default function IncidentsPage() {
         method: "PATCH",
         body: JSON.stringify({ status: vars.status }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["incidents"] }),
+    onSuccess: (_data, vars) => {
+      qc.invalidateQueries({ queryKey: ["incidents"] });
+      qc.invalidateQueries({ queryKey: ["incident", vars.id] });
+    },
   });
 
   const commentMutation = useMutation({
@@ -171,6 +208,7 @@ export default function IncidentsPage() {
     onSuccess: (_data, vars) => {
       setCommentText((prev) => ({ ...prev, [vars.id]: "" }));
       qc.invalidateQueries({ queryKey: ["incidents"] });
+      qc.invalidateQueries({ queryKey: ["incident", vars.id] });
     },
   });
 
@@ -180,27 +218,214 @@ export default function IncidentsPage() {
 
   const canManage = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
 
+  const exportIncidentCsv = async () => {
+    setExporting(true);
+    setDownloadState(null);
+    try {
+      const saved = await downloadCsv({
+        filename: `laporan-insiden-${new Date().toISOString().slice(0, 10)}.csv`,
+        headers: ["ID", "Judul", "Kategori", "Keparahan", "Status", "Site", "Pelapor", "Waktu"],
+        rows: filtered.map((i) => [
+          i.id,
+          i.title,
+          i.category,
+          i.severity,
+          i.status,
+          i.site_name,
+          i.reporter_name,
+          i.occurred_at,
+        ]),
+        title: "Laporan Insiden",
+      });
+      setDownloadState({
+        tone: "success",
+        message: `${saved.filename} berhasil dibuat (${saved.location}). ${
+          saved.shared ? "Dialog buka/simpan sudah dibuka." : "Buka lewat aplikasi Files/Excel."
+        }`,
+      });
+    } catch (error) {
+      setDownloadState({
+        tone: "error",
+        message: `Gagal mengunduh laporan insiden: ${
+          error instanceof Error ? error.message : "terjadi kesalahan"
+        }`,
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const incidentDetailDialog = (
+    <Dialog
+      open={detailId !== null}
+      onOpenChange={(open) => {
+        if (!open) setDetailId(null);
+      }}
+      title={
+        incidentDetail
+          ? `Kronologi Insiden #${incidentDetail.id}`
+          : "Kronologi & Tindak Lanjut Insiden"
+      }
+      description={
+        incidentDetail
+          ? `${incidentDetail.title} - ${incidentDetail.site_name}`
+          : "Detail kejadian dan riwayat tindak lanjut."
+      }
+      maxWidthClass="max-w-2xl"
+    >
+      {detailLoading ? (
+        <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">Memuat kronologi...</p>
+      ) : detailError ? (
+        <div className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-alert-soft)] p-3 text-sm text-[var(--lp-alert-ink)]" role="alert">
+          Gagal memuat detail insiden:{" "}
+          {detailErrorObj instanceof Error ? detailErrorObj.message : "terjadi kesalahan"}
+        </div>
+      ) : incidentDetail ? (
+        <div className="space-y-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusText
+              tone={
+                incidentDetail.status === "selesai" || incidentDetail.status === "ditutup"
+                  ? "emerald"
+                  : incidentDetail.status === "diproses"
+                    ? "amber"
+                    : "red"
+              }
+            >
+              {androidLabel(incidentDetail.status)}
+            </StatusText>
+            <StatusText
+              tone={
+                incidentDetail.severity === "critical" || incidentDetail.severity === "high"
+                  ? "red"
+                  : incidentDetail.severity === "medium"
+                    ? "amber"
+                    : "neutral"
+              }
+            >
+              {androidLabel(incidentDetail.severity)}
+            </StatusText>
+            <span className="text-[var(--lp-ink-soft)]">
+              {incidentDetail.category} - {formatTimestampTz(incidentDetail.occurred_at, timezone)}
+            </span>
+          </div>
+
+          <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
+            <h3 className="mb-1 font-semibold text-[var(--lp-ink)]">Kronologi Kejadian</h3>
+            <p className="whitespace-pre-wrap leading-relaxed text-[var(--lp-ink)]">
+              {incidentDetail.chronology || "Kronologi belum diisi."}
+            </p>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <p className="text-[var(--lp-ink-soft)]">
+              <strong className="text-[var(--lp-ink)]">Pelapor:</strong>{" "}
+              {incidentDetail.reporter_name}
+            </p>
+            <p className="text-[var(--lp-ink-soft)]">
+              <strong className="text-[var(--lp-ink)]">Saksi:</strong>{" "}
+              {incidentDetail.witnesses || "-"}
+            </p>
+            <p className="text-[var(--lp-ink-soft)]">
+              <strong className="text-[var(--lp-ink)]">GPS:</strong>{" "}
+              <span className="font-mono">
+                {incidentDetail.lat?.toFixed(5)}, {incidentDetail.lng?.toFixed(5)}
+              </span>
+            </p>
+            <p className="text-[var(--lp-ink-soft)]">
+              <strong className="text-[var(--lp-ink)]">Petugas tindak lanjut:</strong>{" "}
+              {incidentDetail.assignee_name || "-"}
+            </p>
+          </div>
+
+          {parseJsonArray<string>(incidentDetail.photos_json).length ? (
+            <div>
+              <h3 className="mb-2 font-semibold text-[var(--lp-ink)]">Foto Bukti</h3>
+              <div className="flex flex-wrap gap-2">
+                {parseJsonArray<string>(incidentDetail.photos_json).map((src, index) => (
+                  <img
+                    key={`${src}-${index}`}
+                    src={mediaUrl(src)}
+                    alt={`Bukti insiden ${incidentDetail.id}`}
+                    referrerPolicy="no-referrer"
+                    className="h-24 w-36 rounded border border-[var(--lp-line)] object-cover"
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="border-t border-[var(--lp-line)] pt-3">
+            <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-[var(--lp-ink)]">
+              <Clock3 className="h-4 w-4" /> Riwayat Tindak Lanjut
+            </h3>
+            {parseJsonArray<IncidentComment>(incidentDetail.comments_json).length ? (
+              <div className="space-y-2">
+                {parseJsonArray<IncidentComment>(incidentDetail.comments_json).map((comment, index) => (
+                  <div
+                    key={`${comment.at}-${index}`}
+                    className="rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] p-2"
+                  >
+                    <div className="flex flex-wrap justify-between gap-1 text-xs">
+                      <strong className="text-[var(--lp-ink)]">{comment.author}</strong>
+                      <span className="text-[var(--lp-ink-soft)]">{comment.at}</span>
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap text-[var(--lp-ink)]">{comment.text}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[var(--lp-ink-soft)]">Belum ada tindak lanjut.</p>
+            )}
+            {user?.role !== "client" ? (
+              <div className="mt-3 flex gap-2">
+                <Input
+                  className="h-10 text-sm"
+                  placeholder="Tambahkan tindak lanjut..."
+                  value={commentText[incidentDetail.id] || ""}
+                  onChange={(e) =>
+                    setCommentText((prev) => ({
+                      ...prev,
+                      [incidentDetail.id]: e.target.value,
+                    }))
+                  }
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-10 text-sm"
+                  disabled={!commentText[incidentDetail.id]?.trim() || commentMutation.isPending}
+                  onClick={() =>
+                    commentText[incidentDetail.id]?.trim() &&
+                    commentMutation.mutate({
+                      id: incidentDetail.id,
+                      text: commentText[incidentDetail.id],
+                    })
+                  }
+                >
+                  <MessageSquarePlus className="h-3.5 w-3.5" />
+                  <span>Kirim</span>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">
+          Pilih insiden untuk melihat kronologi.
+        </p>
+      )}
+    </Dialog>
+  );
+
   const androidHeaderActions: AndroidActionItem[] = [
     {
       id: "export",
-      label: "Ekspor CSV",
+      label: exporting ? "Menyiapkan..." : "Ekspor CSV",
       icon: <Download className="h-4 w-4" />,
       tone: "secondary",
-      onClick: () =>
-        exportRowsToCsv(
-          "laporan-insiden.csv",
-          ["ID", "Judul", "Kategori", "Keparahan", "Status", "Site", "Pelapor", "Waktu"],
-          filtered.map((i) => [
-            i.id,
-            i.title,
-            i.category,
-            i.severity,
-            i.status,
-            i.site_name,
-            i.reporter_name,
-            i.occurred_at,
-          ]),
-        ),
+      disabled: exporting,
+      onClick: () => void exportIncidentCsv(),
     },
     ...(user?.role !== "client"
       ? [
@@ -234,13 +459,6 @@ export default function IncidentsPage() {
       i.status === "selesai" || i.status === "ditutup" ? "emerald" : i.status === "diproses" ? "amber" : "red";
     const statusBadge = (s: string) =>
       s === "selesai" || s === "ditutup" ? "Selesai" : s === "diproses" ? "Diproses" : "Dilaporkan";
-    const exportCsv = () =>
-      exportRowsToCsv(
-        "laporan-insiden.csv",
-        ["ID", "Judul", "Kategori", "Keparahan", "Status", "Site", "Pelapor", "Waktu"],
-        list.map((i) => [i.id, i.title, i.category, i.severity, i.status, i.site_name, i.reporter_name, i.occurred_at]),
-      );
-
     return (
       <div className="lp-incident-shell">
         <header className="lp-incident-topbar">
@@ -254,8 +472,13 @@ export default function IncidentsPage() {
         </header>
 
         <div className="lp-incident-actions">
-          <button type="button" className="lp-incident-btn-outline" onClick={exportCsv}>
-            <Download aria-hidden="true" /> Ekspor CSV
+          <button
+            type="button"
+            className="lp-incident-btn-outline"
+            onClick={() => void exportIncidentCsv()}
+            disabled={exporting}
+          >
+            <Download aria-hidden="true" /> {exporting ? "Menyiapkan..." : "Ekspor CSV"}
           </button>
           {user?.role !== "client" ? (
             <button type="button" className="lp-incident-btn-red" onClick={() => setCreateOpen(true)}>
@@ -263,6 +486,12 @@ export default function IncidentsPage() {
             </button>
           ) : null}
         </div>
+
+        {downloadState ? (
+          <p className={`lp-download-note lp-download-note--${downloadState.tone}`} role="status">
+            {downloadState.message}
+          </p>
+        ) : null}
 
         <div className="lp-incident-kpi">
           <div className="lp-incident-kpi-card is-red"><span className="lp-incident-kpi-value">{kpi.dilaporkan}</span><span className="lp-incident-kpi-label">Dilaporkan</span></div>
@@ -279,7 +508,7 @@ export default function IncidentsPage() {
         {list.length ? (
           <div className="lp-incident-list">
             {list.map((inc) => {
-              const photos = JSON.parse(inc.photos_json || "[]") as string[];
+              const photos = parseJsonArray<string>(inc.photos_json);
               return (
                 <div key={inc.id} className={"lp-incident-card accent-" + accent(inc)}>
                   <div className="lp-incident-card-main">
@@ -287,7 +516,7 @@ export default function IncidentsPage() {
                       <span className={"lp-incident-status status-" + accent(inc)}>{statusBadge(inc.status)}</span>
                       <h2 className="lp-incident-card-title">{inc.title}</h2>
                       <p className="lp-incident-card-meta"><MapPin aria-hidden="true" /> {inc.site_name} · {formatTimestampTz(inc.occurred_at, timezone)}</p>
-                      <div className="lp-incident-card-footer"><span>Pelapor: {inc.reporter_name}</span><button type="button" className="lp-incident-kronologi">Lihat Kronologi &gt;</button></div>
+                      <div className="lp-incident-card-footer"><span>Pelapor: {inc.reporter_name}</span><button type="button" className="lp-incident-kronologi" onClick={() => setDetailId(inc.id)}>Lihat Kronologi &gt;</button></div>
                     </div>
                     {photos.length ? <img src={mediaUrl(photos[0])} alt="Bukti" className="lp-incident-thumb" referrerPolicy="no-referrer" /> : null}
                   </div>
@@ -319,6 +548,8 @@ export default function IncidentsPage() {
           </div>
         </Dialog>
 
+        {incidentDetailDialog}
+
         <p className="lp-tactical-footer">Cakra Guard™</p>
       </div>
     );
@@ -348,25 +579,11 @@ export default function IncidentsPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() =>
-                exportRowsToCsv(
-                  "laporan-insiden.csv",
-                  ["ID", "Judul", "Kategori", "Keparahan", "Status", "Site", "Pelapor", "Waktu"],
-                  filtered.map((i) => [
-                    i.id,
-                    i.title,
-                    i.category,
-                    i.severity,
-                    i.status,
-                    i.site_name,
-                    i.reporter_name,
-                    i.occurred_at,
-                  ]),
-                )
-              }
+              onClick={() => void exportIncidentCsv()}
+              disabled={exporting}
             >
               <Download className="h-4 w-4" />
-              <span>Ekspor CSV</span>
+              <span>{exporting ? "Menyiapkan..." : "Ekspor CSV"}</span>
             </Button>
             {user?.role !== "client" && (
               <Button size="sm" onClick={() => setCreateOpen(true)}>
@@ -377,6 +594,12 @@ export default function IncidentsPage() {
           </div>
         </div>
       )}
+
+      {downloadState ? (
+        <p className={`lp-download-note lp-download-note--${downloadState.tone}`} role="status">
+          {downloadState.message}
+        </p>
+      ) : null}
 
       {IS_ANDROID_BUILD ? (
         <AndroidToggleRow
@@ -542,12 +765,8 @@ export default function IncidentsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4">
           {filtered.map((inc) => {
-            const photos = JSON.parse(inc.photos_json || "[]") as string[];
-            const comments = JSON.parse(inc.comments_json || "[]") as Array<{
-              author: string;
-              text: string;
-              at: string;
-            }>;
+            const photos = parseJsonArray<string>(inc.photos_json);
+            const comments = parseJsonArray<IncidentComment>(inc.comments_json);
             return (
               <Card key={inc.id}>
                 <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
@@ -590,6 +809,14 @@ export default function IncidentsPage() {
                     >
                       Status: {inc.status.toUpperCase()}
                     </StatusText>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 px-2 text-sm"
+                      onClick={() => setDetailId(inc.id)}
+                    >
+                      Lihat Kronologi
+                    </Button>
                     {canManage && (
                       <Select
                         aria-label="Ubah status insiden"
@@ -677,6 +904,8 @@ export default function IncidentsPage() {
           })}
         </div>
       )}
+
+      {incidentDetailDialog}
 
       {/* Create Incident Modal */}
       <Dialog
