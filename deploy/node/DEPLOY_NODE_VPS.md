@@ -368,19 +368,20 @@ Harus `101 Switching Protocols`. Token salah akan ditutup dengan kode `4001`
 
 ### 8.6 Uji di APK
 
-1. Buka aplikasi → halaman login.
-2. Jika perlu, buka pengaturan alamat server di layar login dan isi
-   `https://app.teamcakra.com` (atau `http://app.teamcakra.com`).
-3. Login sebagai admin.
-4. Buka **Dashboard** → data harus muncul (bukan error jaringan).
-5. Uji cepat fitur baru:
+1. Buka aplikasi → halaman login. Alamat server sudah **ditanam permanen**
+   (`https://app.teamcakra.com`); tidak ada lagi menu ubah alamat server.
+2. Login sebagai admin.
+3. Buka **Dashboard** → data harus muncul (bukan error jaringan).
+4. Uji cepat fitur baru:
    - **Insiden → Lihat Kronologi** (butuh `GET /api/incidents/:id`);
-   - **Patroli** → scan QR valid/invalid;
-   - **Payroll** → unduh PDF/CSV;
-   - **Laporan** → unduh Excel/PDF.
-
-Cek juga dari browser HP: buka
-`https://app.teamcakra.com/api/health` — harus JSON, bukan halaman aplikasi.
+   - **Patroli** → scan QR valid/invalid dan tombol **+ Tambah Foto Lapang**
+     harus membuka **kamera**, bukan galeri;
+   - **Payroll** → unduh slip **PDF** (logo tampil di kop);
+   - **Laporan** → unduh **PDF** (tombol Excel sudah dihapus).
+5. Buka **Kasbon** → hanya ada satu tombol *Ajukan Kasbon*; riwayat dapat
+   dibuka/ditutup agar halaman tetap ringkas.
+6. Cek juga dari browser HP: buka
+   `https://app.teamcakra.com/api/health` — harus JSON, bukan halaman aplikasi.
 
 ---
 

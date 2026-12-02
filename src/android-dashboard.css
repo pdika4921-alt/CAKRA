@@ -201,3 +201,85 @@ button.lp-profile-menu-row { cursor:pointer; }
 .lp-payroll-emp-slip { display:inline-flex; align-items:center; gap:4px; }
 .lp-payroll-emp-slip svg { width:13px; height:13px; }
 .lp-payroll-emp-slip:disabled { opacity:.55; cursor:wait; }
+
+/* ============================================================
+   Revisi tampilan APK: kasbon ringkas, header sederhana,
+   dan label foto lapang langsung dari kamera.
+   ============================================================ */
+
+/* Kepala halaman sederhana untuk Dashboard (tanpa header besar). */
+.lp-android-simple-head {
+  display: flex;
+  align-items: center;
+  padding: 14px 16px 4px;
+}
+.lp-android-simple-head h1 {
+  margin: 0;
+  color: #112240;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+}
+
+/* Kasbon: kartu plafon lebih ringkas. */
+.lp-kasbon-limit { padding: 15px 16px; }
+.lp-kasbon-limit strong { margin: 6px 0 12px; font-size: 27px; }
+.lp-kasbon-limit > div { gap: 16px; padding-top: 10px; }
+.lp-kasbon-primary { margin: 12px 0 14px; padding: 12px 16px; }
+
+/* Riwayat kasbon: dapat dilipat agar tidak perlu scroll panjang. */
+.lp-kasbon-history {
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  border-radius: 13px;
+  background: #fff;
+}
+.lp-kasbon-history-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 0;
+  background: #fff;
+  color: #112240;
+  text-align: left;
+  cursor: pointer;
+}
+.lp-kasbon-history-toggle > span { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.lp-kasbon-history-toggle strong { font-size: 13px; font-weight: 800; }
+.lp-kasbon-history-toggle small { color: #64748b; font-size: 11px; }
+.lp-kasbon-history-toggle > b {
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  height: 22px;
+  border-radius: 11px;
+  background: #e8edf4;
+  color: #112240;
+  font-size: 11px;
+}
+.lp-kasbon-history-toggle > svg {
+  width: 17px;
+  height: 17px;
+  color: #64748b;
+  transition: transform 0.18s ease;
+}
+.lp-kasbon-history-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.lp-kasbon-history .lp-kasbon-list { gap: 7px; padding: 0 10px 10px; }
+.lp-kasbon-history .lp-kasbon-item {
+  padding: 9px 11px;
+  border-radius: 9px;
+  gap: 0;
+}
+.lp-kasbon-item-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lp-kasbon-item-line h3 { flex: 1; min-width: 0; }
+.lp-kasbon-history .lp-kasbon-item strong { font-size: 15px; }
+.lp-kasbon-history .lp-kasbon-item p,
+.lp-kasbon-history .lp-kasbon-item small { margin-top: 2px; }
+.lp-kasbon-history .lp-kasbon-empty { border: 0; }

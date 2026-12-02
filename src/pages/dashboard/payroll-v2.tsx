@@ -595,15 +595,6 @@ export default function PayrollV2Page() {
                         <Download aria-hidden="true" />
                         {downloadingSlip === "pdf" ? "..." : "PDF"}
                       </button>
-                      <button
-                        type="button"
-                        className="lp-payroll-emp-slip"
-                        onClick={() => void exportSlip(d, "csv")}
-                        disabled={downloadingSlip !== null}
-                      >
-                        <Download aria-hidden="true" />
-                        {downloadingSlip === "csv" ? "..." : "Excel"}
-                      </button>
                     </div>
                   </div>
                   </>
@@ -883,16 +874,6 @@ export default function PayrollV2Page() {
                           >
                             <Download className="h-3.5 w-3.5" />
                             PDF
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 px-2 text-xs"
-                            disabled={downloadingSlip !== null}
-                            onClick={() => void exportSlip(d, "csv")}
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Excel
                           </Button>
                         </div>
                       </td>

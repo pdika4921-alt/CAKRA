@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { BarChart3, ChevronDown, Download, FileText, Wallet } from "lucide-react";
+import { BarChart3, ChevronDown, FileText, Wallet } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AndroidCompactCard, AndroidCompactItem, AndroidCompactList } from "@/components/dashboard/android-compact";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { downloadCsv, downloadPdf } from "@/lib/file-export";
+import { downloadPdf } from "@/lib/file-export";
 import { formatRupiah, formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { createReportPdf, type ReportPdfSection } from "@/lib/report-pdf";
@@ -98,7 +98,7 @@ export default function ReportsPage() {
   const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
   const [reportType, setReportType] = useState<ReportType>("operational");
   const [logsOpen, setLogsOpen] = useState(false);
-  const [downloading, setDownloading] = useState<"csv" | "pdf" | null>(null);
+  const [downloading, setDownloading] = useState<"pdf" | null>(null);
   const [downloadState, setDownloadState] = useState<DownloadState>(null);
 
   const params = new URLSearchParams();
@@ -214,43 +214,6 @@ export default function ReportsPage() {
     },
   ];
 
-  const downloadExcel = async () => {
-    setDownloading("csv");
-    setDownloadState(null);
-    try {
-      const headers: string[] =
-        reportType === "operational"
-          ? ["Jenis", "Nama", "Site", "Waktu", "Status"]
-          : ["Nama", "Nominal Pengajuan", "Nominal Disetujui", "Cicilan Disetujui", "Status", "Tanggal", "Sisa Saldo"];
-      const rows: Array<Array<string | number>> =
-        reportType === "operational"
-          ? [
-              ...attendanceLogs.map((x) => ["Absensi", x.full_name, x.site_name, x.check_in_at, `${x.status} - ${x.is_geofence_valid ? "Dalam Radius" : "Luar Radius"}`]),
-              ...patrolLogs.map((x) => ["Patroli", x.guard_name, x.site_name, x.scanned_at, x.status]),
-              ...incidents.map((x) => ["Insiden", x.reporter_name, x.site_name, x.occurred_at, x.status]),
-              ...sosAlerts.map((x) => ["SOS", x.guard_name, x.site_name, x.created_at, x.status]),
-            ]
-          : kasbons.map((x) => [x.full_name, x.amount, x.approved_amount ?? "", x.approved_installments ?? "", x.status, x.created_at, x.remaining_balance ?? 0]);
-      const saved = await downloadCsv({
-        filename: `${filenameBase}.csv`,
-        headers,
-        rows,
-        title: reportTitle,
-      });
-      setDownloadState({
-        tone: "success",
-        message: `${saved.filename} berhasil dibuat (${saved.location}). ${saved.shared ? "Dialog buka/simpan sudah dibuka." : "Buka lewat aplikasi Files atau Excel."}`,
-      });
-    } catch (error) {
-      setDownloadState({
-        tone: "error",
-        message: `Gagal mengunduh Excel/CSV: ${error instanceof Error ? error.message : "terjadi kesalahan"}`,
-      });
-    } finally {
-      setDownloading(null);
-    }
-  };
-
   const downloadReportPdf = async () => {
     setDownloading("pdf");
     setDownloadState(null);
@@ -280,7 +243,7 @@ export default function ReportsPage() {
   };
 
   return <div className={IS_ANDROID_BUILD ? "lp-reports-shell pb-28" : "space-y-4 pb-28"}>
-    <div className="lp-reports-toolbar"><div><h1>{reportTitle}</h1><p>Rekapan {mode === "daily" ? "harian" : "bulanan"} site</p></div><div className="lp-report-actions"><Button variant="outline" size="sm" onClick={() => void downloadExcel()} disabled={downloading !== null}><Download /> {downloading === "csv" ? "Menyiapkan..." : "Excel"}</Button><Button variant="outline" size="sm" onClick={() => void downloadReportPdf()} disabled={downloading !== null}><FileText /> {downloading === "pdf" ? "Menyiapkan..." : "PDF"}</Button></div></div>
+    <div className="lp-reports-toolbar"><div><h1>{reportTitle}</h1><p>Rekapan {mode === "daily" ? "harian" : "bulanan"} site</p></div><div className="lp-report-actions"><Button variant="outline" size="sm" onClick={() => void downloadReportPdf()} disabled={downloading !== null}><FileText /> {downloading === "pdf" ? "Menyiapkan..." : "Unduh PDF"}</Button></div></div>
     {downloadState ? <p className={`lp-download-note lp-download-note--${downloadState.tone}`} role="status">{downloadState.message}</p> : null}
     <section className="lp-report-type-toggle"><button className={reportType === "operational" ? "active" : ""} onClick={() => setReportType("operational")}>Operasional</button><button className={reportType === "payroll" ? "active" : ""} onClick={() => setReportType("payroll")}>Payroll &amp; Kasbon</button></section>
     <section className="lp-reports-controls"><div className="lp-reports-toggle"><button className={mode === "daily" ? "active" : ""} onClick={() => setMode("daily")}>Harian</button><button className={mode === "monthly" ? "active" : ""} onClick={() => setMode("monthly")}>Bulanan</button></div><Input type={mode === "daily" ? "date" : "month"} value={mode === "daily" ? selectedDate : selectedMonth} onChange={(e) => mode === "daily" ? setSelectedDate(e.target.value) : setSelectedMonth(e.target.value)} /></section>

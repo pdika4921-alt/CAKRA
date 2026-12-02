@@ -111,7 +111,14 @@ export default function IncidentsPage() {
     queryFn: () => apiFetch<{ incident: IncidentRow }>(`/api/incidents/${detailId}`),
     enabled: detailId !== null,
   });
-  const incidentDetail = detailData?.incident;
+  const listIncidentDetail =
+    detailId !== null
+      ? (data?.incidents || []).find((item) => item.id === detailId)
+      : undefined;
+  // Bila endpoint detail belum tersedia di server lama, tetap tampilkan
+  // kronologi dari data daftar insiden agar tombol "Lihat Kronologi" berguna.
+  const incidentDetail = detailData?.incident ?? listIncidentDetail;
+  const detailFromList = !detailData?.incident && Boolean(listIncidentDetail);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -273,15 +280,16 @@ export default function IncidentsPage() {
       }
       maxWidthClass="max-w-2xl"
     >
-      {detailLoading ? (
+      {!incidentDetail && detailLoading ? (
         <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">Memuat kronologi...</p>
-      ) : detailError ? (
-        <div className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-alert-soft)] p-3 text-sm text-[var(--lp-alert-ink)]" role="alert">
-          Gagal memuat detail insiden:{" "}
-          {detailErrorObj instanceof Error ? detailErrorObj.message : "terjadi kesalahan"}
-        </div>
       ) : incidentDetail ? (
         <div className="space-y-4 text-sm">
+          {detailFromList ? (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800" role="status">
+              Menampilkan kronologi dari daftar insiden. Detail penuh aktif setelah backend
+              terbaru dijalankan ulang di server.
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <StatusText
               tone={
@@ -409,6 +417,11 @@ export default function IncidentsPage() {
               </div>
             ) : null}
           </div>
+        </div>
+      ) : detailError ? (
+        <div className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-alert-soft)] p-3 text-sm text-[var(--lp-alert-ink)]" role="alert">
+          Gagal memuat detail insiden.{" "}
+          {detailErrorObj instanceof Error ? detailErrorObj.message : "Terjadi kesalahan."}
         </div>
       ) : (
         <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">

@@ -1,8 +1,7 @@
-import React, { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, Clock3, FileText, Plus, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Clock3, FileText, Plus, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { AndroidActions, type AndroidActionItem } from "@/components/dashboard/android-controls";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -50,6 +49,7 @@ export default function KasbonPage() {
   const [installments, setInstallments] = useState("1");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   // Approval dialog
   const [approvalTarget, setApprovalTarget] = useState<KasbonRow | null>(null);
@@ -121,16 +121,6 @@ export default function KasbonPage() {
   });
 
   const canApprove = ["super_admin", "company_admin", "supervisor"].includes(user?.role || "");
-  const actions: AndroidActionItem[] = [
-    {
-      id: "add",
-      label: "Ajukan Kasbon",
-      ariaLabel: "Ajukan Kasbon",
-      icon: <Plus className="h-4 w-4" />,
-      tone: "safe",
-      onClick: () => setOpen(true),
-    },
-  ];
   const rows = data?.kasbons || [];
   const submit = () => {
     if (!validation && reason.trim()) create.mutate();
@@ -174,7 +164,6 @@ export default function KasbonPage() {
           <h1>Kasbon</h1>
           <p>Pengajuan &amp; Riwayat Kasbon</p>
         </div>
-        <AndroidActions actions={actions} />
       </header>
 
       <section className="lp-kasbon-limit">
@@ -194,77 +183,78 @@ export default function KasbonPage() {
         <Plus /> Ajukan Kasbon
       </button>
 
-      <section className="lp-kasbon-history">
-        <div className="lp-kasbon-section-head">
-          <div>
-            <h2>Riwayat &amp; Status Pengajuan</h2>
-            <p>Pengajuan kasbon terhubung dengan potongan Payroll</p>
-          </div>
-          <b>{rows.length}</b>
-        </div>
-        {rows.length ? (
-          <div className="lp-kasbon-list">
-            {rows.map((k) => {
-              const meta = statusMeta[k.status] || statusMeta.pending;
-              const nominalDisetujui = Number(k.approved_amount || 0);
-              const cicilanDisetujui = Number(k.approved_installments || 0);
-              const perPeriode =
-                nominalDisetujui > 0 && cicilanDisetujui > 0
-                  ? Math.ceil(nominalDisetujui / cicilanDisetujui)
-                  : 0;
-              return (
-                <article className="lp-kasbon-item" key={k.id}>
-                  <div className="lp-kasbon-item-icon">
-                    <FileText />
-                  </div>
-                  <div className="lp-kasbon-item-main">
-                    <h3>{k.reason || "Keperluan kasbon"}</h3>
-                    <strong>{formatRupiah(k.amount)}</strong>
-                    <p>
-                      {new Intl.DateTimeFormat("id-ID", {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      }).format(new Date(k.created_at))}{" "}
-                      · {k.installments}x cicilan diajukan
-                    </p>
-                    {nominalDisetujui > 0 ? (
-                      <p>
-                        Disetujui: <b>{formatRupiah(nominalDisetujui)}</b> · {cicilanDisetujui}x cicilan
-                        {" "}
-                        ({formatRupiah(perPeriode)}/periode)
-                      </p>
-                    ) : null}
-                    <small>
-                      {k.status === "approved" || k.status === "settled"
-                        ? "Akan/diproses melalui potongan Payroll."
-                        : k.approved_by_name
-                          ? `Diverifikasi oleh ${k.approved_by_name}`
-                          : "Menunggu verifikasi pengajuan."}
-                    </small>
-                    {canApprove && k.status === "pending" ? (
-                      <div className="lp-kasbon-actions">
-                        <Button size="sm" onClick={() => openApproval(k, "approved")}>
-                          <Check /> Setujui
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openApproval(k, "rejected")}
-                        >
-                          <X /> Tolak
-                        </Button>
+      {rows.length ? (
+        <section className="lp-kasbon-history">
+          <button
+            type="button"
+            className="lp-kasbon-history-toggle"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((value) => !value)}
+          >
+            <span>
+              <strong>Riwayat &amp; Status Pengajuan</strong>
+              <small>{rows.length} pengajuan · ketuk untuk lihat rincian</small>
+            </span>
+            <b>{rows.length}</b>
+            <ChevronDown aria-hidden="true" />
+          </button>
+          {historyOpen ? (
+            <div className="lp-kasbon-list">
+              {rows.map((k) => {
+                const meta = statusMeta[k.status] || statusMeta.pending;
+                const nominalDisetujui = Number(k.approved_amount || 0);
+                const cicilanDisetujui = Number(k.approved_installments || 0);
+                const perPeriode =
+                  nominalDisetujui > 0 && cicilanDisetujui > 0
+                    ? Math.ceil(nominalDisetujui / cicilanDisetujui)
+                    : 0;
+                return (
+                  <article className="lp-kasbon-item" key={k.id}>
+                    <div className="lp-kasbon-item-main">
+                      <div className="lp-kasbon-item-line">
+                        <h3>{k.reason || "Keperluan kasbon"}</h3>
+                        <span className={`lp-kasbon-status lp-kasbon-status--${meta.tone}`}>
+                          {meta.tone === "pending" ? <Clock3 /> : null}
+                          {meta.label}
+                        </span>
                       </div>
-                    ) : null}
-                  </div>
-                  <span className={`lp-kasbon-status lp-kasbon-status--${meta.tone}`}>
-                    {meta.tone === "pending" ? <Clock3 /> : null}
-                    {meta.label}
-                  </span>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
+                      <strong>{formatRupiah(k.amount)}</strong>
+                      <p>
+                        {new Intl.DateTimeFormat("id-ID", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        }).format(new Date(k.created_at))}{" "}
+                        · {k.installments}x cicilan
+                        {nominalDisetujui > 0
+                          ? ` · Disetujui ${formatRupiah(nominalDisetujui)} (${cicilanDisetujui}x, ${formatRupiah(perPeriode)}/periode)`
+                          : ""}
+                      </p>
+                      {k.approved_by_name ? (
+                        <small>Diverifikasi oleh {k.approved_by_name}</small>
+                      ) : null}
+                      {canApprove && k.status === "pending" ? (
+                        <div className="lp-kasbon-actions">
+                          <Button size="sm" onClick={() => openApproval(k, "approved")}>
+                            <Check /> Setujui
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openApproval(k, "rejected")}
+                          >
+                            <X /> Tolak
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+      ) : (
+        <section className="lp-kasbon-history">
           <div className="lp-kasbon-empty">
             <FileText />
             <h3>Belum ada pengajuan kasbon</h3>
@@ -272,8 +262,8 @@ export default function KasbonPage() {
               Ajukan kasbon untuk kebutuhan mendesak. Status dan potongan Payroll akan tampil di sini.
             </p>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       <Dialog
         open={open}

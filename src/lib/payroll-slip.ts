@@ -1,4 +1,5 @@
 import { formatRupiah } from "@/lib/format";
+import logoUrl from "@/assets/images/logo-cakra.png";
 
 export interface PayrollSlipData {
   full_name: string;
@@ -54,6 +55,23 @@ function pdfSafe(value: string | number | null | undefined): string {
     .replace(/[^\x20-\x7e\u00a0-\u00ff]/g, "");
 }
 
+async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const response = await fetch(logoUrl);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function createPayrollSlipPdf(
   data: PayrollSlipData,
   meta: PayrollSlipMeta,
@@ -63,6 +81,7 @@ export async function createPayrollSlipPdf(
   const pageWidth = 210;
   const marginX = 18;
   const contentWidth = pageWidth - marginX * 2;
+  const logoDataUrl = await loadLogoDataUrl();
 
   doc.setFillColor(23, 48, 95);
   doc.rect(0, 0, pageWidth, 32, "F");
@@ -75,6 +94,30 @@ export async function createPayrollSlipPdf(
   doc.text("SLIP GAJI KARYAWAN", marginX, 23);
   doc.setFontSize(8);
   doc.text(pdfSafe(meta.companyName || "Manajemen Keamanan Terintegrasi"), marginX, 28);
+
+  // Logo perusahaan di sisi kanan kop PDF.
+  if (logoDataUrl) {
+    const badge = 22;
+    const badgeX = pageWidth - marginX - badge;
+    const badgeY = 5;
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(badgeX, badgeY, badge, badge, 3, 3, "F");
+    const ratio = 320 / 291;
+    let logoHeight = badge - 4;
+    let logoWidth = logoHeight * ratio;
+    if (logoWidth > badge - 4) {
+      logoWidth = badge - 4;
+      logoHeight = logoWidth / ratio;
+    }
+    doc.addImage(
+      logoDataUrl,
+      "PNG",
+      badgeX + (badge - logoWidth) / 2,
+      badgeY + (badge - logoHeight) / 2,
+      logoWidth,
+      logoHeight,
+    );
+  }
 
   doc.setTextColor(23, 48, 95);
   doc.setFontSize(9);

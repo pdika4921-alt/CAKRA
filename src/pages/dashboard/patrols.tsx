@@ -532,12 +532,14 @@ export default function PatrolsPage() {
             ref={photoInputRef}
             type="file"
             accept="image/*"
+            capture="environment"
             onChange={(e) => void handlePhotoUpload(e)}
             style={{ position: "absolute", opacity: 0, width: 0, height: 0, pointerEvents: "none" }}
-            aria-label="Ambil foto lapang"
+            aria-label="Ambil foto lapang dari kamera"
           />
           <p className="lp-patrol-photo-help">
-            Foto lapang bersifat opsional dan tidak menggantikan validasi scan QR checkpoint.
+            Foto lapang wajib diambil langsung dari kamera HP, bukan dari galeri. Foto tidak
+            menggantikan validasi scan QR checkpoint.
           </p>
           {reportPhoto && (
             <div style={{ position: "relative", width: 80, height: 80, marginTop: 4 }}>
