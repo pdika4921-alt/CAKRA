@@ -35,29 +35,105 @@ const PORT = Number(process.env.PORT) || 3001;
 const UPLOAD_DIR = path.resolve(process.cwd(), "uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-// WebView Capacitor memakai origin "http://localhost" (Android) atau
-// "capacitor://localhost" (iOS). Origin lokal lain dibolehkan agar dev server
-// dan perangkat di LAN tetap bisa memanggil API yang sama.
-const EXTRA_CORS_ORIGINS = new Set(
-  (process.env.CORS_ORIGINS || "")
+function parseList(value: string | undefined): string[] {
+  return String(value || "")
     .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean),
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+// Origin tambahan yang diizinkan memanggil API (dipisah koma di CORS_ORIGINS).
+const EXTRA_CORS_ORIGINS = new Set(
+  parseList(process.env.CORS_ORIGINS).map(normalizeOrigin),
 );
 
-function isAllowedCorsOrigin(origin: string): boolean {
-  if (EXTRA_CORS_ORIGINS.has(origin)) return true;
+// Host publik aplikasi (opsional). Berguna bila reverse proxy tidak
+// meneruskan header Host/X-Forwarded-Host dengan benar.
+const PUBLIC_HOSTS = new Set(
+  parseList(process.env.PUBLIC_HOSTS).map((value) => value.toLowerCase()),
+);
+
+function normalizeOrigin(origin: string): string {
+  return String(origin || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
+function firstHeaderValue(value: string | string[] | undefined): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return String(raw || "").split(",")[0].trim();
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname.endsWith(".localhost")
+  );
+}
+
+/**
+ * Same-origin dihitung dari header request (bukan dari domain yang
+ * di-hardcode). Dengan `trust proxy`, req.protocol mengikuti
+ * X-Forwarded-Proto dari Nginx, dan X-Forwarded-Host dipakai bila ada.
+ */
+function isSameOrigin(origin: string, req: express.Request): boolean {
   try {
     const url = new URL(origin);
-    const isLocal =
-      url.hostname === "localhost" || url.hostname === "127.0.0.1";
-    const isWebViewScheme = ["http:", "https:", "capacitor:"].includes(
-      url.protocol,
-    );
-    return isLocal && isWebViewScheme;
+    const host = (
+      firstHeaderValue(req.headers["x-forwarded-host"]) ||
+      req.headers.host ||
+      ""
+    ).toLowerCase();
+    if (!host) return false;
+    const protocol = `${req.protocol.toLowerCase()}:`;
+    return url.host.toLowerCase() === host && url.protocol.toLowerCase() === protocol;
   } catch {
     return false;
   }
+}
+
+function isAllowedCorsOrigin(origin: string, req: express.Request): boolean {
+  const normalized = normalizeOrigin(origin);
+  if (!normalized) return false;
+  if (EXTRA_CORS_ORIGINS.has(normalized)) return true;
+  if (isSameOrigin(normalized, req)) return true;
+  try {
+    const url = new URL(normalized);
+    // WebView Capacitor (Android "http://localhost", iOS "capacitor://localhost")
+    // dan dev server lokal tetap diizinkan seperti sebelumnya.
+    if (isLoopbackHostname(url.hostname)) return true;
+    // Daftar host publik opsional (mis. app.teamcakra.com).
+    if (PUBLIC_HOSTS.has(url.hostname.toLowerCase())) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/**
+ * Daftar host yang boleh dilayani middleware Vite di mode development.
+ * Tanpa ini Vite 6 membalas 403 "Blocked request" untuk domain publik,
+ * walaupun request sudah sampai ke Express.
+ */
+function viteAllowedHosts(): string[] | true {
+  const explicit = parseList(process.env.VITE_ALLOWED_HOSTS);
+  if (explicit.includes("*")) return true;
+
+  const hosts = new Set<string>();
+  for (const host of explicit) hosts.add(host.split(":")[0].trim().toLowerCase());
+  for (const host of PUBLIC_HOSTS) hosts.add(host.split(":")[0].trim().toLowerCase());
+  for (const origin of EXTRA_CORS_ORIGINS) {
+    try {
+      hosts.add(new URL(origin).hostname.toLowerCase());
+    } catch {
+      // abaikan entri yang bukan URL valid
+    }
+  }
+  hosts.delete("");
+  return [...hosts];
 }
 
 const storage = multer.diskStorage({
@@ -224,19 +300,41 @@ function requireRole(...allowed: UserRole[]) {
 async function startServer() {
   const app = express();
 
+  // Aplikasi berada di belakang Nginx (aaPanel). Tanpa ini req.protocol selalu
+  // "http", req.ip menjadi IP proxy, dan cookie secure tidak pernah terpasang.
+  app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (!origin || !isAllowedCorsOrigin(origin)) {
+    // Request tanpa Origin (curl, health-check, server-to-server, navigasi
+    // browser biasa) bukan request CORS, jadi jangan pernah ditolak.
+    if (!origin) {
       next();
       return;
     }
-    res.setHeader("Access-Control-Allow-Origin", origin);
+
+    // Cegah cache berbagi respons CORS antar-origin.
     res.setHeader("Vary", "Origin");
+
+    if (!isAllowedCorsOrigin(origin, req)) {
+      res.status(403).json({ error: "Origin tidak diizinkan oleh kebijakan CORS." });
+      return;
+    }
+
+    res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Authorization, Content-Type, Accept, Origin, X-Requested-With, X-Device-Fingerprint",
+    );
     res.setHeader(
       "Access-Control-Allow-Methods",
       "GET, POST, PATCH, PUT, DELETE, OPTIONS",
+    );
+    res.setHeader(
+      "Access-Control-Expose-Headers",
+      "Content-Length, Content-Type",
     );
     // Android System WebView terbaru menerapkan Private Network Access:
     // request dari origin http://localhost ke IP LAN butuh header ini.
@@ -2946,7 +3044,12 @@ async function startServer() {
     });
   } else {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        // Domain publik di belakang Nginx harus diizinkan, jika tidak Vite
+        // membalas 403 "Blocked request" sebelum request mencapai route API.
+        allowedHosts: viteAllowedHosts(),
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);

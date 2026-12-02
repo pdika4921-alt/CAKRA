@@ -5,6 +5,31 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(({ mode }) => {
+  // Vite 6 memblokir Host yang tidak dikenal (403 "Blocked request"). Saat
+  // aplikasi diakses lewat domain di belakang Nginx, daftarkan host dari env.
+  const allowedHostEntries = [
+    ...(process.env.VITE_ALLOWED_HOSTS || '').split(','),
+    ...(process.env.CORS_ORIGINS || '').split(','),
+    ...(process.env.PUBLIC_HOSTS || '').split(','),
+  ]
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const allowAllHosts = allowedHostEntries.includes('*');
+  const allowedHosts = Array.from(
+    new Set(
+      allowedHostEntries
+        .filter((value) => value !== '*')
+        .map((value) => {
+          try {
+            return new URL(value).hostname.toLowerCase();
+          } catch {
+            return value.split(':')[0].toLowerCase();
+          }
+        })
+        .filter(Boolean),
+    ),
+  );
+
   return {
     // Gunakan path relatif agar hasil build dapat di-host di root maupun subfolder cPanel.
     base: './',
@@ -66,6 +91,7 @@ export default defineConfig(({ mode }) => {
       // (untuk menghemat CPU saat environment berjalan tanpa perubahan kode).
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      allowedHosts: allowAllHosts ? true : allowedHosts,
     },
   };
 });
