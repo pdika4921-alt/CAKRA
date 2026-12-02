@@ -1,0 +1,44 @@
+# Cakra Guard - aaPanel Nginx
+#
+# Tempelkan blok lokasi berikut di konfigurasi website aaPanel.
+# Ganti /www/wwwroot/DOMAIN-ANDA dengan root website sebenarnya.
+# Jangan menambahkan blok `server {}` jika aaPanel sudah menyediakan server block.
+#
+# aaPanel: Website > domain > Config > tambahkan di dalam server { ... }
+
+# Routing API Cakra ke satu entrypoint PHP.
+# `rewrite` dipakai agar endpoint /api/public/sites, /api/auth/login, dll.
+# tidak dianggap sebagai file/folder oleh Nginx.
+location ^~ /cakra/api/ {
+    rewrite ^/cakra/api(?:/.*)?$ /cakra/api/index.php last;
+}
+
+# Pastikan entrypoint API diproses oleh PHP-FPM, bukan di-download sebagai teks.
+location = /cakra/api/index.php {
+    include enable-php-83.conf;
+}
+
+# File statis Cakra.
+location ^~ /cakra/ {
+    try_files $uri $uri/ /cakra/index.html;
+}
+
+# Jangan izinkan file rahasia/data dibaca dari browser.
+location ~* ^/cakra/(?:\.env|.*\.(?:sql|log))$ {
+    deny all;
+    return 404;
+}
+
+# Jangan jalankan PHP dari folder uploads.
+location ~* ^/cakra/uploads/.*\.(?:php|phtml|phar|cgi|pl|py|sh)$ {
+    deny all;
+    return 404;
+}
+
+# PHP-FPM. Blok ini biasanya sudah ada di konfigurasi aaPanel.
+# Jika sudah ada blok PHP global, jangan menggandakannya.
+location ~ \.php$ {
+    include enable-php-83.conf;
+    # Jika file ini tidak ada, gunakan konfigurasi PHP-FPM dari aaPanel
+    # yang sudah tersedia pada website tersebut.
+}

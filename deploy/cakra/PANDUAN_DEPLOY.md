@@ -40,7 +40,36 @@ Jika `pdo_pgsql` tidak tersedia, hubungi support hosting untuk mengaktifkannya
 
 ## 3. Unggah file backend
 
-Unggah **isi** folder `deploy/cakra` ke dalam `public_html/cakra`
+### Jika menggunakan aaPanel + Nginx
+
+**Jangan mengandalkan `.htaccess`**. `.htaccess` hanya dipakai Apache, sedangkan
+instalasi aaPanel umumnya memakai Nginx. Setelah mengunggah file, buka:
+
+`Website → domain → Config → Nginx Configuration`
+
+Salin blok dari `AAPANEL_NGINX.conf.example` ke dalam `server { ... }` yang
+sudah ada. Ganti `/cakra` sesuai lokasi aplikasi. Setelah menyimpan, klik
+**Save** lalu **Config Test** dan **Reload**.
+
+Pastikan konfigurasi PHP website menggunakan PHP 8.1/8.2/8.3 dan ekstensi
+`pdo_pgsql` serta `pgsql` aktif. Jika `enable-php-83.conf` tidak sesuai dengan
+versi PHP website, gunakan blok PHP-FPM yang sudah dibuat aaPanel secara
+otomatis; jangan membuat socket PHP-FPM dengan nama tebakan.
+
+Tes dari browser setelah reload:
+
+```text
+https://DOMAIN-ANDA/cakra/api/public/sites
+```
+
+Jika hasilnya berupa source code PHP atau file ter-download, PHP-FPM belum
+terpasang pada lokasi `/cakra/api/index.php`. Jika 404, konfigurasi rewrite
+belum ditempel di server block website yang benar.
+
+### Unggah file aplikasi
+
+Unggah **isi** folder `deploy/cakra` ke dalam root website aaPanel, misalnya
+`/www/wwwroot/DOMAIN-ANDA/cakra` jika URL aplikasi adalah `/cakra`.
 (File Manager → Upload → Extract, atau FTP):
 
 ```
