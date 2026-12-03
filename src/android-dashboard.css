@@ -76,21 +76,17 @@ button.lp-profile-menu-row { cursor:pointer; }
 /* Laporan & Grafik Operasional */
 .lp-reports-shell { max-width:760px; margin:0 auto; color:#172033; }
 .lp-reports-toolbar, .lp-reports-controls, .lp-reports-card, .lp-reports-log-card, .lp-report-type-toggle { background: transparent; border-color: rgba(201, 218, 245, 0.5); }
-.lp-reports-controls { background: rgba(255, 255, 255, 0.7); }
-.lp-reports-card { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(8px); }
-.lp-reports-log-card { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(8px); }
-.lp-report-type-toggle { background: rgba(255, 255, 255, 0.6); }
 .lp-reports-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
 .lp-reports-head h1 { margin:0; color:#112240; font-size:20px; font-weight:800; }
 .lp-reports-head p { margin:3px 0 0; color:#64748b; font-size:11px; }
 .lp-reports-head button { white-space:nowrap; color:#112240; border-color:#d8dee7; }
 .lp-reports-head button svg { width:14px; }
-.lp-reports-controls { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid #e1e6ec; border-radius:12px; background:#fff; }
+.lp-reports-controls { display:flex; align-items:center; gap:10px; padding:10px; border:1px solid #e1e6ec; border-radius:12px; background:transparent; }
 .lp-reports-controls input { width:145px; height:34px; color:#334155; font-size:11px; }
 .lp-reports-toggle { display:flex; padding:3px; border-radius:8px; background:#f0f3f7; }
 .lp-reports-toggle button { padding:7px 12px; border:0; border-radius:6px; color:#64748b; background:transparent; font-size:11px; font-weight:700; }
 .lp-reports-toggle button.active { color:#fff; background:#112240; }
-.lp-reports-card { margin-top:12px; padding:15px; border:1px solid #e1e6ec; border-radius:14px; background:#fff; }
+.lp-reports-card { margin-top:12px; padding:15px; border:1px solid #e1e6ec; border-radius:14px; background:transparent; }
 .lp-reports-card-title { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:13px; }
 .lp-reports-card-title h2 { margin:0; color:#112240; font-size:14px; font-weight:800; }
 .lp-reports-card-title p { margin:3px 0 0; color:#718096; font-size:10px; }
@@ -108,7 +104,7 @@ button.lp-profile-menu-row { cursor:pointer; }
 .lp-report-column:nth-child(even) .lp-report-column-bar { background:#526e96; }.lp-report-column-bar span { padding-top:3px; font-size:9px; }
 .lp-report-column small { color:#718096; font-size:10px; }
 @media (max-width:480px) { .lp-reports-head { align-items:flex-start; flex-wrap:wrap; }.lp-reports-head h1 { font-size:18px; }.lp-reports-controls { flex-wrap:wrap; }.lp-reports-controls input { flex:1; width:auto; min-width:130px; } }
-.lp-report-actions { display:flex; gap:6px; flex-shrink:0; }.lp-report-actions button { display:inline-flex; align-items:center; gap:5px; }.lp-report-type-toggle { display:flex; gap:6px; margin-bottom:10px; padding:4px; border:1px solid #c9daf5; border-radius:12px; background:#fff; }.lp-report-type-toggle button { flex:1; min-height:36px; border:0; border-radius:8px; color:#5b6b8a; background:transparent; font-size:11px; font-weight:800; }.lp-report-type-toggle button.active { color:#fff; background:#112240; }.lp-payroll-summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }.lp-payroll-summary-grid > div { padding:10px 8px; border:1px solid #dce8fb; border-radius:10px; background:#f5f8fd; }.lp-payroll-summary-grid strong,.lp-payroll-summary-grid span { display:block; }.lp-payroll-summary-grid strong { color:#112240; font-size:13px; }.lp-payroll-summary-grid span { margin-top:3px; color:#64748b; font-size:9px; }.lp-payroll-note { margin-top:10px; color:#64748b; font-size:10px; }.lp-reports-log-card { margin-top:12px; padding:0; border:1px solid #e1e6ec; border-radius:14px; background:#fff; overflow:hidden; }.lp-reports-log-head { display:flex; align-items:center; justify-content:space-between; width:100%; padding:15px; border:0; color:inherit; background:transparent; text-align:left; }.lp-reports-log-head h2 { margin:0; color:#112240; font-size:14px; font-weight:800; }.lp-reports-log-head p { margin:3px 0 0; color:#718096; font-size:10px; }.lp-reports-log-head svg { width:18px; color:#2f6bf0; transition:transform .2s ease; }.lp-reports-log-head svg.is-open { transform:rotate(180deg); }.lp-reports-log-card > .lp-compact-card { margin:0 10px 10px; }
+.lp-report-actions { display:flex; gap:6px; flex-shrink:0; }.lp-report-actions button { display:inline-flex; align-items:center; gap:5px; }.lp-report-type-toggle { display:flex; gap:6px; margin-bottom:10px; padding:4px; border:1px solid #c9daf5; border-radius:12px; background:transparent; }.lp-report-type-toggle button { flex:1; min-height:36px; border:0; border-radius:8px; color:#5b6b8a; background:transparent; font-size:11px; font-weight:800; }.lp-report-type-toggle button.active { color:#fff; background:#112240; }.lp-payroll-summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }.lp-payroll-summary-grid > div { padding:10px 8px; border:1px solid #dce8fb; border-radius:10px; background:#f5f8fd; }.lp-payroll-summary-grid strong,.lp-payroll-summary-grid span { display:block; }.lp-payroll-summary-grid strong { color:#112240; font-size:13px; }.lp-payroll-summary-grid span { margin-top:3px; color:#64748b; font-size:9px; }.lp-payroll-note { margin-top:10px; color:#64748b; font-size:10px; }.lp-reports-log-card { margin-top:12px; padding:0; border:1px solid #e1e6ec; border-radius:14px; background:transparent; overflow:hidden; }.lp-reports-log-head { display:flex; align-items:center; justify-content:space-between; width:100%; padding:15px; border:0; color:inherit; background:transparent; text-align:left; }.lp-reports-log-head h2 { margin:0; color:#112240; font-size:14px; font-weight:800; }.lp-reports-log-head p { margin:3px 0 0; color:#718096; font-size:10px; }.lp-reports-log-head svg { width:18px; color:#2f6bf0; transition:transform .2s ease; }.lp-reports-log-head svg.is-open { transform:rotate(180deg); }.lp-reports-log-card > .lp-compact-card { margin:0 10px 10px; }
 @media print { .lp-report-actions, .lp-report-type-toggle, .lp-reports-controls, .lp-reports-log-head { display:none!important; }.lp-reports-shell, .space-y-4 { padding:0!important; }.lp-reports-card, .lp-reports-log-card { break-inside:avoid; box-shadow:none; } }
 
 /* Laporan padat: mengurangi ruang kosong tanpa menghilangkan informasi. */
@@ -119,7 +115,7 @@ button.lp-profile-menu-row { cursor:pointer; }
 .lp-reports-card-title h2 { font-size:13px; }
 .lp-reports-card-title p { margin-top:1px; }
 .lp-report-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
-.lp-report-metric { padding:7px; border:1px solid #edf1f6; border-radius:9px; background:#fbfdff; }
+.lp-report-metric { padding:7px; border:1px solid #edf1f6; border-radius:9px; background:transparent; }
 .lp-report-metric-top { font-size:10px; }.lp-report-metric-top strong { font-size:13px; }
 .lp-report-track { height:4px; margin:4px 0 3px; }.lp-report-metric small { font-size:9px; }
 .lp-report-chart { height:112px; padding-top:4px; }.lp-report-column-bar { width:20px; }.lp-report-column { gap:4px; }.lp-report-column small { font-size:9px; }
@@ -154,7 +150,7 @@ button.lp-profile-menu-row { cursor:pointer; }
 
 /* Laporan: pemisahan tegas dari dashboard real-time, visual histori yang soft */
 .lp-reports-card, .lp-reports-log-card { border-color:rgba(203,213,225,.8); box-shadow:0 1px 2px rgba(15,23,42,.035); }
-.lp-reports-log-card { margin-top:12px; overflow:hidden; border:1px solid rgba(203,213,225,.8); border-radius:14px; background:#fff; }
+.lp-reports-log-card { margin-top:12px; overflow:hidden; border:1px solid rgba(203,213,225,.8); border-radius:14px; background:transparent; }
 .lp-reports-log-head { display:flex; align-items:center; justify-content:space-between; padding:15px; border-bottom:1px solid rgba(226,232,240,.75); }
 .lp-reports-log-head h2 { margin:0; color:#112240; font-size:14px; font-weight:800; }
 .lp-reports-log-head p { margin:3px 0 0; color:#718096; font-size:10px; }
@@ -203,7 +199,7 @@ body[data-open-overlays] .lp-android-main {
 .lp-android-dashboard .lp-reports-log-card,
 .lp-android-dashboard .lp-reports-controls,
 .lp-android-dashboard .lp-report-type-toggle {
-  background: rgba(255, 255, 255, 0.18) !important;
+  background: transparent !important;
   backdrop-filter: blur(8px);
 }
 
