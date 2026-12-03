@@ -21,6 +21,7 @@ import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { useWs } from "@/lib/ws-context";
+import { Capacitor } from "@capacitor/core";
 
 interface ChatRoom {
   id: number;
@@ -278,6 +279,39 @@ export default function ChatPage() {
         </div>
       );
     }
+
+    // Tangani hardware back button di Android agar chat tidak langsung tertutup
+    useEffect(() => {
+      if (!IS_ANDROID_BUILD) return;
+
+      const handleBackButton = (event: any) => {
+        // Jika sedang mengetik, clear input tapi jangan tutup halaman
+        if (body.trim()) {
+          setBody("");
+          event.preventDefault();
+          return;
+        }
+        // Jika tidak ada room terpilih, kembali ke dashboard
+        if (!threadRoomId) {
+          navigate("/dashboard");
+          event.preventDefault();
+          return;
+        }
+        // Jika ada room terpilih, tutup chat ke daftar room
+        navigate("/dashboard/chat");
+        event.preventDefault();
+      };
+
+      // Daftarkan listener hardware back button Capacitor
+      // @ts-ignore — Capacitor menambahkan addListener/removeListener secara dinamis
+      Capacitor.addListener("backButton", handleBackButton);
+
+      // Bersihkan listener saat component unmount
+      return () => {
+        // @ts-ignore
+        Capacitor.removeListener("backButton", handleBackButton);
+      };
+    }, [body, threadRoomId, navigate]);
 
     return (
       <div className="lp-chat-listview">

@@ -46,6 +46,7 @@ const PayrollV2Page = React.lazy(() => import("@/pages/dashboard/payroll-v2"));
 const KasbonPage = React.lazy(() => import("@/pages/dashboard/kasbon"));
 const ProfilePage = React.lazy(() => import("@/pages/dashboard/profile"));
 const SettingsPage = React.lazy(() => import("@/pages/dashboard/settings"));
+const TeamMapPage = React.lazy(() => import("@/pages/dashboard/team/team-map"));
 // Halaman uji visual (bukan bagian modul dashboard)
 const DemoPage = React.lazy(() => import("@/pages/demo"));
 const DemoSignInPage = React.lazy(() => import("@/pages/demo/signin"));
@@ -142,6 +143,7 @@ export default function App() {
                   <Route path="kasbon" element={<KasbonPage />} />
                   <Route path="profile" element={<ProfilePage />} />
                   <Route path="settings" element={<SettingsPage />} />
+                <Route path="team" element={<TeamMapPage />} />
                 </Route>
                 <Route
                   path="*"
