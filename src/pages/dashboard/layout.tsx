@@ -714,6 +714,7 @@ export default function DashboardLayout() {
                     location.pathname === "/dashboard/shifts" ||
                     location.pathname === "/dashboard/payroll" ||
                     location.pathname === "/dashboard/kasbon" ||
+                    location.pathname === "/dashboard/approval" ||
                     location.pathname === "/dashboard/settings"
                   : location.pathname === tab.to;
               return (
