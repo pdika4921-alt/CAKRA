@@ -622,7 +622,7 @@ export default function MonitoringPage() {
           }),
         })
           .bindPopup(
-            `<strong>SOS DANGER</strong><br/>${sos.guard_name} · ${sos.site_name}<br/><span style="font-family:monospace;font-size:12px">${sos.ticket_no ?? ""}</span>`,
+            `<strong>SOS DANGER</strong><br/>${sos.guard_name} · ${sos.site_name}`,
             TACTICAL_POPUP_OPTIONS,
           )
           .addTo(group);
