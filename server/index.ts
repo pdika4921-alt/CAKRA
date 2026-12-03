@@ -1294,12 +1294,10 @@ async function startServer() {
     const total = countResult?.total || 0;
 
     const dataSql = `
-      SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name,
-             resolved_user.full_name as resolved_by_name
+      SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name
       FROM sos_alerts sa
       JOIN users u ON u.id = sa.user_id
       JOIN sites s ON s.id = sa.site_id
-      LEFT JOIN users resolved_user ON resolved_user.id = sa.resolved_by
       WHERE ${whereClause}
       ORDER BY CASE WHEN sa.status != 'resolved' THEN 0 ELSE 1 END ASC, sa.id DESC
       LIMIT ? OFFSET ?
@@ -1444,7 +1442,7 @@ async function startServer() {
 
     const sos = db
       .prepare(
-        `SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name, ticket_no
+        `SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name
          FROM sos_alerts sa
          JOIN users u ON u.id = sa.user_id
          JOIN sites s ON s.id = sa.site_id

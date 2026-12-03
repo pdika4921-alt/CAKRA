@@ -298,6 +298,12 @@ export default function MonitoringPage() {
   );
   const sosFocusRef = useRef<L.CircleMarker | null>(null);
 
+  // Jaga agar halaman tidak berada di luar total setelah filter berubah.
+  useEffect(() => {
+    const totalPages = sosAlertsQuery.data?.total_pages;
+    if (totalPages && sosPage > totalPages) setSosPage(totalPages);
+  }, [sosAlertsQuery.data, sosPage]);
+
   const focusSosOnMap = (sos: {
     id: number;
     lat: number;
@@ -1718,9 +1724,9 @@ export default function MonitoringPage() {
                                     title="Salin nomor tiket"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      void navigator.clipboard?.writeText(
-                                        sos.ticket_no || String(sos.id),
-                                      );
+                                      void navigator.clipboard
+                                        ?.writeText(sos.ticket_no || String(sos.id))
+                                        .catch(() => undefined);
                                     }}
                                     className="text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]"
                                   >
