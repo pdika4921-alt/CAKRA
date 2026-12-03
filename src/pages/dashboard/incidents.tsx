@@ -318,7 +318,7 @@ export default function IncidentsPage() {
       {!incidentDetail && detailLoading ? (
         <p className="py-6 text-center text-sm text-slate-500">Memuat kronologi...</p>
       ) : incidentDetail ? (
-        <div className="space-y-4 text-sm">
+        <div className="space-y-2 text-sm">
           {detailFromList ? (
             <p className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600" role="status">
               Menampilkan kronologi dari daftar insiden. Detail penuh aktif setelah backend
@@ -460,62 +460,8 @@ export default function IncidentsPage() {
               </div>
             ) : null}
           </div>
-
-          {/* Tindak Lanjut & Penyelesaian Laporan */}
-          {user?.role !== "client" ? (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-slate-900">
-                <ShieldCheck className="h-4 w-4" /> Tindak Lanjut &amp; Penyelesaian
-              </h3>
-              {incidentDetail.status === "selesai" || incidentDetail.status === "ditutup" ? (
-                <p className="text-sm text-emerald-700">
-                  Laporan insiden ini sudah {androidLabel(incidentDetail.status).toLowerCase()}.
-                  {incidentDetail.assignee_name ? ` Ditangani oleh ${incidentDetail.assignee_name}.` : ""}
-                </p>
-              ) : canManage ? (
-                <>
-                  <p className="mb-2 text-xs text-slate-600">
-                    Pilih status untuk memperbarui tindak lanjut laporan insiden.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-9"
-                      disabled={statusMutation.isPending || incidentDetail.status === "diproses"}
-                      onClick={() => statusMutation.mutate({ id: incidentDetail.id, status: "diproses" })}
-                    >
-                      Proses
-                    </Button>
-                    <Button
-                      size="sm"
-                      className="h-9 bg-emerald-600 text-white hover:bg-emerald-700"
-                      disabled={statusMutation.isPending}
-                      onClick={() => statusMutation.mutate({ id: incidentDetail.id, status: "selesai" })}
-                    >
-                      <ShieldCheck className="h-3.5 w-3.5" /> Tandai Selesai
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-9"
-                      disabled={statusMutation.isPending}
-                      onClick={() => statusMutation.mutate({ id: incidentDetail.id, status: "ditutup" })}
-                    >
-                      Tutup Laporan
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <p className="text-xs text-slate-600">
-                  Hanya supervisor / admin yang dapat mengubah status laporan. Anda dapat
-                  menambahkan catatan tindak lanjut di atas.
-                </p>
-              )}
-            </div>
-          ) : null}
-        </div>
-      ) : detailError ? (
+           {/* Status dan penyelesaian diproses terpusat di Approval. */}
+       ) : detailError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">
           Gagal memuat detail insiden.{" "}
           {detailErrorObj instanceof Error ? detailErrorObj.message : "Terjadi kesalahan."}
@@ -677,7 +623,7 @@ export default function IncidentsPage() {
         <Dialog open={createOpen} onOpenChange={setCreateOpen} title="Lapor Insiden" description="Foto bukti, maks 5MB.">
           <div className="space-y-3 text-sm">
             <div><label className="mb-1 block font-medium">Judul</label><Input placeholder="Contoh: pintu terbuka" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div><label className="mb-1 block font-medium">Site</label><Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>{sites.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}</Select></div>
               <div><label className="mb-1 block font-medium">Kategori</label><Select value={category} onChange={(e) => setCategory(e.target.value)}><option value="Keamanan Perimeter">Keamanan Perimeter</option><option value="Akses Tidak Sah">Akses Tidak Sah</option><option value="Kerusakan Fasilitas">Kerusakan Fasilitas</option><option value="Keselamatan K3 / Kebakaran">Keselamatan K3 / Kebakaran</option></Select></div>
               <div><label className="mb-1 block font-medium">Tingkat</label><Select value={severity} onChange={(e) => setSeverity(e.target.value)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></Select></div>
@@ -690,7 +636,7 @@ export default function IncidentsPage() {
             <div><label className="mb-1 block font-medium">Saksi</label><Input placeholder="Saksi" value={witnesses} onChange={(e) => setWitnesses(e.target.value)} /></div>
             <div><label className="mb-1 block font-medium">Foto bukti</label><label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-[var(--lp-line)] px-4 py-2.5 cursor-pointer hover:bg-[var(--lp-line-soft)]"><Upload className="h-4 w-4 text-[var(--lp-safe-ink)]" /><span>{uploading ? "Mengunggah..." : "Pilih Foto (maks. 4 berkas)"}</span><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={handlePhotoUpload} className="hidden" /></label>
               {uploadedUrls.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{uploadedUrls.map((u, i) => (<img key={i} src={mediaUrl(u)} alt="Preview bukti" className="h-14 w-20 rounded border border-[var(--lp-line)] object-cover" />))}</div> : null}</div>
-            <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Batal</Button><Button size="sm" onClick={() => createMutation.mutate()} disabled={!title || !chronology || !deviceLocation || createMutation.isPending}>Kirim Laporan</Button></div>
+            <div className="flex flex-wrap justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Batal</Button><Button size="sm" onClick={() => createMutation.mutate()} disabled={!title || !chronology || !deviceLocation || createMutation.isPending}>Kirim Laporan</Button></div>
           </div>
         </Dialog>
 
@@ -1077,7 +1023,7 @@ export default function IncidentsPage() {
               onChange={(e) => setTitle(e.target.value)}
             />
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div>
               <label className="mb-1 block font-medium">Site</label>
               <Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>

@@ -2,6 +2,37 @@ import * as React from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+function updateOverlayCount(delta: 1 | -1) {
+  const current = Number(document.body.dataset.openOverlays || "0");
+  const next = Math.max(0, current + delta);
+  if (next > 0) {
+    document.body.dataset.openOverlays = String(next);
+  } else {
+    delete document.body.dataset.openOverlays;
+  }
+}
+
+function useDialogScrollLock(open: boolean) {
+  React.useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    updateOverlayCount(1);
+    document.body.style.overflow = "hidden";
+    const handleFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        window.setTimeout(() => target.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+      }
+    };
+    document.addEventListener("focusin", handleFocus);
+    return () => {
+      document.removeEventListener("focusin", handleFocus);
+      updateOverlayCount(-1);
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
+}
+
 interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -21,6 +52,7 @@ export function Dialog({
   maxWidthClass = "max-w-xl",
   panelClassName,
 }: DialogProps) {
+  useDialogScrollLock(open);
   if (!open) return null;
   return (
     <div
@@ -55,7 +87,7 @@ export function Dialog({
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <div className="lp-dialog-body min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+          <div className="lp-dialog-body min-h-0 flex-1 overflow-y-auto px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5">{children}</div>
         </div>
       </div>
     </div>

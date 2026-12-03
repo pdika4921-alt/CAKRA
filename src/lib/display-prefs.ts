@@ -16,15 +16,28 @@ export const DISPLAY_SCALES: DisplayScaleOption[] = [
   { id: "sangat-besar", label: "Sangat Besar", description: "Teks paling jelas", zoom: 1.32 },
 ];
 
-export const DEFAULT_DISPLAY_SCALE: DisplayScaleId = "besar";
+export const DEFAULT_DISPLAY_SCALE: DisplayScaleId = "normal";
 
-const STORAGE_KEY = "cakra-guard.display-scale";
+// Versi baru membedakan pilihan pengguna dari nilai default lama yang pernah
+// tersimpan otomatis sebagai "besar". Nilai pilihan manual tetap dihormati.
+const STORAGE_KEY = "cakra-guard.display-scale-v2";
+const LEGACY_STORAGE_KEY = "cakra-guard.display-scale";
+const LEGACY_DEFAULT_SCALE: DisplayScaleId = "besar";
 
 export function readDisplayScale(): DisplayScaleId {
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved && DISPLAY_SCALES.some((item) => item.id === saved)) {
       return saved as DisplayScaleId;
+    }
+
+    // Migrasi nilai lama. "besar" dari key lama adalah default otomatis lama,
+    // sedangkan pilihan lain dianggap pilihan manual dan tetap dipertahankan.
+    const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy && DISPLAY_SCALES.some((item) => item.id === legacy)) {
+      const migrated = legacy === LEGACY_DEFAULT_SCALE ? DEFAULT_DISPLAY_SCALE : legacy;
+      window.localStorage.setItem(STORAGE_KEY, migrated);
+      return migrated as DisplayScaleId;
     }
   } catch {
     // localStorage tidak tersedia (mode privasi ketat) — pakai default.

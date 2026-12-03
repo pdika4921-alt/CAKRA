@@ -87,6 +87,16 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   React.useEffect(() => {
+    const splash = document.getElementById("initial-splash");
+    if (!splash) return;
+    const timer = window.setTimeout(() => {
+      splash.classList.add("is-hidden");
+      window.setTimeout(() => splash.remove(), 320);
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  React.useEffect(() => {
     if (!isNativeApp) return;
     // HashRouter memakai "#/..." untuk rute. Anchor biasa ("#harga",
     // "#konten-utama") harus tetap menggulir, bukan mengubah rute.

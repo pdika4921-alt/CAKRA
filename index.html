@@ -26,8 +26,32 @@
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..700&amp;family=Source+Sans+3:wght@400;600&amp;display=swap"
       rel="stylesheet"
     />
+    <style>
+      html, body { margin: 0; min-height: 100%; }
+      #initial-splash { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #f4efe6; color: #1f3a5f; opacity: 1; transition: opacity .32s ease; }      #initial-splash.is-hidden { opacity: 0; pointer-events: none; }
+      #initial-splash > div { display: flex; max-width: 340px; padding: 24px; flex-direction: column; align-items: center; gap: 18px; text-align: center; font: 600 16px/1.45 Arial, sans-serif; }
+      #initial-splash img { width: min(48vw, 240px); height: auto; object-fit: contain; }
+    </style>
+    <script>
+      (function () {
+        var valid = { kecil: 0.9, normal: 1, besar: 1.18, 'sangat-besar': 1.32 };
+        var scale = null;
+        try {
+          scale = localStorage.getItem('cakra-guard.display-scale-v2');
+          if (!valid[scale]) {
+            var legacy = localStorage.getItem('cakra-guard.display-scale');
+            scale = legacy === 'besar' ? 'normal' : legacy;
+          }
+        } catch (_) {}
+        if (!valid[scale]) scale = 'normal';
+        document.documentElement.dataset.displayScale = scale;
+        document.documentElement.style.setProperty('--lp-ui-zoom', String(valid[scale]));
+        document.documentElement.style.zoom = String(valid[scale]);
+      })();
+    </script>
   </head>
   <body class="bg-[#F4EFE6] text-[#1F2430] antialiased">
+    <div id="initial-splash"><div><img src="/gambar/logo111.png" alt="Cakra Guard" /><span>Aktifkan GPS/Lokasi (Map) pada perangkat Anda agar presensi dan patroli berjalan dengan baik.</span></div></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -149,6 +149,7 @@ export default function ApprovalPage() {
   const qc = useQueryClient();
   const [category, setCategory] = useState<Category>("all");
   const [incidentView, setIncidentView] = useState<IncidentRow | null>(null);
+  const [photoView, setPhotoView] = useState<string | null>(null);
   const [kasbonDecision, setKasbonDecision] = useState<{
     row: KasbonRow;
     action: "approved" | "rejected";
@@ -972,13 +973,16 @@ export default function ApprovalPage() {
                         alt={`Bukti insiden ${incidentView.id}`}
                         referrerPolicy="no-referrer"
                         loading="lazy"
-                        className="h-24 w-36 rounded-lg border border-slate-200 object-cover"
+                        className="h-24 w-36 cursor-zoom-in rounded-lg border border-slate-200 object-cover"
+                        onClick={() => setPhotoView(mediaUrl(src))}
                       />
                     ),
                   )}
                 </div>
               </div>
-            ) : null}
+            ) : (
+              <p className="text-sm text-slate-500">Foto tidak tersedia.</p>
+            )}
 
             <div className="border-t border-slate-200 pt-3">
               <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-slate-900">
@@ -1014,6 +1018,13 @@ export default function ApprovalPage() {
           </div>
         ) : null}
       </Dialog>
+
+      {photoView ? (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" onClick={() => setPhotoView(null)}>
+          <button type="button" className="absolute right-4 top-4 rounded-full bg-white px-3 py-2 text-slate-900" onClick={() => setPhotoView(null)}>Tutup</button>
+          <img src={photoView} alt="Foto bukti insiden" className="max-h-[90vh] max-w-full rounded-lg object-contain" onClick={(event) => event.stopPropagation()} />
+        </div>
+      ) : null}
 
       <p className="pt-2 text-center text-xs text-[var(--lp-ink-soft)]">Cakra Guard™</p>
     </div>
