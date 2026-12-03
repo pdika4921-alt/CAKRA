@@ -7,6 +7,7 @@ import {
   QrCode,
   Settings,
   ShieldAlert,
+  UserCheck,
   Wallet,
   HandCoins,
   type LucideIcon,
@@ -61,6 +62,14 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     androidLabel: "Patroli",
     icon: QrCode,
     roles: ALL_ROLES,
+  },
+  {
+    to: "/dashboard/approval",
+    label: "Approval",
+    mobileLabel: "Approval",
+    androidLabel: "Approval",
+    icon: UserCheck,
+    roles: ["super_admin", "company_admin", "supervisor"],
   },
   {
     to: "/dashboard/incidents",

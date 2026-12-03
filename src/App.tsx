@@ -38,6 +38,7 @@ const MonitoringPage = React.lazy(() => import("@/pages/dashboard/monitoring"));
 const AttendancePage = React.lazy(() => import("@/pages/dashboard/attendance"));
 const PatrolsPage = React.lazy(() => import("@/pages/dashboard/patrols"));
 const IncidentsPage = React.lazy(() => import("@/pages/dashboard/incidents"));
+const ApprovalPage = React.lazy(() => import("@/pages/dashboard/approval"));
 const ReportsPage = React.lazy(() => import("@/pages/dashboard/reports"));
 const ChatPage = React.lazy(() => import("@/pages/dashboard/chat"));
 const ShiftsPage = React.lazy(() => import("@/pages/dashboard/shifts"));
@@ -136,6 +137,7 @@ export default function App() {
                   <Route path="attendance" element={<AttendancePage />} />
                   <Route path="patrols" element={<PatrolsPage />} />
                   <Route path="incidents" element={<IncidentsPage />} />
+                  <Route path="approval" element={<ApprovalPage />} />
                   <Route path="reports" element={<ReportsPage />} />
                   <Route path="chat" element={<ChatPage />} />
                   <Route path="shifts" element={<ShiftsPage />} />

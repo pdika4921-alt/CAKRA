@@ -100,6 +100,7 @@ export default function DashboardLayout() {
   const isPayrollPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/payroll";
   const isKasbonPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/kasbon";
   const isIncidentPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/incidents";
+  const isApprovalPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/approval";
   const isShiftPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/shifts";
   const isDashboardPage = IS_ANDROID_BUILD && location.pathname === "/dashboard";
   const isReportsPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/reports";
@@ -370,7 +371,7 @@ export default function DashboardLayout() {
         <header
           className={`no-print sticky top-0 z-30 border-b border-[var(--lp-line)] bg-[var(--lp-surface)] px-4 py-3 lg:px-6 ${
             IS_ANDROID_BUILD ? "lp-android-header" : ""
-          } ${isSosMapPage || isChatPage || isAttendancePage || isPatrolPage || isPayrollPage || isKasbonPage || isIncidentPage || isDashboardPage || isReportsPage || isSummaryPage || (IS_ANDROID_BUILD && location.pathname === "/dashboard/profile") ? "lp-android-header--hidden" : ""}`}
+          } ${isSosMapPage || isChatPage || isAttendancePage || isPatrolPage || isPayrollPage || isKasbonPage || isIncidentPage || isApprovalPage || isDashboardPage || isReportsPage || isSummaryPage || (IS_ANDROID_BUILD && location.pathname === "/dashboard/profile") ? "lp-android-header--hidden" : ""}`}
         >
           {IS_ANDROID_BUILD ? (
             <div className="lp-android-header-row">

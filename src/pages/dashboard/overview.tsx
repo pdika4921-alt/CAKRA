@@ -12,6 +12,7 @@ import {
   ScanFace,
   Settings,
   Siren,
+  UserCheck,
   Wallet,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
@@ -64,6 +65,13 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
   const compliance = data ? `${data.kpis.patrolCompliancePct}%` : "–";
 
   const secondaryActions = [
+    {
+      to: "/dashboard/approval",
+      label: "Approval",
+      icon: UserCheck,
+      iconImage: "",
+      roles: ["super_admin", "company_admin", "supervisor"],
+    },
     { to: "/dashboard/chat", label: "Chat", icon: MessageSquareWarning, iconImage: "/gambar/ICONMENU/ikon_chat.png", roles: ALL_ROLES },
     { to: "/dashboard/incidents", label: "Laporan Insiden", icon: ClipboardList, iconImage: "/gambar/ICONMENU/ikon_laporan_insiden.png", roles: ALL_ROLES },
     {
