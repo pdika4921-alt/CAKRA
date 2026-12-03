@@ -1366,7 +1366,7 @@ async function startServer() {
     res.json({ ok: true, location });
   });
 
-  function generateTicketNo(companyId: number, createdAtIso: string): string {
+  function generateTicketNo(createdAtIso: string): string {
     // Tanggal WIB (YYYYMMDD) menentukan prefix dan reset harian tiket.
     const parts = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Jakarta",
@@ -1377,15 +1377,15 @@ async function startServer() {
     const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
     const dayStr = `${pick("year")}${pick("month")}${pick("day")}`;
     const prefix = `SOS-${dayStr}`;
-    // Nomor urut berikutnya untuk hari ini (per perusahaan). Penghitungan dan
-    // INSERT berjalan sinkron dalam satu proses; unique index ticket_no menjadi
-    // pengaman terakhir jika ada penulisan bersamaan.
+    // Urutan global per hari karena ticket_no unik lintas perusahaan.
+    // Penghitungan dan INSERT berjalan sinkron dalam satu proses; unique index
+    // ticket_no menjadi pengaman terakhir jika ada penulisan bersamaan.
     const last = db
       .prepare(
         `SELECT COALESCE(MAX(CAST(SUBSTR(ticket_no, 14) AS INTEGER)), 0) as max_n
-           FROM sos_alerts WHERE ticket_no LIKE ? AND company_id = ?`,
+           FROM sos_alerts WHERE ticket_no LIKE ?`,
       )
-      .get(`${prefix}-%`, companyId) as { max_n: number };
+      .get(`${prefix}-%`) as { max_n: number };
     return `${prefix}-${String((last?.max_n ?? 0) + 1).padStart(4, "0")}`;
   }
 
@@ -1406,7 +1406,7 @@ async function startServer() {
       .prepare(`SELECT name FROM sites WHERE id = ? AND company_id = ?`)
       .get(sid, companyId) as { name: string } | undefined;
 
-    let ticketNo = generateTicketNo(companyId, new Date().toISOString());
+    let ticketNo = generateTicketNo(new Date().toISOString());
 
     const insertSos = db.prepare(
       `INSERT INTO sos_alerts
@@ -1432,7 +1432,7 @@ async function startServer() {
       } catch (error) {
         const message = error instanceof Error ? error.message : "";
         if (attempt < 4 && message.includes("UNIQUE constraint failed: sos_alerts.ticket_no")) {
-          ticketNo = generateTicketNo(companyId, new Date().toISOString());
+          ticketNo = generateTicketNo(new Date().toISOString());
           continue;
         }
         throw error;

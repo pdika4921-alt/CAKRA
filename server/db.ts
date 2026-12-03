@@ -406,6 +406,19 @@ export function initDatabase() {
         AND ticket_no NOT GLOB 'SOS-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]'`,
   ).run();
 
+  // Buang duplikat lama (mis. nomor dihitung per perusahaan) agar unique index
+  // pasti bisa dibuat; nomor pengganti diberikan pada backfill di bawah.
+  db.prepare(
+    `UPDATE sos_alerts
+        SET ticket_no = NULL
+      WHERE ticket_no IS NOT NULL
+        AND id NOT IN (
+          SELECT MIN(id) FROM sos_alerts
+           WHERE ticket_no IS NOT NULL
+           GROUP BY ticket_no
+        )`,
+  ).run();
+
   const wibDay = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jakarta",
     year: "numeric",
@@ -438,9 +451,12 @@ export function initDatabase() {
   }
   // Create unique index for ticket_no (only if not already exists)
   try {
-    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sos_ticket_no ON sos_alerts(ticket_no WHERE ticket_no IS NOT NULL)`);
-  } catch {
-    // Index may already exist; ignore
+    db.exec(
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_sos_ticket_no
+         ON sos_alerts(ticket_no) WHERE ticket_no IS NOT NULL`,
+    );
+  } catch (error) {
+    console.warn("Peringatan: indeks unik ticket_no SOS gagal dibuat.", error);
   }
   ensureColumn("cash_advances", "approved_installments", "INTEGER");
   ensureColumn("cash_advances", "approval_note", "TEXT");
