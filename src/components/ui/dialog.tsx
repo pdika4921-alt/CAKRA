@@ -24,15 +24,15 @@ export function Dialog({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--lp-ink)]/60"
+      className="lp-dialog-overlay fixed inset-0 z-50 bg-[var(--lp-ink)]/60"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
-      <div className="flex min-h-full items-center justify-center p-4">
+      <div className="lp-dialog-center flex min-h-full items-center justify-center p-4">
         <div
           className={cn(
-            "flex max-h-[calc(100dvh-2rem)] w-full flex-col rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]",
+            "lp-dialog-panel flex w-full flex-col rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]",
             maxWidthClass,
             panelClassName,
           )}
@@ -55,7 +55,7 @@ export function Dialog({
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+          <div className="lp-dialog-body min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
         </div>
       </div>
     </div>

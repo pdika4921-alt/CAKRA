@@ -12,6 +12,8 @@ import {
   HandCoins,
   Inbox,
   MapPin,
+  Navigation,
+  Phone,
   ShieldAlert,
   Siren,
   UserCheck,
@@ -93,8 +95,20 @@ interface SosRow {
   guard_phone?: string;
   site_name: string;
   status: string;
+  escalation_level?: number;
+  note?: string | null;
   created_at: string;
+  acknowledged_by_name?: string | null;
+  resolved_by_name?: string | null;
+  resolution_note?: string | null;
 }
+
+const SOS_STATUS: Record<string, { label: string; className: string }> = {
+  active: { label: "Baru", className: "bg-red-100 text-red-700" },
+  acknowledged: { label: "Ditangani", className: "bg-amber-100 text-amber-700" },
+  en_route: { label: "Menuju Lokasi", className: "bg-sky-100 text-sky-700" },
+  resolved: { label: "Selesai", className: "bg-emerald-100 text-emerald-700" },
+};
 
 const rupiah = (n: number) =>
   new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(
@@ -205,12 +219,30 @@ export default function ApprovalPage() {
       ),
     [incidentsQuery.data],
   );
+  const sosAll = useMemo(() => {
+    const rank = (status: string) =>
+      status === "active" ? 0 : status === "acknowledged" ? 1 : status === "en_route" ? 2 : 3;
+    return (sosQuery.data?.sosAlerts || []).slice().sort((a, b) => {
+      const byStatus = rank(a.status) - rank(b.status);
+      return byStatus !== 0 ? byStatus : b.id - a.id;
+    });
+  }, [sosQuery.data]);
   const activeSos = useMemo(
-    () =>
-      (sosQuery.data?.sosAlerts || []).filter((s) =>
-        ["active", "acknowledged", "en_route"].includes(s.status),
-      ),
-    [sosQuery.data],
+    () => sosAll.filter((s) => ["active", "acknowledged", "en_route"].includes(s.status)),
+    [sosAll],
+  );
+  const sosDisplay = useMemo(
+    () => (category === "sos" ? sosAll : activeSos),
+    [category, sosAll, activeSos],
+  );
+  const sosCounts = useMemo(
+    () => ({
+      active: sosAll.filter((s) => s.status === "active").length,
+      acknowledged: sosAll.filter((s) => s.status === "acknowledged").length,
+      en_route: sosAll.filter((s) => s.status === "en_route").length,
+      resolved: sosAll.filter((s) => s.status === "resolved").length,
+    }),
+    [sosAll],
   );
 
   const counts: Record<Exclude<Category, "all">, number> = {
@@ -289,7 +321,7 @@ export default function ApprovalPage() {
   const advanceIncident = (id: number, status: "diproses" | "selesai" | "ditutup") =>
     action.mutate({ path: `/api/incidents/${id}`, body: { status } });
 
-  const updateSos = (id: number, status: "acknowledged" | "resolved") =>
+  const updateSos = (id: number, status: "acknowledged" | "en_route" | "resolved") =>
     action.mutate({ path: `/api/sos/${id}/status`, body: { status } });
 
   const catButton = (id: Category, label: string, icon: React.ReactNode, count: number) => {
@@ -417,47 +449,125 @@ export default function ApprovalPage() {
         </p>
       ) : null}
 
-      {/* SOS pertama (paling mendesak) */}
-      {(category === "all" || category === "sos") && activeSos.length > 0 ? (
+      {/* SOS: status, antrean, dan tindakan */}
+      {(category === "all" || category === "sos") &&
+      (category === "sos" || sosDisplay.length > 0) ? (
         <section>
-          {sectionTitle("🚨 SOS Aktif", activeSos.length)}
-          <div className="space-y-2">
-            {activeSos.map((s) => (
-              <div key={s.id} className={`${cardClass} border-l-4 border-l-red-500`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold text-[var(--lp-ink)]">{s.guard_name}</p>
-                    <p className={metaClass}>
-                      {s.site_name} · {formatTimestampTz(s.created_at, timezone)}
-                    </p>
-                  </div>
-                  <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold uppercase text-red-700">
-                    {s.status === "active" ? "Baru" : s.status === "acknowledged" ? "Ditangani" : "Menuju Lokasi"}
-                  </span>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--lp-ink)]">
+              <Siren className="h-5 w-5 text-red-600" /> SOS & Antrean
+            </h2>
+            <span className="text-xs font-medium text-[var(--lp-ink-soft)]">
+              {activeSos.length} aktif · {sosAll.length} total
+            </span>
+          </div>
+
+          <div className="mb-2 grid grid-cols-4 gap-2 text-center">
+            {(
+              [
+                { label: "Baru", value: sosCounts.active, className: "text-red-600" },
+                { label: "Ditangani", value: sosCounts.acknowledged, className: "text-amber-600" },
+                { label: "Menuju", value: sosCounts.en_route, className: "text-sky-600" },
+                { label: "Selesai", value: sosCounts.resolved, className: "text-emerald-600" },
+              ] as const
+            ).map((item) => (
+              <div
+                key={item.label}
+                className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] px-1 py-1.5"
+              >
+                <div className={`text-base font-extrabold leading-none ${item.className}`}>
+                  {item.value}
                 </div>
-                <div className="mt-3 flex gap-2">
-                  {s.status === "active" ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => updateSos(s.id, "acknowledged")}
-                      className="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60"
-                    >
-                      Tangani
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => updateSos(s.id, "resolved")}
-                    className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    Tandai Selesai
-                  </button>
+                <div className="mt-0.5 text-[10px] font-medium text-[var(--lp-ink-soft)]">
+                  {item.label}
                 </div>
               </div>
             ))}
           </div>
+
+          {sosQuery.isLoading ? (
+            <p className={metaClass}>Memuat…</p>
+          ) : sosDisplay.length === 0 ? (
+            <p className={metaClass}>Tidak ada SOS.</p>
+          ) : (
+            <div className="space-y-2">
+              {sosDisplay.map((s) => {
+                const meta = SOS_STATUS[s.status] || SOS_STATUS.active;
+                const isOpen = s.status !== "resolved";
+                return (
+                  <div
+                    key={s.id}
+                    className={`${cardClass} ${isOpen ? "border-l-4 border-l-red-500" : ""}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-[var(--lp-ink)]">
+                          {s.guard_name}
+                        </p>
+                        <p className={metaClass}>
+                          {s.site_name} · {formatTimestampTz(s.created_at, timezone)}
+                        </p>
+                        {s.guard_phone ? (
+                          <a
+                            href={`tel:${s.guard_phone}`}
+                            className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[var(--lp-navy)]"
+                          >
+                            <Phone className="h-3.5 w-3.5" /> {s.guard_phone}
+                          </a>
+                        ) : null}
+                        {typeof s.escalation_level === "number" && s.escalation_level > 0 ? (
+                          <p className={metaClass}>Eskalasi level {s.escalation_level}</p>
+                        ) : null}
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${meta.className}`}
+                      >
+                        {meta.label}
+                      </span>
+                    </div>
+
+                    {isOpen ? (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {s.status === "active" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => updateSos(s.id, "acknowledged")}
+                            className="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60"
+                          >
+                            Tangani
+                          </button>
+                        ) : null}
+                        {s.status === "active" || s.status === "acknowledged" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => updateSos(s.id, "en_route")}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-60"
+                          >
+                            <Navigation className="h-4 w-4" /> Menuju
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => updateSos(s.id, "resolved")}
+                          className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          Selesai
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-[var(--lp-ink-soft)]">
+                        Ditangani {s.resolved_by_name || "-"}
+                        {s.resolution_note ? ` · ${s.resolution_note}` : ""}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       ) : null}
 

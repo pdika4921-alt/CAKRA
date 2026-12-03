@@ -162,6 +162,25 @@ export function useApprovalAlerts(
 ) {
   const previousTotal = useRef<number | null>(null);
 
+  // Gesture pertama pengguna membuka AudioContext (kebijakan autoplay).
+  useEffect(() => {
+    if (!enabled) return;
+    const unlock = () => {
+      unlockApprovalAudio();
+      document.removeEventListener("pointerdown", unlock);
+      document.removeEventListener("keydown", unlock);
+      document.removeEventListener("touchstart", unlock);
+    };
+    document.addEventListener("pointerdown", unlock, { passive: true });
+    document.addEventListener("keydown", unlock);
+    document.addEventListener("touchstart", unlock, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", unlock);
+      document.removeEventListener("keydown", unlock);
+      document.removeEventListener("touchstart", unlock);
+    };
+  }, [enabled]);
+
   useEffect(() => {
     if (!enabled) {
       previousTotal.current = null;

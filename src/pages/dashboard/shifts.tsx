@@ -1,6 +1,7 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, Check, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Check, Plus, X } from "lucide-react";
 import {
   AndroidActions,
   type AndroidActionItem,
@@ -61,6 +62,7 @@ interface ShiftsResponse {
 
 export default function ShiftsPage() {
   const { user, sites, selectedCompanyId } = useAuth();
+  const navigate = useNavigate();
   const qc = useQueryClient();
 
   const [rosterOpen, setRosterOpen] = useState(false);
@@ -178,9 +180,19 @@ export default function ShiftsPage() {
 
     return (
       <div className="lp-shift-shell">
-        <header className="lp-shift-header">
-          <h1 className="lp-shift-title">Jadwal & Roster Shift</h1>
-          <p className="lp-shift-subtitle">Atur jadwal regu & pengajuan tukar shift</p>
+        <header className="lp-shift-topbar">
+          <button
+            type="button"
+            className="lp-shift-back"
+            aria-label="Kembali ke beranda"
+            onClick={() => navigate("/dashboard")}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </button>
+          <div className="lp-shift-titlewrap">
+            <h1 className="lp-shift-title">Jadwal & Roster Shift</h1>
+            <p className="lp-shift-subtitle">Atur jadwal regu & pengajuan tukar shift</p>
+          </div>
         </header>
 
         <div className="lp-shift-actions">
