@@ -342,3 +342,67 @@ button.lp-profile-menu-row { cursor:pointer; }
   bottom: calc(108px + env(safe-area-inset-bottom, 0px));
 }
 
+/* ============================================================
+   Notifikasi Approval: badge merah di kartu dashboard & tab Home.
+   ============================================================ */
+.lp-home-menu-card {
+  position: relative;
+}
+
+.lp-home-menu-card.is-attention {
+  border-color: #fca5a5;
+  box-shadow: 0 0 0 3px #fee2e2, 0 4px 12px rgba(220, 38, 38, 0.12);
+}
+
+.lp-home-menu-badge {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 3px #fff;
+  animation: lp-approval-pulse 1.8s ease-in-out infinite;
+}
+
+.lp-android-tab {
+  position: relative;
+}
+
+.lp-android-tab-badge {
+  position: absolute;
+  top: 0;
+  right: calc(50% - 26px);
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+@keyframes lp-approval-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+

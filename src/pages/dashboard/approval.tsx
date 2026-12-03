@@ -7,16 +7,22 @@ import {
   CalendarClock,
   Check,
   ChevronRight,
+  Clock3,
+  Eye,
   HandCoins,
   Inbox,
+  MapPin,
   ShieldAlert,
   Siren,
   UserCheck,
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import { formatTimestampTz } from "@/lib/format";
+import { Dialog } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 
 type Category = "all" | "kasbon" | "cuti" | "shift" | "insiden" | "sos";
 
@@ -30,6 +36,10 @@ interface KasbonRow {
   reason: string;
   status: string;
   created_at: string;
+  approved_amount?: number | null;
+  approved_installments?: number | null;
+  approved_by_name?: string;
+  approval_note?: string | null;
 }
 
 interface LeaveRow {
@@ -61,8 +71,20 @@ interface IncidentRow {
   status: string;
   site_name: string;
   reporter_name: string;
+  assignee_name?: string;
   chronology: string;
+  witnesses?: string;
+  photos_json?: string;
+  comments_json?: string;
+  lat?: number;
+  lng?: number;
   occurred_at: string;
+}
+
+interface IncidentComment {
+  author: string;
+  text: string;
+  at: string;
 }
 
 interface SosRow {
@@ -98,11 +120,28 @@ const leaveLabel = (t: string) => {
   return map[t] || t;
 };
 
+const parseJsonArray = <T,>(value?: string): T[] => {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+};
+
 export default function ApprovalPage() {
   const navigate = useNavigate();
   const { user, selectedCompanyId, selectedSiteId, timezone } = useAuth();
   const qc = useQueryClient();
   const [category, setCategory] = useState<Category>("all");
+  const [incidentView, setIncidentView] = useState<IncidentRow | null>(null);
+  const [kasbonDecision, setKasbonDecision] = useState<{
+    row: KasbonRow;
+    action: "approved" | "rejected";
+  } | null>(null);
+  const [approvedAmount, setApprovedAmount] = useState("");
+  const [approvedInstallments, setApprovedInstallments] = useState("1");
+  const [approvalNote, setApprovalNote] = useState("");
 
   const isApprover = Boolean(
     user && ["super_admin", "company_admin", "supervisor"].includes(user.role),
@@ -147,13 +186,10 @@ export default function ApprovalPage() {
     queryFn: () => apiFetch<{ sosAlerts: SosRow[] }>(companyParam("/api/monitoring/live")),
   });
 
-  const pendingKasbon = useMemo(
-    () =>
-      (kasbonQuery.data?.kasbons || []).filter((k) =>
-        ["pending", "supervisor_approved"].includes(k.status),
-      ),
-    [kasbonQuery.data],
-  );
+  const pendingKasbon = useMemo(() => {
+    const statuses = isSupervisor ? ["pending"] : ["pending", "supervisor_approved"];
+    return (kasbonQuery.data?.kasbons || []).filter((k) => statuses.includes(k.status));
+  }, [kasbonQuery.data, isSupervisor]);
   const pendingLeaves = useMemo(
     () => (attendanceQuery.data?.leaves || []).filter((l) => l.status === "pending"),
     [attendanceQuery.data],
@@ -200,18 +236,49 @@ export default function ApprovalPage() {
       qc.invalidateQueries({ queryKey: ["shifts"] });
       qc.invalidateQueries({ queryKey: ["incidents"] });
       qc.invalidateQueries({ queryKey: ["monitoring-live"] });
+      qc.invalidateQueries({ queryKey: ["approval-summary"] });
     },
   });
 
   const busy = action.isPending;
 
-  const approveKasbon = (id: number) =>
-    action.mutate({
-      path: `/api/kasbon/${id}`,
-      body: { status: canFinalKasbon ? "approved" : "supervisor_approved" },
-    });
-  const rejectKasbon = (id: number) =>
-    action.mutate({ path: `/api/kasbon/${id}`, body: { status: "rejected" } });
+  const openKasbonApproval = (
+    row: KasbonRow,
+    decision: "approved" | "rejected",
+  ) => {
+    setKasbonDecision({ row, action: decision });
+    setApprovedAmount(String(row.approved_amount || row.amount));
+    setApprovedInstallments(String(row.approved_installments || row.installments || 1));
+    setApprovalNote("");
+  };
+
+  const kasbonNominal = Math.max(
+    0,
+    Math.min(Number(approvedAmount) || 0, kasbonDecision?.row.amount || 0),
+  );
+  const kasbonTenor = Math.max(1, Math.min(Number(approvedInstallments) || 1, 24));
+  const kasbonPerPeriod = kasbonTenor > 0 ? Math.ceil(kasbonNominal / kasbonTenor) : 0;
+
+  const submitKasbonApproval = () => {
+    if (!kasbonDecision) return;
+    const isApprove = kasbonDecision.action === "approved";
+    action.mutate(
+      {
+        path: `/api/kasbon/${kasbonDecision.row.id}`,
+        body: {
+          status: isApprove
+            ? canFinalKasbon
+              ? "approved"
+              : "supervisor_approved"
+            : "rejected",
+          approvedAmount: isApprove ? kasbonNominal : undefined,
+          approvedInstallments: isApprove ? kasbonTenor : undefined,
+          note: approvalNote.trim() || undefined,
+        },
+      },
+      { onSuccess: () => setKasbonDecision(null) },
+    );
+  };
 
   const decideLeave = (id: number, status: "approved" | "rejected") =>
     action.mutate({ path: `/api/leaves/${id}`, body: { status } });
@@ -421,17 +488,31 @@ export default function ApprovalPage() {
                   <p className="mt-1 text-[11px] text-[var(--lp-ink-soft)]">
                     {formatTimestampTz(k.created_at, timezone)}
                   </p>
-                  {isSupervisor && k.status === "supervisor_approved" && !canFinalKasbon ? (
-                    <p className="mt-2 text-xs text-[var(--lp-ink-soft)]">
-                      Menunggu persetujuan final HRD/Admin.
+                  {Number(k.approved_amount || 0) > 0 ? (
+                    <p className="mt-1 text-xs font-medium text-emerald-700">
+                      Disetujui atasan: {rupiah(Number(k.approved_amount))} (
+                      {Number(k.approved_installments) || k.installments}× angsuran)
                     </p>
-                  ) : (
-                    approveReject(
-                      () => approveKasbon(k.id),
-                      () => rejectKasbon(k.id),
-                      canFinalKasbon ? "Setujui" : "ACC Atasan",
-                    )
-                  )}
+                  ) : null}
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => openKasbonApproval(k, "approved")}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      <Check className="h-4 w-4" />{" "}
+                      {canFinalKasbon ? "Setujui" : "ACC Atasan"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => openKasbonApproval(k, "rejected")}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
+                    >
+                      <X className="h-4 w-4" /> Tolak
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -527,7 +608,14 @@ export default function ApprovalPage() {
                     </span>
                   </div>
                   <p className="mt-1 line-clamp-2 text-sm text-[var(--lp-ink-soft)]">{i.chronology}</p>
-                  <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIncidentView(i)}
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--lp-navy)] bg-[var(--lp-surface)] px-3 py-2 text-sm font-semibold text-[var(--lp-navy)] hover:bg-[var(--lp-line-soft)]"
+                  >
+                    <Eye className="h-4 w-4" /> Lihat Kronologi
+                  </button>
+                  <div className="mt-2 flex gap-2">
                     {i.status === "dilaporkan" ? (
                       <button
                         type="button"
@@ -566,6 +654,256 @@ export default function ApprovalPage() {
           <p className="text-sm text-[var(--lp-ink-soft)]">Tidak ada yang menunggu persetujuan.</p>
         </div>
       ) : null}
+
+      {/* Dialog persetujuan kasbon: pilih nominal & tenor seperti di halaman Kasbon. */}
+      <Dialog
+        open={Boolean(kasbonDecision)}
+        onOpenChange={(open) => {
+          if (!open) setKasbonDecision(null);
+        }}
+        title={
+          kasbonDecision?.action === "approved"
+            ? canFinalKasbon
+              ? "Setujui Kasbon"
+              : "ACC Kasbon Atasan"
+            : "Tolak Kasbon"
+        }
+        description={
+          kasbonDecision
+            ? `${kasbonDecision.row.full_name}: ${rupiah(kasbonDecision.row.amount)} (${kasbonDecision.row.installments}× angsuran)`
+            : ""
+        }
+      >
+        {kasbonDecision ? (
+          <div className="space-y-3">
+            {kasbonDecision.action === "approved" ? (
+              <>
+                <label className="block text-sm font-medium text-[var(--lp-ink)]">
+                  Nominal yang Disetujui (Rp)
+                  <Input
+                    type="number"
+                    min="1"
+                    max={kasbonDecision.row.amount}
+                    value={approvedAmount}
+                    onChange={(e) => setApprovedAmount(e.target.value)}
+                    className="mt-1"
+                  />
+                </label>
+                <p className="text-xs text-[var(--lp-ink-soft)]">
+                  Nominal dapat dikurangi, maksimal sesuai pengajuan{" "}
+                  {rupiah(kasbonDecision.row.amount)}.
+                </p>
+                <label className="block text-sm font-medium text-[var(--lp-ink)]">
+                  Jumlah Cicilan / Tenor yang Disetujui
+                  <Input
+                    type="number"
+                    min="1"
+                    max="24"
+                    value={approvedInstallments}
+                    onChange={(e) => setApprovedInstallments(e.target.value)}
+                    className="mt-1"
+                  />
+                </label>
+                <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-line-soft)] p-3 text-sm text-[var(--lp-ink)]">
+                  <div>
+                    Nominal disetujui: <b>{rupiah(kasbonNominal)}</b>
+                  </div>
+                  <div>
+                    Tenor disetujui: <b>{kasbonTenor}×</b>
+                  </div>
+                  <div>
+                    Estimasi potongan per periode: <b>{rupiah(kasbonPerPeriod)}</b>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-[var(--lp-ink-soft)]">
+                Pengajuan akan ditolak dan tidak masuk potongan payroll.
+              </p>
+            )}
+            <label className="block text-sm font-medium text-[var(--lp-ink)]">
+              Catatan persetujuan (opsional)
+              <textarea
+                value={approvalNote}
+                onChange={(e) => setApprovalNote(e.target.value)}
+                placeholder="Contoh: Disetujui sebagian sesuai plafon"
+                className="mt-1 w-full rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-2 text-sm"
+                rows={3}
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setKasbonDecision(null)}
+                className="rounded-lg border border-[var(--lp-line)] px-3 py-2 text-sm font-semibold text-[var(--lp-ink)] hover:bg-[var(--lp-line-soft)]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={
+                  busy ||
+                  (kasbonDecision.action === "approved" &&
+                    (kasbonNominal < 1 || kasbonTenor < 1))
+                }
+                onClick={submitKasbonApproval}
+                className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {busy
+                  ? "Menyimpan..."
+                  : kasbonDecision.action === "approved"
+                    ? "Simpan Persetujuan"
+                    : "Tolak Pengajuan"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Dialog>
+
+      {/* Dialog kronologi insiden lengkap (bukan hanya tombol approval). */}
+      <Dialog
+        open={Boolean(incidentView)}
+        onOpenChange={(open) => {
+          if (!open) setIncidentView(null);
+        }}
+        title={
+          incidentView
+            ? `Kronologi Insiden #${incidentView.id}`
+            : "Kronologi Insiden"
+        }
+        description={
+          incidentView
+            ? `${incidentView.title} - ${incidentView.site_name}`
+            : "Detail kejadian dan tindak lanjut."
+        }
+        maxWidthClass="max-w-2xl"
+        panelClassName="border-slate-200 bg-white text-slate-900"
+      >
+        {incidentView ? (
+          <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  incidentView.status === "selesai" ||
+                  incidentView.status === "ditutup"
+                    ? "bg-emerald-100 text-emerald-700"
+                    : incidentView.status === "diproses"
+                      ? "bg-amber-100 text-amber-700"
+                      : "bg-red-100 text-red-700"
+                }`}
+              >
+                {incidentView.status === "selesai"
+                  ? "Selesai"
+                  : incidentView.status === "ditutup"
+                    ? "Ditutup"
+                    : incidentView.status === "diproses"
+                      ? "Diproses"
+                      : "Dilaporkan"}
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                  incidentView.severity === "critical" ||
+                  incidentView.severity === "high"
+                    ? "bg-red-100 text-red-700"
+                    : incidentView.severity === "medium"
+                      ? "bg-amber-100 text-amber-700"
+                      : "bg-slate-100 text-slate-700"
+                }`}
+              >
+                {incidentView.severity || "medium"}
+              </span>
+              <span className="text-xs text-slate-500">
+                {incidentView.category} ·{" "}
+                {formatTimestampTz(incidentView.occurred_at, timezone)}
+              </span>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-3">
+              <h3 className="mb-1 font-semibold text-slate-900">
+                Kronologi Kejadian
+              </h3>
+              <p className="whitespace-pre-wrap leading-relaxed text-slate-700">
+                {incidentView.chronology || "Kronologi belum diisi."}
+              </p>
+            </div>
+
+            <div className="grid gap-2 text-xs sm:grid-cols-2">
+              <p className="text-slate-500">
+                <strong className="text-slate-900">Pelapor:</strong>{" "}
+                {incidentView.reporter_name}
+              </p>
+              <p className="text-slate-500">
+                <strong className="text-slate-900">Saksi:</strong>{" "}
+                {incidentView.witnesses || "-"}
+              </p>
+              <p className="flex items-center gap-1 text-slate-500">
+                <MapPin className="h-3.5 w-3.5" />
+                <strong className="text-slate-900">GPS:</strong>{" "}
+                {typeof incidentView.lat === "number" &&
+                typeof incidentView.lng === "number"
+                  ? `${incidentView.lat.toFixed(5)}, ${incidentView.lng.toFixed(5)}`
+                  : "-"}
+              </p>
+              <p className="text-slate-500">
+                <strong className="text-slate-900">Petugas:</strong>{" "}
+                {incidentView.assignee_name || "-"}
+              </p>
+            </div>
+
+            {parseJsonArray<string>(incidentView.photos_json).length ? (
+              <div>
+                <h3 className="mb-2 font-semibold text-slate-900">Foto Bukti</h3>
+                <div className="flex flex-wrap gap-2">
+                  {parseJsonArray<string>(incidentView.photos_json).map(
+                    (src, index) => (
+                      <img
+                        key={`${src}-${index}`}
+                        src={mediaUrl(src)}
+                        alt={`Bukti insiden ${incidentView.id}`}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="h-24 w-36 rounded-lg border border-slate-200 object-cover"
+                      />
+                    ),
+                  )}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="border-t border-slate-200 pt-3">
+              <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-slate-900">
+                <Clock3 className="h-4 w-4" /> Riwayat Tindak Lanjut
+              </h3>
+              {parseJsonArray<IncidentComment>(incidentView.comments_json).length ? (
+                <div className="space-y-2">
+                  {parseJsonArray<IncidentComment>(
+                    incidentView.comments_json,
+                  ).map((comment, index) => (
+                    <div
+                      key={`${comment.at}-${index}`}
+                      className="rounded-md border border-slate-200 bg-slate-50 p-2 text-xs"
+                    >
+                      <div className="flex flex-wrap justify-between gap-1">
+                        <strong className="text-slate-900">
+                          {comment.author}
+                        </strong>
+                        <span className="text-slate-500">{comment.at}</span>
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap text-slate-700">
+                        {comment.text}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  Belum ada catatan tindak lanjut.
+                </p>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </Dialog>
 
       <p className="pt-2 text-center text-xs text-[var(--lp-ink-soft)]">Cakra Guard™</p>
     </div>

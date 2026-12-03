@@ -1636,6 +1636,10 @@ async function startServer() {
         endDate,
         String(reason).trim(),
       );
+    broadcastToCompany(companyId, "approval:new", {
+      type: "cuti",
+      id: result.lastInsertRowid,
+    });
     res.status(201).json({ id: result.lastInsertRowid });
   });
 
@@ -1929,6 +1933,10 @@ async function startServer() {
       title,
       severity,
     });
+    broadcastToCompany(companyId, "approval:new", {
+      type: "insiden",
+      id: result.lastInsertRowid,
+    });
     res.status(201).json({ id: result.lastInsertRowid });
   });
 
@@ -1996,6 +2004,83 @@ async function startServer() {
     );
     res.status(201).json({ comments });
   });
+
+  // ==================== APPROVAL SUMMARY ====================
+  // Satu endpoint ringan untuk badge & notifikasi menu Approval.
+  app.get(
+    "/api/approvals/summary",
+    requireAuth,
+    requireRole("super_admin", "company_admin", "supervisor"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const siteId = req.query.siteId ? Number(req.query.siteId) : null;
+      const siteArgs = siteId ? [companyId, siteId] : [companyId];
+      const readCount = (row: { count?: number } | undefined) => Number(row?.count || 0);
+
+      // Supervisor hanya perlu melihat kasbon yang belum ia setujui.
+      // Admin/HRD melihat kasbon pending + yang sudah di-ACC atasan.
+      const kasbonStatuses =
+        req.user!.role === "supervisor"
+          ? ["pending"]
+          : ["pending", "supervisor_approved"];
+      const kasbonPlaceholders = kasbonStatuses.map(() => "?").join(", ");
+      const kasbon = readCount(
+        db
+          .prepare(
+            `SELECT COUNT(*) as count FROM cash_advances
+             WHERE company_id = ? AND status IN (${kasbonPlaceholders})`,
+          )
+          .get(companyId, ...kasbonStatuses) as { count?: number } | undefined,
+      );
+
+      const cuti = readCount(
+        db
+          .prepare(
+            `SELECT COUNT(*) as count FROM leave_requests
+             WHERE company_id = ? AND status = 'pending' ${siteId ? "AND site_id = ?" : ""}`,
+          )
+          .get(...siteArgs) as { count?: number } | undefined,
+      );
+
+      const shift = readCount(
+        db
+          .prepare(
+            `SELECT COUNT(*) as count FROM shift_swaps
+             WHERE company_id = ? AND status = 'pending'`,
+          )
+          .get(companyId) as { count?: number } | undefined,
+      );
+
+      const insiden = readCount(
+        db
+          .prepare(
+            `SELECT COUNT(*) as count FROM incidents
+             WHERE company_id = ? AND status IN ('dilaporkan','diproses')
+             ${siteId ? "AND site_id = ?" : ""}`,
+          )
+          .get(...siteArgs) as { count?: number } | undefined,
+      );
+
+      const sos = readCount(
+        db
+          .prepare(
+            `SELECT COUNT(*) as count FROM sos_alerts
+             WHERE company_id = ? AND status IN ('active','acknowledged','en_route')
+             ${siteId ? "AND site_id = ?" : ""}`,
+          )
+          .get(...siteArgs) as { count?: number } | undefined,
+      );
+
+      res.json({
+        kasbon,
+        cuti,
+        shift,
+        insiden,
+        sos,
+        total: kasbon + cuti + shift + insiden + sos,
+      });
+    },
+  );
 
   // ==================== CHAT ====================
   app.get("/api/chat/rooms", requireAuth, (req: AuthenticatedRequest, res) => {
@@ -2167,6 +2252,10 @@ async function startServer() {
          VALUES (?, ?, ?, ?, ?)`,
       )
       .run(companyId, req.user!.id, Number(targetUserId), Number(rosterId), String(reason));
+    broadcastToCompany(companyId, "approval:new", {
+      type: "tukar_shift",
+      id: result.lastInsertRowid,
+    });
     res.status(201).json({ id: result.lastInsertRowid });
   });
 
@@ -2532,6 +2621,10 @@ async function startServer() {
          VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
       )
       .run(companyId, req.user!.id, amt, inst, amt, String(reason || "Keperluan mendesak"));
+    broadcastToCompany(companyId, "approval:new", {
+      type: "kasbon",
+      id: result.lastInsertRowid,
+    });
     res.status(201).json({ id: result.lastInsertRowid });
   });
 

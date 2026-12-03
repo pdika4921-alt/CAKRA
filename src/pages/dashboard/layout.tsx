@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ChartColumn,
@@ -17,6 +18,11 @@ import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS } from "@/lib/dashboard-nav";
 import { ROLE_LABELS, type IndonesiaTimezone } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { triggerSosFromDevice } from "@/lib/sos";
+import {
+  unlockApprovalAudio,
+  useApprovalAlerts,
+  useApprovalSummary,
+} from "@/lib/use-approval-summary";
 import { useSosAlarmSound } from "@/lib/use-sos-alarm";
 import { useWs } from "@/lib/ws-context";
 
@@ -86,11 +92,13 @@ export default function DashboardLayout() {
   } = useAuth();
   const {
     connected,
+    lastEvent,
     activeSosBanner,
     sosAlarm,
     dismissSosBanner,
     setSosAlarmStatus,
   } = useWs();
+  const qc = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
   const isSosMapPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/monitoring";
@@ -121,6 +129,27 @@ export default function DashboardLayout() {
     user?.role ?? "",
   );
   useSosAlarmSound(Boolean(sosAlarm && sosAlarm.status === "active"), sosAlarm?.id);
+  const approvalQuery = useApprovalSummary();
+  useApprovalAlerts(
+    approvalQuery.summary,
+    approvalQuery.isSuccess,
+    approvalQuery.isApprover,
+  );
+
+  // Autoplay browser/WebView butuh gesture pengguna sebelum audio diizinkan.
+  useEffect(() => {
+    if (!approvalQuery.isApprover) return;
+    const unlock = () => unlockApprovalAudio();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("touchstart", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchstart", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [approvalQuery.isApprover]);
+
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
@@ -142,6 +171,19 @@ export default function DashboardLayout() {
   const currentTitle = IS_ANDROID_BUILD
     ? activeNavItem?.androidLabel || "Dashboard"
     : activeNavItem?.mobileLabel || "Dashboard";
+
+  // Begitu ada pengajuan baru (lewat WebSocket), badge & nada notifikasi
+  // langsung diperbarui tanpa menunggu polling 30 detik.
+  useEffect(() => {
+    if (!lastEvent) return;
+    if (
+      ["approval:new", "incident:created", "sos:triggered", "sos:updated"].includes(
+        lastEvent.event,
+      )
+    ) {
+      qc.invalidateQueries({ queryKey: ["approval-summary"] });
+    }
+  }, [lastEvent, qc]);
 
   useEffect(() => {
     if (!mobileNavOpen) return;
@@ -268,6 +310,11 @@ export default function DashboardLayout() {
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="truncate">{item.label}</span>
+                  {item.to === "/dashboard/approval" && approvalQuery.summary.total > 0 ? (
+                    <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">
+                      {approvalQuery.summary.total}
+                    </span>
+                  ) : null}
                 </Link>
               );
             })}
@@ -353,6 +400,11 @@ export default function DashboardLayout() {
                     >
                       <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
                       <span className="truncate">{item.mobileLabel}</span>
+                      {item.to === "/dashboard/approval" && approvalQuery.summary.total > 0 ? (
+                        <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white">
+                          {approvalQuery.summary.total}
+                        </span>
+                      ) : null}
                     </Link>
                   );
                 })}
@@ -673,6 +725,14 @@ export default function DashboardLayout() {
                 >
                   <Icon aria-hidden="true" />
                   <span>{tab.label}</span>
+                  {tab.to === "/dashboard" && approvalQuery.summary.total > 0 ? (
+                    <span
+                      className="lp-android-tab-badge"
+                      aria-label={`${approvalQuery.summary.total} approval menunggu`}
+                    >
+                      {approvalQuery.summary.total}
+                    </span>
+                  ) : null}
                 </Link>
               );
             })}

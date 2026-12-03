@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, ChevronDown, Clock3, FileText, Plus, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Clock3, FileText, Plus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -51,13 +51,6 @@ export default function KasbonPage() {
   const [note, setNote] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  // Approval dialog
-  const [approvalTarget, setApprovalTarget] = useState<KasbonRow | null>(null);
-  const [approvalAction, setApprovalAction] = useState<"approved" | "rejected">("approved");
-  const [approvedAmount, setApprovedAmount] = useState("");
-  const [approvedInstallments, setApprovedInstallments] = useState("1");
-  const [approvalNote, setApprovalNote] = useState("");
-
   const { data } = useQuery({
     queryKey: ["kasbon", selectedCompanyId],
     queryFn: () =>
@@ -96,57 +89,12 @@ export default function KasbonPage() {
     },
   });
 
-  const update = useMutation({
-    mutationFn: (v: {
-      id: number;
-      status: string;
-      approvedAmount?: number;
-      approvedInstallments?: number;
-      note?: string;
-    }) =>
-      apiFetch(`/api/kasbon/${v.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          status: v.status,
-          approvedAmount: v.approvedAmount,
-          approvedInstallments: v.approvedInstallments,
-          note: v.note,
-        }),
-      }),
-    onSuccess: () => {
-      setApprovalTarget(null);
-      qc.invalidateQueries({ queryKey: ["kasbon"] });
-      qc.invalidateQueries({ queryKey: ["payroll"] });
-    },
-  });
-
-  const canApprove = ["super_admin", "company_admin", "supervisor"].includes(user?.role || "");
+  const canApproveKasbon = ["super_admin", "company_admin", "supervisor"].includes(
+    user?.role || "",
+  );
   const rows = data?.kasbons || [];
   const submit = () => {
     if (!validation && reason.trim()) create.mutate();
-  };
-
-  const openApproval = (row: KasbonRow, action: "approved" | "rejected") => {
-    setApprovalTarget(row);
-    setApprovalAction(action);
-    setApprovedAmount(String(row.approved_amount || row.amount));
-    setApprovedInstallments(String(row.approved_installments || row.installments || 1));
-    setApprovalNote("");
-  };
-
-  const approvalNominal = Math.max(0, Math.min(Number(approvedAmount) || 0, approvalTarget?.amount || 0));
-  const approvalTenor = Math.max(1, Math.min(Number(approvedInstallments) || 1, 24));
-  const installmentPerPeriod = approvalTenor > 0 ? Math.ceil(approvalNominal / approvalTenor) : 0;
-
-  const submitApproval = () => {
-    if (!approvalTarget) return;
-    update.mutate({
-      id: approvalTarget.id,
-      status: approvalAction,
-      approvedAmount: approvalAction === "approved" ? approvalNominal : undefined,
-      approvedInstallments: approvalAction === "approved" ? approvalTenor : undefined,
-      note: approvalNote.trim() || undefined,
-    });
   };
 
   return (
@@ -182,6 +130,23 @@ export default function KasbonPage() {
       <button className="lp-kasbon-primary" type="button" onClick={() => setOpen(true)}>
         <Plus /> Ajukan Kasbon
       </button>
+
+      {canApproveKasbon ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">Persetujuan kasbon ada di menu Approval</p>
+          <p className="mt-1 text-xs">
+            Agar tidak dobel, tombol setujui/tolak dipindahkan ke menu Approval.
+            Di sana atasan dapat memilih nominal dan tenor yang disetujui.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard/approval")}
+            className="mt-2 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+          >
+            Buka Menu Approval
+          </button>
+        </div>
+      ) : null}
 
       {rows.length ? (
         <section className="lp-kasbon-history">
@@ -231,20 +196,6 @@ export default function KasbonPage() {
                       </p>
                       {k.approved_by_name ? (
                         <small>Diverifikasi oleh {k.approved_by_name}</small>
-                      ) : null}
-                      {canApprove && k.status === "pending" ? (
-                        <div className="lp-kasbon-actions">
-                          <Button size="sm" onClick={() => openApproval(k, "approved")}>
-                            <Check /> Setujui
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => openApproval(k, "rejected")}
-                          >
-                            <X /> Tolak
-                          </Button>
-                        </div>
                       ) : null}
                     </div>
                   </article>
@@ -317,85 +268,6 @@ export default function KasbonPage() {
             </Button>
             <Button onClick={submit} disabled={Boolean(validation) || !reason || create.isPending}>
               {create.isPending ? "Mengirim..." : "Ajukan Sekarang"}
-            </Button>
-          </div>
-        </div>
-      </Dialog>
-
-      <Dialog
-        open={Boolean(approvalTarget)}
-        onOpenChange={(v) => !v && setApprovalTarget(null)}
-        title={approvalAction === "approved" ? "Setujui Kasbon" : "Tolak Kasbon"}
-        description={
-          approvalTarget
-            ? `Pengajuan ${approvalTarget.full_name}: ${formatRupiah(approvalTarget.amount)} (${approvalTarget.installments}x cicilan)`
-            : ""
-        }
-      >
-        <div className="lp-kasbon-form space-y-3">
-          {approvalAction === "approved" ? (
-            <>
-              <label>
-                Nominal yang Disetujui (Rp)
-                <Input
-                  type="number"
-                  min="1"
-                  max={approvalTarget?.amount || 0}
-                  value={approvedAmount}
-                  onChange={(e) => setApprovedAmount(e.target.value)}
-                />
-              </label>
-              <p className="text-xs text-[var(--lp-ink-soft)]">
-                Nominal disetujui dapat dikurangi, maksimal sesuai nominal pengajuan{" "}
-                {formatRupiah(approvalTarget?.amount || 0)}.
-              </p>
-              <label>
-                Jumlah Cicilan / Tenor yang Disetujui
-                <Input
-                  type="number"
-                  min="1"
-                  max="24"
-                  value={approvedInstallments}
-                  onChange={(e) => setApprovedInstallments(e.target.value)}
-                />
-              </label>
-              <div className="rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] p-3 text-sm">
-                <div>Nominal disetujui: <b>{formatRupiah(approvalNominal)}</b></div>
-                <div>Tenor disetujui: <b>{approvalTenor}x</b></div>
-                <div>
-                  Estimasi potongan per periode: <b>{formatRupiah(installmentPerPeriod)}</b>
-                </div>
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-[var(--lp-ink-soft)]">
-              Pengajuan akan ditolak dan tidak masuk potongan payroll.
-            </p>
-          )}
-          <label>
-            Catatan persetujuan (opsional)
-            <textarea
-              value={approvalNote}
-              onChange={(e) => setApprovalNote(e.target.value)}
-              placeholder="Contoh: Disetujui sebagian sesuai plafon"
-            />
-          </label>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setApprovalTarget(null)}>
-              Batal
-            </Button>
-            <Button
-              onClick={submitApproval}
-              disabled={
-                update.isPending ||
-                (approvalAction === "approved" && (approvalNominal < 1 || approvalTenor < 1))
-              }
-            >
-              {update.isPending
-                ? "Menyimpan..."
-                : approvalAction === "approved"
-                  ? "Simpan Persetujuan"
-                  : "Tolak Pengajuan"}
             </Button>
           </div>
         </div>

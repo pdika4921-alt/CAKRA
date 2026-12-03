@@ -31,6 +31,7 @@ import { ALL_ROLES } from "@/lib/dashboard-nav";
 import { downloadCsv } from "@/lib/file-export";
 import { formatRupiah, formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useApprovalSummary } from "@/lib/use-approval-summary";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import AttendanceIncidentDistribution from "@/components/dashboard/attendance-incident-distribution";
@@ -61,6 +62,7 @@ interface OverviewResponse {
 function AndroidOverview({ data }: { data?: OverviewResponse }) {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const approval = useApprovalSummary();
   const online = data ? `${data.kpis.onlineGuards}/${data.kpis.guardCount}` : "–/–";
   const compliance = data ? `${data.kpis.patrolCompliancePct}%` : "–";
 
@@ -175,12 +177,27 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
         <div className="lp-home-menu-grid">
           {secondaryActions.map((action) => {
             const Icon = action.icon;
+            const pending = action.to === "/dashboard/approval" ? approval.summary.total : 0;
             return (
-              <Link key={action.to} to={action.to} className="lp-android-menu-card lp-home-menu-card">
+              <Link
+                key={action.to}
+                to={action.to}
+                className={`lp-android-menu-card lp-home-menu-card ${
+                  pending > 0 ? "is-attention" : ""
+                }`}
+              >
                 <span className="lp-android-menu-icon lp-home-menu-icon" aria-hidden="true">
                   {action.iconImage ? <img src={action.iconImage} alt="" /> : <Icon />}
                 </span>
                 <span className="lp-android-menu-label">{action.label}</span>
+                {pending > 0 ? (
+                  <span
+                    className="lp-home-menu-badge"
+                    aria-label={`${pending} approval menunggu`}
+                  >
+                    {pending}
+                  </span>
+                ) : null}
               </Link>
             );
           })}
