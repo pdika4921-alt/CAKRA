@@ -1556,7 +1556,7 @@ export default function MonitoringPage() {
                 Eskalasi otomatis berjalan jika tidak direspons dalam batas menit site.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-2">
               {sortedSosAlerts.map((sos) => (
                   <div
                     key={sos.id}
