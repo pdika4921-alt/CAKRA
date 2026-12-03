@@ -20,6 +20,7 @@ interface WsContextValue {
   lastEvent: WsEventMessage | null;
   activeSosBanner: {
     id: number;
+    ticket_no?: string | null;
     guard_name: string;
     site_name: string;
     escalation_level: number;

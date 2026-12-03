@@ -635,7 +635,9 @@ export default function DashboardLayout() {
                 <strong className="font-semibold">
                   {IS_ANDROID_BUILD
                     ? `SOS aktif · Lv ${activeSosBanner.escalation_level}`
-                    : `Alarm SOS aktif (eskalasi level ${activeSosBanner.escalation_level})`}
+                    : `Alarm SOS${
+                        activeSosBanner.ticket_no ? ` ${activeSosBanner.ticket_no}` : ""
+                      } aktif (eskalasi level ${activeSosBanner.escalation_level})`}
                 </strong>{" "}
                 — {activeSosBanner.guard_name} di {activeSosBanner.site_name}
                 {activeSosBanner.note ? ` · ${activeSosBanner.note}` : ""}

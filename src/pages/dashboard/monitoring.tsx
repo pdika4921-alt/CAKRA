@@ -121,6 +121,7 @@ interface MonitoringResponse {
   }>;
   sosAlerts: Array<{
     id: number;
+    ticket_no?: string | null;
     guard_name: string;
     guard_phone: string;
     site_name: string;
@@ -242,14 +243,121 @@ export default function MonitoringPage() {
   });
   const [sosTicketId, setSosTicketId] = useState<number | null>(null);
 
-  const sosTicket =
-    sosTicketId !== null ? data?.sosAlerts.find((s) => s.id === sosTicketId) ?? null : null;
+  // Web SOS queue: server-side search/filter/pagination states
+  const [sosSearch, setSosSearch] = useState("");
+  const [debouncedSosSearch, setDebouncedSosSearch] = useState("");
+  const [sosStatusFilter, setSosStatusFilter] = useState("all");
+  const [sosDateFrom, setSosDateFrom] = useState("");
+  const [sosDateTo, setSosDateTo] = useState("");
+  const [sosPage, setSosPage] = useState(1);
+  const [sosPageSize] = useState(10);
 
-  const sortedSosAlerts = [...(data?.sosAlerts ?? [])].sort(
-    (a, b) =>
-      Number(a.status === "resolved") - Number(b.status === "resolved") ||
-      new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSosSearch(sosSearch);
+      setSosPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [sosSearch]);
+
+  const sosAlertsQuery = useQuery({
+    queryKey: [
+      "sos-alerts-paginated",
+      selectedSiteId,
+      debouncedSosSearch,
+      sosStatusFilter,
+      sosDateFrom,
+      sosDateTo,
+      sosPage,
+      sosPageSize,
+    ],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (selectedSiteId) params.set("site_id", String(selectedSiteId));
+      if (debouncedSosSearch) params.set("q", debouncedSosSearch);
+      if (sosStatusFilter && sosStatusFilter !== "all") params.set("status", sosStatusFilter);
+      if (sosDateFrom) params.set("from", sosDateFrom);
+      if (sosDateTo) params.set("to", sosDateTo);
+      params.set("page", String(sosPage));
+      params.set("page_size", String(sosPageSize));
+      return apiFetch<{
+        items: Array<any>;
+        total: number;
+        page: number;
+        page_size: number;
+        total_pages: number;
+      }>(`/api/sos/alerts?${params.toString()}`);
+    },
+    enabled: !IS_ANDROID_BUILD,
+    refetchInterval: 10000,
+  });
+
+  // Simpan referensi marker SOS untuk disorot saat baris dipilih
+  const sosMarkersRef = useRef<globalThis.Map<number, { openPopup: () => unknown }>>(
+    new globalThis.Map(),
   );
+  const sosFocusRef = useRef<L.CircleMarker | null>(null);
+
+  const focusSosOnMap = (sos: {
+    id: number;
+    lat: number;
+    lng: number;
+    guard_name?: string;
+    site_name?: string;
+    ticket_no?: string | null;
+  }) => {
+    setSosTicketId(sos.id);
+    if (mapRef.current) {
+      mapRef.current.flyTo([sos.lat, sos.lng], 17, { duration: 0.8 });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    const marker = sosMarkersRef.current.get(sos.id);
+    if (marker) {
+      sosFocusRef.current?.remove();
+      sosFocusRef.current = null;
+      marker.openPopup();
+      return;
+    }
+    // Baris riwayat di luar 20 marker terakhir: buat penanda sementara.
+    if (mapRef.current) {
+      sosFocusRef.current?.remove();
+      sosFocusRef.current = L.circleMarker([sos.lat, sos.lng], {
+        radius: 16,
+        color: "#ffffff",
+        weight: 3,
+        fillColor: "#D9532C",
+        fillOpacity: 0.55,
+      })
+        .bindPopup(
+          `<strong>SOS</strong><br/>${sos.guard_name ?? ""}${
+            sos.site_name ? ` (${sos.site_name})` : ""
+          }<br/><span style="font-family:monospace;font-size:12px">${sos.ticket_no ?? `#${sos.id}`}</span>`,
+        )
+        .addTo(mapRef.current)
+        .openPopup();
+    }
+  };
+
+  // Bonus: tempel nomor tiket penuh di kolom cari -> langsung sorot SOS tersebut
+  useEffect(() => {
+    if (IS_ANDROID_BUILD) return;
+    const term = debouncedSosSearch.trim().toUpperCase();
+    if (!/^SOS-\d{8}-\d{4}$/.test(term)) return;
+    const item = sosAlertsQuery.data?.items?.find(
+      (s: any) => String(s.ticket_no || "").toUpperCase() === term,
+    );
+    if (item && mapRef.current) {
+      focusSosOnMap(item);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedSosSearch, sosAlertsQuery.data]);
+
+  const sosTicket =
+    sosTicketId !== null
+      ? data?.sosAlerts.find((s) => s.id === sosTicketId) ??
+        sosAlertsQuery.data?.items?.find((s: any) => s.id === sosTicketId) ??
+        null
+      : null;
 
   const shareMyLocation = async () => {
     setLocationLoading(true);
@@ -495,9 +603,11 @@ export default function MonitoringPage() {
         .addTo(group);
     }
 
-    for (const sos of data.sosAlerts.filter((s) => s.status !== "resolved")) {
+    for (const sos of data.sosAlerts) {
       if (IS_ANDROID_BUILD) {
-        L.marker([sos.lat, sos.lng], {
+        // APK tetap hanya menampilkan SOS yang belum selesai.
+        if (sos.status === "resolved") continue;
+        const marker = L.marker([sos.lat, sos.lng], {
           icon: L.divIcon({
             className: "lp-tactical-sos",
             html: `<span>!</span>`,
@@ -507,23 +617,27 @@ export default function MonitoringPage() {
           }),
         })
           .bindPopup(
-            `<strong>SOS DANGER</strong><br/>${sos.guard_name} · ${sos.site_name}`,
+            `<strong>SOS DANGER</strong><br/>${sos.guard_name} · ${sos.site_name}<br/><span style="font-family:monospace;font-size:12px">${sos.ticket_no ?? ""}</span>`,
             TACTICAL_POPUP_OPTIONS,
           )
           .addTo(group);
+        sosMarkersRef.current.set(sos.id, marker);
         continue;
       }
-      L.circleMarker([sos.lat, sos.lng], {
-        radius: 12,
-        color: palette.alert,
-        fillColor: palette.alert,
-        fillOpacity: 0.95,
-        weight: 3,
+      // Web: riwayat selesai tetap punya marker agar baris riwayat bisa disorot.
+      const isResolved = sos.status === "resolved";
+      const marker = L.circleMarker([sos.lat, sos.lng], {
+        radius: isResolved ? 8 : 12,
+        color: isResolved ? palette.safe : palette.alert,
+        fillColor: isResolved ? palette.safe : palette.alert,
+        fillOpacity: isResolved ? 0.7 : 0.95,
+        weight: isResolved ? 2 : 3,
       })
         .bindPopup(
-          `<strong>SOS AKTIF</strong><br/>${sos.guard_name} (${sos.site_name})`,
+          `<strong>${isResolved ? "SOS SELESAI" : "SOS AKTIF"}</strong><br/>${sos.guard_name} (${sos.site_name})<br/><span style="font-family:monospace;font-size:12px">${sos.ticket_no ?? ""}</span>`,
         )
         .addTo(group);
+      sosMarkersRef.current.set(sos.id, marker);
     }
 
     for (const g of data.guards) {
@@ -1264,16 +1378,18 @@ export default function MonitoringPage() {
         className={
           IS_ANDROID_BUILD
             ? "lp-android-monitoring-body"
-            : "grid grid-cols-1 lg:grid-cols-12 gap-5"
+            : "space-y-6"
         }
       >
         {/* Map + Playback */}
-        <div className={IS_ANDROID_BUILD ? "lp-android-monitoring-map" : "lg:col-span-8 space-y-4"}>
+        <div className={IS_ANDROID_BUILD ? "lp-android-monitoring-map" : "space-y-4"}>
           <Card className={IS_ANDROID_BUILD ? "lp-android-map-card overflow-hidden" : "overflow-hidden"}>
             <div
               ref={mapContainerRef}
               className={
-                IS_ANDROID_BUILD ? "lp-android-map-canvas w-full" : "w-full h-[460px]"
+                IS_ANDROID_BUILD
+                  ? "lp-android-map-canvas w-full"
+                  : "w-full h-[60vh] min-h-[420px]"
               }
             />
             {maxPlayback > 0 && (
@@ -1355,52 +1471,12 @@ export default function MonitoringPage() {
               )}
               </AndroidCompactCard>
             </div>
-          ) : (
-            <Card>
-              <CardHeader>
-                <CardTitle>Status Perangkat Petugas Lapangan</CardTitle>
-                <CardDescription>Pembaruan lokasi GPS & indikator baterai</CardDescription>
-              </CardHeader>
-              <CardContent className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
-                    <tr>
-                      <th className="py-2 pr-4 font-medium">Petugas</th>
-                      <th className="py-2 pr-4 font-medium">Site</th>
-                      <th className="py-2 pr-4 font-medium">Aktivitas Terakhir</th>
-                      <th className="py-2 pr-4 font-medium">Baterai</th>
-                      <th className="py-2 font-medium text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--lp-line)]">
-                    {data?.guards.map((g) => (
-                      <tr key={g.user_id} className="hover:bg-[var(--lp-line-soft)]">
-                        <td className="py-2.5 pr-4 font-medium">{g.full_name}</td>
-                        <td className="py-2.5 pr-4 text-[var(--lp-ink-soft)]">{g.site_name}</td>
-                        <td className="py-2.5 pr-4">{g.last_activity}</td>
-                        <td className="py-2.5 pr-4 font-mono tabular-nums">
-                          <span className="inline-flex items-center gap-1">
-                            <Battery className="h-3.5 w-3.5 text-[var(--lp-safe-ink)]" />
-                            {g.battery_level === null ? "—" : `${g.battery_level}%`}
-                          </span>
-                        </td>
-                        <td className="py-2.5 text-right">
-                          <StatusText tone={g.is_online ? "emerald" : "neutral"}>
-                            {g.is_online ? "Online" : "Offline"}
-                          </StatusText>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
-          )}
+          ) : null}
         </div>
 
         {/* SOS Queue & Escalation Panel */}
         <div
-          className={IS_ANDROID_BUILD ? "lp-android-monitoring-panel-wrap" : "lg:col-span-4 space-y-4"}
+          className={IS_ANDROID_BUILD ? "lp-android-monitoring-panel-wrap" : "space-y-6"}
         >
           {IS_ANDROID_BUILD ? (
             <div
@@ -1550,189 +1626,332 @@ export default function MonitoringPage() {
               <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Radio className="h-4 w-4 text-[var(--lp-alert-ink)]" />
-                <span>Antrean & Riwayat SOS</span>
+                <span>Antrean &amp; Riwayat SOS</span>
               </CardTitle>
               <CardDescription>
                 Eskalasi otomatis berjalan jika tidak direspons dalam batas menit site.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2">
-              {sortedSosAlerts.map((sos) => (
-                  <div
-                    key={sos.id}
-                    onClick={sos.status !== "resolved" ? () => setSosTicketId(sos.id) : undefined}
-                    className={`rounded-lg border p-3.5 text-sm space-y-2.5 ${
-                      sos.status === "resolved"
-                        ? "border-[var(--lp-line)]"
-                        : "border-[var(--lp-alert)] bg-[var(--lp-paper)]"
-                    } ${sos.status !== "resolved" ? "cursor-pointer" : ""}`}
-                  >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-[var(--lp-ink)]">
-                        {sos.guard_name}
-                      </p>
-                      <p className="text-sm text-[var(--lp-ink-soft)]">{sos.site_name}</p>
-                    </div>
-                    <StatusText
-                      tone={
-                        sos.status === "resolved"
-                          ? "emerald"
-                          : sos.status === "active"
-                            ? "red"
-                            : "amber"
-                      }
-                    >
-                      {sos.status === "active"
-                        ? `Aktif · Lv ${sos.escalation_level}`
-                        : sos.status === "acknowledged"
-                          ? "Diterima"
-                          : sos.status === "en_route"
-                            ? "Menuju Lokasi"
-                            : "Selesai"}
-                    </StatusText>
-                  </div>
+            <CardContent className="space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-[var(--lp-ink-soft)]" />
+                  <Input
+                    className="pl-9 h-9 text-sm"
+                    placeholder="Cari nomor tiket, petugas, site, atau catatan..."
+                    value={sosSearch}
+                    onChange={(e) => setSosSearch(e.target.value)}
+                  />
+                </div>
+                <select
+                  className="h-9 rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] px-3 text-sm font-medium text-[var(--lp-ink)]"
+                  value={sosStatusFilter}
+                  onChange={(e) => {
+                    setSosStatusFilter(e.target.value);
+                    setSosPage(1);
+                  }}
+                >
+                  <option value="all">Semua Status</option>
+                  <option value="active">Aktif</option>
+                  <option value="escalated">Dieskalasi</option>
+                  <option value="acknowledged">Diterima</option>
+                  <option value="en_route">Menuju Lokasi</option>
+                  <option value="resolved">Selesai</option>
+                </select>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    aria-label="Dari tanggal"
+                    className="h-9 rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] px-2 text-sm text-[var(--lp-ink)] font-mono"
+                    value={sosDateFrom}
+                    onChange={(e) => {
+                      setSosDateFrom(e.target.value);
+                      setSosPage(1);
+                    }}
+                  />
+                  <span className="text-sm text-[var(--lp-ink-soft)]">s/d</span>
+                  <input
+                    type="date"
+                    aria-label="Sampai tanggal"
+                    className="h-9 rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] px-2 text-sm text-[var(--lp-ink)] font-mono"
+                    value={sosDateTo}
+                    onChange={(e) => {
+                      setSosDateTo(e.target.value);
+                      setSosPage(1);
+                    }}
+                  />
+                </div>
+              </div>
 
-                  <p className="text-[var(--lp-ink-soft)]">{sos.note}</p>
-                  <p className="font-mono text-sm tabular-nums text-[var(--lp-ink-soft)]">
-                    {formatTimestampTz(sos.created_at, timezone)} · {sos.lat.toFixed(5)},{" "}
-                    {sos.lng.toFixed(5)}
-                    {sos.accuracy_m !== null && sos.accuracy_m !== undefined
-                      ? ` · ±${sos.accuracy_m} m`
-                      : ""}
-                  </p>
+              {/* Desktop: tabel padat dengan scroll internal + header sticky */}
+              <div className="hidden md:block overflow-x-auto rounded-lg border border-[var(--lp-line)]">
+                <div className="max-h-[480px] overflow-y-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="sticky top-0 z-10 bg-[var(--lp-line-soft)] text-[var(--lp-ink-soft)] border-b border-[var(--lp-line)]">
+                      <tr>
+                        <th className="py-2.5 px-3 font-medium">No. Tiket</th>
+                        <th className="py-2.5 px-3 font-medium">Waktu</th>
+                        <th className="py-2.5 px-3 font-medium">Petugas</th>
+                        <th className="py-2.5 px-3 font-medium">Site</th>
+                        <th className="py-2.5 px-3 font-medium">Lokasi</th>
+                        <th className="py-2.5 px-3 font-medium">Status</th>
+                        <th className="py-2.5 px-3 font-medium">Penanganan</th>
+                        <th className="py-2.5 px-3 font-medium text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--lp-line)]">
+                      {sosAlertsQuery.data?.items?.length ? (
+                        sosAlertsQuery.data.items.map((sos: any) => {
+                          const isOpen = sos.status !== "resolved";
+                          return (
+                            <tr
+                              key={sos.id}
+                              onClick={() => focusSosOnMap(sos)}
+                              className={`cursor-pointer transition-colors hover:bg-[var(--lp-line-soft)] ${
+                                isOpen ? "bg-[var(--lp-paper)]" : ""
+                              } ${sos.status === "active" ? "border-l-4 border-l-[var(--lp-alert)]" : ""}`}
+                            >
+                              <td className="py-2.5 px-3 font-mono text-xs font-semibold text-[var(--lp-navy)] whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1">
+                                  {sos.ticket_no || `SOS-${sos.id}`}
+                                  <button
+                                    type="button"
+                                    title="Salin nomor tiket"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void navigator.clipboard?.writeText(
+                                        sos.ticket_no || String(sos.id),
+                                      );
+                                    }}
+                                    className="text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]"
+                                  >
+                                    ⧉
+                                  </button>
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-xs tabular-nums text-[var(--lp-ink-soft)] whitespace-nowrap">
+                                {formatTimestampTz(sos.created_at, timezone)}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <p className="font-medium text-[var(--lp-ink)]">{sos.guard_name}</p>
+                                <p className="text-xs text-[var(--lp-ink-soft)]">
+                                  {sos.guard_phone || "-"}
+                                </p>
+                              </td>
+                              <td className="py-2.5 px-3 text-[var(--lp-ink-soft)]">{sos.site_name}</td>
+                              <td className="py-2.5 px-3 font-mono text-xs tabular-nums whitespace-nowrap">
+                                {Number(sos.lat).toFixed(5)}, {Number(sos.lng).toFixed(5)}
+                                {sos.accuracy_m !== null && sos.accuracy_m !== undefined
+                                  ? ` · ±${sos.accuracy_m}m`
+                                  : ""}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <StatusText
+                                  tone={
+                                    sos.status === "resolved"
+                                      ? "emerald"
+                                      : sos.status === "active"
+                                        ? "red"
+                                        : "amber"
+                                  }
+                                >
+                                  {sos.status === "active"
+                                    ? `Aktif · Lv ${sos.escalation_level}`
+                                    : sos.status === "acknowledged"
+                                      ? "Diterima"
+                                      : sos.status === "en_route"
+                                        ? "Menuju"
+                                        : "Selesai"}
+                                </StatusText>
+                              </td>
+                              <td className="py-2.5 px-3 text-xs text-[var(--lp-ink-soft)] max-w-[220px]">
+                                {sos.resolution_note ? (
+                                  <span className="text-[var(--lp-safe-ink)]">
+                                    {sos.resolved_by_name ? `${sos.resolved_by_name}: ` : ""}
+                                    {sos.resolution_note}
+                                  </span>
+                                ) : (
+                                  <span className="line-clamp-2">
+                                    {sos.note || "Menunggu penanganan"}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    focusSosOnMap(sos);
+                                  }}
+                                >
+                                  <Navigation className="h-3 w-3 mr-1" />
+                                  <span>Peta</span>
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      ) : (
+                        <tr>
+                          <td
+                            colSpan={8}
+                            className="py-8 text-center text-sm text-[var(--lp-ink-soft)]"
+                          >
+                            {sosAlertsQuery.isLoading
+                              ? "Memuat data SOS..."
+                              : "Tidak ada SOS dengan tiket ini."}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
-                  {sos.status !== "resolved" && canHandleSos &&
-                    (IS_ANDROID_BUILD ? (
-                      <div className="space-y-2 border-t border-[var(--lp-line)] pt-3" onClick={(event) => event.stopPropagation()}>
-                        <AndroidActions
-                          compact
-                          actions={[
-                            ...(sos.status === "active"
-                              ? [
-                                  {
-                                    id: `ack-${sos.id}`,
-                                    label: "Terima SOS",
-                                    tone: "primary" as const,
-                                    onClick: () =>
-                                      sosMutation.mutate({ id: sos.id, status: "acknowledged" }),
-                                  },
-                                ]
-                              : []),
-                            ...(sos.status === "active" || sos.status === "acknowledged"
-                              ? [
-                                  {
-                                    id: `enroute-${sos.id}`,
-                                    label: "Menuju Lokasi",
-                                    icon: <Navigation className="h-4 w-4" />,
-                                    tone: "secondary" as const,
-                                    onClick: () =>
-                                      sosMutation.mutate({ id: sos.id, status: "en_route" }),
-                                  },
-                                ]
-                              : []),
-                          ]}
-                        />
-                        <Input
-                          className="h-9 text-sm"
-                          placeholder="Catatan penyelesaian..."
-                          value={resolutionNotes[sos.id] || ""}
-                          onChange={(e) =>
-                            setResolutionNotes((prev) => ({
-                              ...prev,
-                              [sos.id]: e.target.value,
-                            }))
-                          }
-                        />
-                        <AndroidActions
-                          compact
-                          actions={[
-                            {
-                              id: `resolve-${sos.id}`,
-                              label: "Selesai",
-                              icon: <CheckCircle2 className="h-4 w-4" />,
-                              tone: "primary" as const,
-                              fullWidth: true,
-                              onClick: () =>
-                                sosMutation.mutate({
-                                  id: sos.id,
-                                  status: "resolved",
-                                  resolutionNote:
-                                    resolutionNotes[sos.id] || "Situasi aman terkendali",
-                                }),
-                            },
-                          ]}
-                        />
-                      </div>
-                    ) : (
-                      <div className="space-y-2 pt-1 border-t border-[var(--lp-line)]" onClick={(event) => event.stopPropagation()}>
-                        <div className="flex flex-wrap gap-1.5">
-                          {sos.status === "active" && (
-                            <Button
-                              size="sm"
-                              variant="amber"
-                              className="h-9 text-sm"
-                              onClick={() =>
-                                sosMutation.mutate({ id: sos.id, status: "acknowledged" })
-                              }
-                            >
-                              Terima SOS
-                            </Button>
-                          )}
-                          {(sos.status === "active" || sos.status === "acknowledged") && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              className="h-9 text-sm"
-                              onClick={() =>
-                                sosMutation.mutate({ id: sos.id, status: "en_route" })
-                              }
-                            >
-                              <Navigation className="h-3 w-3" />
-                              <span>Menuju Lokasi</span>
-                            </Button>
-                          )}
-                        </div>
-                        <div className="flex gap-1.5">
-                          <Input
-                            className="h-10 text-sm"
-                            placeholder="Catatan penyelesaian..."
-                            value={resolutionNotes[sos.id] || ""}
-                            onChange={(e) =>
-                              setResolutionNotes((prev) => ({
-                                ...prev,
-                                [sos.id]: e.target.value,
-                              }))
-                            }
-                          />
-                          <Button
-                            size="sm"
-                            className="h-10 text-sm"
-                            onClick={() =>
-                              sosMutation.mutate({
-                                id: sos.id,
-                                status: "resolved",
-                                resolutionNote: resolutionNotes[sos.id] || "Situasi aman terkendali",
-                              })
+              {/* Mobile (<768px): kartu ringkas */}
+              <div className="md:hidden divide-y divide-[var(--lp-line)] rounded-lg border border-[var(--lp-line)]">
+                {sosAlertsQuery.data?.items?.length ? (
+                  sosAlertsQuery.data.items.map((sos: any) => {
+                    const isOpen = sos.status !== "resolved";
+                    return (
+                      <button
+                        type="button"
+                        key={sos.id}
+                        onClick={() => focusSosOnMap(sos)}
+                        className={`w-full text-left p-2.5 space-y-1 ${
+                          isOpen ? "bg-[var(--lp-paper)]" : ""
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono text-[11px] font-semibold text-[var(--lp-navy)]">
+                              {sos.ticket_no || `SOS-${sos.id}`}
+                            </p>
+                            <p className="font-semibold text-sm text-[var(--lp-ink)] truncate">
+                              {sos.guard_name}
+                            </p>
+                            <p className="text-xs text-[var(--lp-ink-soft)] truncate">
+                              {sos.site_name}
+                            </p>
+                          </div>
+                          <StatusText
+                            tone={
+                              sos.status === "resolved"
+                                ? "emerald"
+                                : sos.status === "active"
+                                  ? "red"
+                                  : "amber"
                             }
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>Selesai</span>
-                          </Button>
+                            {sos.status === "active"
+                              ? `Aktif · Lv ${sos.escalation_level}`
+                              : sos.status === "acknowledged"
+                                ? "Diterima"
+                                : sos.status === "en_route"
+                                  ? "Menuju"
+                                  : "Selesai"}
+                          </StatusText>
                         </div>
-                      </div>
-                    ))}
+                        <div className="flex items-center justify-between text-[11px] text-[var(--lp-ink-soft)] font-mono">
+                          <span>{formatTimestampTz(sos.created_at, timezone)}</span>
+                          <span className="text-[var(--lp-navy)] underline">Buka Tiket →</span>
+                        </div>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">
+                    {sosAlertsQuery.isLoading ? "Memuat..." : "Tidak ada SOS dengan tiket ini."}
+                  </p>
+                )}
+              </div>
 
-                  {sos.resolution_note && (
-                    <p className="text-sm text-[var(--lp-safe-ink)]">
-                      Tutup oleh {sos.resolved_by_name}: {sos.resolution_note}
-                    </p>
-                  )}
+              {/* Jumlah hasil + paginasi */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1 text-sm text-[var(--lp-ink-soft)]">
+                <span>
+                  {sosAlertsQuery.data && sosAlertsQuery.data.total > 0
+                    ? `Menampilkan ${(sosPage - 1) * sosPageSize + 1}-${Math.min(
+                        sosPage * sosPageSize,
+                        sosAlertsQuery.data.total,
+                      )} dari ${sosAlertsQuery.data.total} tiket SOS`
+                    : sosAlertsQuery.isLoading
+                      ? "Memuat..."
+                      : "Tidak ada SOS dengan tiket ini."}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={sosPage <= 1 || sosAlertsQuery.isFetching}
+                    onClick={() => setSosPage((p) => Math.max(1, p - 1))}
+                  >
+                    Sebelumnya
+                  </Button>
+                  <span className="font-mono text-xs">
+                    {sosPage} / {sosAlertsQuery.data?.total_pages ?? 1}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      !sosAlertsQuery.data ||
+                      sosPage >= sosAlertsQuery.data.total_pages ||
+                      sosAlertsQuery.isFetching
+                    }
+                    onClick={() => setSosPage((p) => p + 1)}
+                  >
+                    Berikutnya
+                  </Button>
                 </div>
-              ))}
+              </div>
             </CardContent>
           </Card>
           )}
+
+          {/* Status Perangkat Petugas Lapangan (web) */}
+          {!IS_ANDROID_BUILD ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Status Perangkat Petugas Lapangan</CardTitle>
+                <CardDescription>Pembaruan lokasi GPS &amp; indikator baterai</CardDescription>
+              </CardHeader>
+              <CardContent className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
+                    <tr>
+                      <th className="py-2 pr-4 font-medium">Petugas</th>
+                      <th className="py-2 pr-4 font-medium">Site</th>
+                      <th className="py-2 pr-4 font-medium">Aktivitas Terakhir</th>
+                      <th className="py-2 pr-4 font-medium">Baterai</th>
+                      <th className="py-2 font-medium text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--lp-line)]">
+                    {data?.guards.map((g) => (
+                      <tr key={g.user_id} className="hover:bg-[var(--lp-line-soft)]">
+                        <td className="py-2.5 pr-4 font-medium">{g.full_name}</td>
+                        <td className="py-2.5 pr-4 text-[var(--lp-ink-soft)]">{g.site_name}</td>
+                        <td className="py-2.5 pr-4">{g.last_activity}</td>
+                        <td className="py-2.5 pr-4 font-mono tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Battery className="h-3.5 w-3.5 text-[var(--lp-safe-ink)]" />
+                            {g.battery_level === null ? "—" : `${g.battery_level}%`}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <StatusText tone={g.is_online ? "emerald" : "neutral"}>
+                            {g.is_online ? "Online" : "Offline"}
+                          </StatusText>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+          ) : null}
         </div>
       </div>
 
@@ -1742,7 +1961,7 @@ export default function MonitoringPage() {
         onOpenChange={(open) => {
           if (!open) setSosTicketId(null);
         }}
-        title={`Tiket SOS #${sosTicket?.id ?? ""}`}
+        title={sosTicket?.ticket_no ? `Tiket ${sosTicket.ticket_no}` : `Tiket SOS #${sosTicket?.id ?? ""}`}
         description={sosTicket ? `${sosTicket.guard_name} · ${sosTicket.site_name}` : undefined}
       >
         {sosTicket ? (

@@ -397,13 +397,41 @@ export function initDatabase() {
 
   // Add ticket_no column with unique index and backfill existing SOS records
   // Format: SOS-YYYYMMDD-NNNN (daily reset, WIB timezone)
-  const tickets = db.prepare(`SELECT id, created_at FROM sos_alerts WHERE ticket_no IS NULL`).all() as Array<{ id: number; created_at: string }>;
+  // Nomor lama yang formatnya tidak sesuai (mis. hasil build sebelumnya) dikosongkan
+  // agar ikut dibackfill dengan format yang benar.
+  db.prepare(
+    `UPDATE sos_alerts
+        SET ticket_no = NULL
+      WHERE ticket_no IS NOT NULL
+        AND ticket_no NOT GLOB 'SOS-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]'`,
+  ).run();
+
+  const wibDay = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const dayKey = (value: string) => {
+    const normalized = value.includes("T") ? value : value.replace(" ", "T") + "Z";
+    const parts = wibDay.formatToParts(new Date(normalized));
+    const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+    return `${pick("year")}${pick("month")}${pick("day")}`;
+  };
+
+  // Backfill urut created_at ASC per hari agar urutan tiket historis konsisten.
+  const tickets = db
+    .prepare(
+      `SELECT id, created_at FROM sos_alerts
+        WHERE ticket_no IS NULL
+        ORDER BY created_at ASC, id ASC`,
+    )
+    .all() as Array<{ id: number; created_at: string }>;
   for (const t of tickets) {
-    const created = new Date(t.created_at);
-    const dayStr = created.toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", month: "2-digit", day: "2-digit" }).replace(/\//g, "");
+    const dayStr = dayKey(t.created_at);
     const prefix = `SOS-${dayStr}`;
     // Find the next sequence number for this day
-    const last = db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(ticket_no, 9) AS INTEGER)), 0) as max_n FROM sos_alerts WHERE ticket_no LIKE ?`).get(`SOS-${dayStr}%`) as { max_n: number };
+    const last = db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(ticket_no, 14) AS INTEGER)), 0) as max_n FROM sos_alerts WHERE ticket_no LIKE ?`).get(`SOS-${dayStr}%`) as { max_n: number };
     const nextNum = last.max_n + 1;
     const ticketNo = `${prefix}-${String(nextNum).padStart(4, "0")}`;
     db.prepare(`UPDATE sos_alerts SET ticket_no = ? WHERE id = ?`).run(ticketNo, t.id);

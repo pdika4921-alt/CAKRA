@@ -91,6 +91,7 @@ interface IncidentComment {
 
 interface SosRow {
   id: number;
+  ticket_no?: string | null;
   guard_name: string;
   guard_phone?: string;
   site_name: string;
@@ -502,6 +503,9 @@ export default function ApprovalPage() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
+                        <p className="truncate font-mono text-[11px] font-semibold text-[var(--lp-navy)]">
+                          {s.ticket_no || `SOS-${s.id}`}
+                        </p>
                         <p className="truncate font-semibold text-[var(--lp-ink)]">
                           {s.guard_name}
                         </p>

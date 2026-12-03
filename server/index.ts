@@ -439,7 +439,7 @@ async function startServer() {
   setInterval(() => {
     const activeSos = db
       .prepare(
-        `SELECT s.id, s.company_id, s.escalation_level, s.created_at, c.sos_escalation_minutes
+        `SELECT s.id, s.company_id, s.escalation_level, s.created_at, s.ticket_no, c.sos_escalation_minutes
          FROM sos_alerts s
          JOIN companies c ON c.id = s.company_id
          WHERE s.status = 'active'`,
@@ -449,6 +449,7 @@ async function startServer() {
       company_id: number;
       escalation_level: number;
       created_at: string;
+      ticket_no: string | null;
       sos_escalation_minutes: number;
     }>;
 
@@ -468,6 +469,7 @@ async function startServer() {
         );
         broadcastToCompany(sos.company_id, "sos:updated", {
           id: sos.id,
+          ticket_no: sos.ticket_no,
           escalation_level: nextLevel,
           autoEscalated: true,
         });
@@ -1247,18 +1249,30 @@ async function startServer() {
     }
 
     if (status && status !== "all" && status !== "") {
-      conditions.push("sa.status = ?");
-      params.push(status);
+      if (status === "escalated") {
+        conditions.push("sa.status = 'active' AND sa.escalation_level > 1");
+      } else {
+        conditions.push("sa.status = ?");
+        params.push(status);
+      }
     }
 
+    // Tanggal dari UI adalah tanggal WIB (YYYY-MM-DD); created_at tersimpan UTC.
+    const toUtcSql = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
     if (from) {
-      conditions.push("sa.created_at >= ?");
-      params.push(String(from));
+      const start = new Date(`${String(from)}T00:00:00+07:00`);
+      if (!Number.isNaN(start.getTime())) {
+        conditions.push("sa.created_at >= ?");
+        params.push(toUtcSql(start));
+      }
     }
 
     if (to) {
-      conditions.push("sa.created_at <= ?");
-      params.push(String(to) + " 23:59:59");
+      const end = new Date(`${String(to)}T23:59:59+07:00`);
+      if (!Number.isNaN(end.getTime())) {
+        conditions.push("sa.created_at <= ?");
+        params.push(toUtcSql(end));
+      }
     }
 
     if (q) {
@@ -1355,15 +1369,26 @@ async function startServer() {
   });
 
   function generateTicketNo(companyId: number, createdAtIso: string): string {
-    const created = new Date(createdAtIso);
-    const dayStr = created.toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", month: "2-digit", day: "2-digit" }).replace(/\//g, "");
+    // Tanggal WIB (YYYYMMDD) menentukan prefix dan reset harian tiket.
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date(createdAtIso));
+    const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+    const dayStr = `${pick("year")}${pick("month")}${pick("day")}`;
     const prefix = `SOS-${dayStr}`;
-    // Find the next sequence number for this day within this company
-    const last = db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(ticket_no, 9) AS INTEGER)), 0) as max_n FROM sos_alerts WHERE ticket_no LIKE ? AND company_id = ?`).get(`SOS-${dayStr}%`, companyId) as { max_n: number };
-    const nextNum = last.max_n + 1;
-    const ticketNo = `${prefix}-${String(nextNum).padStart(4, "0")}`;
-    // Store for this insert
-    return ticketNo;
+    // Nomor urut berikutnya untuk hari ini (per perusahaan). Penghitungan dan
+    // INSERT berjalan sinkron dalam satu proses; unique index ticket_no menjadi
+    // pengaman terakhir jika ada penulisan bersamaan.
+    const last = db
+      .prepare(
+        `SELECT COALESCE(MAX(CAST(SUBSTR(ticket_no, 14) AS INTEGER)), 0) as max_n
+           FROM sos_alerts WHERE ticket_no LIKE ? AND company_id = ?`,
+      )
+      .get(`${prefix}-%`, companyId) as { max_n: number };
+    return `${prefix}-${String((last?.max_n ?? 0) + 1).padStart(4, "0")}`;
   }
 
   app.post("/api/sos/trigger", requireAuth, rateLimit(15, 60_000), (req: AuthenticatedRequest, res) => {
@@ -1383,24 +1408,39 @@ async function startServer() {
       .prepare(`SELECT name FROM sites WHERE id = ? AND company_id = ?`)
       .get(sid, companyId) as { name: string } | undefined;
 
-    const ticketNo = generateTicketNo(companyId, new Date().toISOString());
+    let ticketNo = generateTicketNo(companyId, new Date().toISOString());
 
-    const result = db
-      .prepare(
-        `INSERT INTO sos_alerts
-          (company_id, site_id, user_id, lat, lng, accuracy_m, location_source, status, escalation_level, note, ticket_no)
-         VALUES (?, ?, ?, ?, ?, ?, 'device_gps', 'active', 1, ?, ?)`,
-      )
-      .run(
-        companyId,
-        sid,
-        req.user!.id,
-        location.lat,
-        location.lng,
-        location.accuracyM,
-        String(note || "Sinyal darurat ditekan dari perangkat petugas"),
-        ticketNo,
-      );
+    const insertSos = db.prepare(
+      `INSERT INTO sos_alerts
+        (company_id, site_id, user_id, lat, lng, accuracy_m, location_source, status, escalation_level, note, ticket_no)
+       VALUES (?, ?, ?, ?, ?, ?, 'device_gps', 'active', 1, ?, ?)`,
+    );
+    let result: { lastInsertRowid: number | bigint } | undefined;
+    // Unique index ticket_no menjaga duplikasi; ulangi dengan nomor berikutnya
+    // bila ada dua SOS masuk bersamaan.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        result = insertSos.run(
+          companyId,
+          sid,
+          req.user!.id,
+          location.lat,
+          location.lng,
+          location.accuracyM,
+          String(note || "Sinyal darurat ditekan dari perangkat petugas"),
+          ticketNo,
+        );
+        break;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        if (attempt < 4 && message.includes("UNIQUE constraint failed: sos_alerts.ticket_no")) {
+          ticketNo = generateTicketNo(companyId, new Date().toISOString());
+          continue;
+        }
+        throw error;
+      }
+    }
+    if (!result) throw new Error("Gagal membuat tiket SOS.");
 
     const sos = db
       .prepare(
