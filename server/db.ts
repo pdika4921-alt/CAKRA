@@ -32,6 +32,8 @@ function ensureRealLocationSchema() {
   ensureColumn("guard_positions", "battery_level_reported", "INTEGER");
   ensureColumn("sos_alerts", "accuracy_m", "REAL");
   ensureColumn("sos_alerts", "location_source", "TEXT");
+  // Ticket number format: SOS-YYYYMMDD-NNNN (daily reset, WIB timezone)
+  ensureColumn("sos_alerts", "ticket_no", "TEXT");
   ensureColumn("incidents", "accuracy_m", "REAL");
   ensureColumn("incidents", "location_source", "TEXT");
   ensureColumn("patrol_logs", "accuracy_m", "REAL");
@@ -392,6 +394,26 @@ export function initDatabase() {
   ensureColumn("users", "pin_hash", "TEXT");
   // Persetujuan kasbon: nilai final ditentukan approver, bukan nilai pengajuan.
   ensureColumn("cash_advances", "approved_amount", "INTEGER");
+
+  // Add ticket_no column with unique index and backfill existing SOS records
+  // Format: SOS-YYYYMMDD-NNNN (daily reset, WIB timezone)
+  const tickets = db.prepare(`SELECT id, created_at FROM sos_alerts WHERE ticket_no IS NULL`).all() as Array<{ id: number; created_at: string }>;
+  for (const t of tickets) {
+    const created = new Date(t.created_at);
+    const dayStr = created.toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", month: "2-digit", day: "2-digit" }).replace(/\//g, "");
+    const prefix = `SOS-${dayStr}`;
+    // Find the next sequence number for this day
+    const last = db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(ticket_no, 9) AS INTEGER)), 0) as max_n FROM sos_alerts WHERE ticket_no LIKE ?`).get(`SOS-${dayStr}%`) as { max_n: number };
+    const nextNum = last.max_n + 1;
+    const ticketNo = `${prefix}-${String(nextNum).padStart(4, "0")}`;
+    db.prepare(`UPDATE sos_alerts SET ticket_no = ? WHERE id = ?`).run(ticketNo, t.id);
+  }
+  // Create unique index for ticket_no (only if not already exists)
+  try {
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_sos_ticket_no ON sos_alerts(ticket_no WHERE ticket_no IS NOT NULL)`);
+  } catch {
+    // Index may already exist; ignore
+  }
   ensureColumn("cash_advances", "approved_installments", "INTEGER");
   ensureColumn("cash_advances", "approval_note", "TEXT");
   ensureColumn("cash_advances", "approved_at", "TEXT");

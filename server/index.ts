@@ -1225,6 +1225,82 @@ async function startServer() {
     res.json({ guards, checkpoints, sites, incidents, sosAlerts, patrolPlayback });
   });
 
+  app.get("/api/sos/alerts", requireAuth, (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const { q, status, from, to, page = "1", page_size = "10", site_id } = req.query;
+    
+    const pageNum = Math.max(1, Number(page) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(page_size) || 10));
+    const offset = (pageNum - 1) * pageSize;
+
+    let siteIdNum = site_id ? Number(site_id) : (req.user!.site_id || null);
+    if (req.user!.role === "client" && req.user!.site_id) {
+      siteIdNum = req.user!.site_id;
+    }
+
+    const conditions: string[] = ["sa.company_id = ?"];
+    const params: any[] = [companyId];
+
+    if (siteIdNum) {
+      conditions.push("sa.site_id = ?");
+      params.push(siteIdNum);
+    }
+
+    if (status && status !== "all" && status !== "") {
+      conditions.push("sa.status = ?");
+      params.push(status);
+    }
+
+    if (from) {
+      conditions.push("sa.created_at >= ?");
+      params.push(String(from));
+    }
+
+    if (to) {
+      conditions.push("sa.created_at <= ?");
+      params.push(String(to) + " 23:59:59");
+    }
+
+    if (q) {
+      const searchTerm = `%${String(q).trim()}%`;
+      conditions.push("(sa.ticket_no LIKE ? OR u.full_name LIKE ? OR s.name LIKE ? OR sa.resolution_note LIKE ? OR sa.note LIKE ?)");
+      params.push(searchTerm, searchTerm, searchTerm, searchTerm, searchTerm);
+    }
+
+    const whereClause = conditions.join(" AND ");
+
+    const countSql = `
+      SELECT COUNT(*) as total
+      FROM sos_alerts sa
+      JOIN users u ON u.id = sa.user_id
+      JOIN sites s ON s.id = sa.site_id
+      WHERE ${whereClause}
+    `;
+    const countResult = db.prepare(countSql).get(...params) as { total: number };
+    const total = countResult?.total || 0;
+
+    const dataSql = `
+      SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name,
+             resolved_user.full_name as resolved_by_name
+      FROM sos_alerts sa
+      JOIN users u ON u.id = sa.user_id
+      JOIN sites s ON s.id = sa.site_id
+      LEFT JOIN users resolved_user ON resolved_user.id = sa.resolved_by
+      WHERE ${whereClause}
+      ORDER BY CASE WHEN sa.status != 'resolved' THEN 0 ELSE 1 END ASC, sa.id DESC
+      LIMIT ? OFFSET ?
+    `;
+    const items = db.prepare(dataSql).all(...params, pageSize, offset);
+
+    res.json({
+      items,
+      total,
+      page: pageNum,
+      page_size: pageSize,
+      total_pages: Math.ceil(total / pageSize) || 1,
+    });
+  });
+
   app.post("/api/monitoring/position", requireAuth, (req: AuthenticatedRequest, res) => {
     const location = readDeviceLocation(req.body);
     if (!location) {
@@ -1278,6 +1354,18 @@ async function startServer() {
     res.json({ ok: true, location });
   });
 
+  function generateTicketNo(companyId: number, createdAtIso: string): string {
+    const created = new Date(createdAtIso);
+    const dayStr = created.toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", month: "2-digit", day: "2-digit" }).replace(/\//g, "");
+    const prefix = `SOS-${dayStr}`;
+    // Find the next sequence number for this day within this company
+    const last = db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(ticket_no, 9) AS INTEGER)), 0) as max_n FROM sos_alerts WHERE ticket_no LIKE ? AND company_id = ?`).get(`SOS-${dayStr}%`, companyId) as { max_n: number };
+    const nextNum = last.max_n + 1;
+    const ticketNo = `${prefix}-${String(nextNum).padStart(4, "0")}`;
+    // Store for this insert
+    return ticketNo;
+  }
+
   app.post("/api/sos/trigger", requireAuth, rateLimit(15, 60_000), (req: AuthenticatedRequest, res) => {
     if (req.user!.role === "client") {
       return res.status(403).json({ error: "Klien tidak dapat memicu SOS petugas." });
@@ -1295,11 +1383,13 @@ async function startServer() {
       .prepare(`SELECT name FROM sites WHERE id = ? AND company_id = ?`)
       .get(sid, companyId) as { name: string } | undefined;
 
+    const ticketNo = generateTicketNo(companyId, new Date().toISOString());
+
     const result = db
       .prepare(
         `INSERT INTO sos_alerts
-          (company_id, site_id, user_id, lat, lng, accuracy_m, location_source, status, escalation_level, note)
-         VALUES (?, ?, ?, ?, ?, ?, 'device_gps', 'active', 1, ?)`,
+          (company_id, site_id, user_id, lat, lng, accuracy_m, location_source, status, escalation_level, note, ticket_no)
+         VALUES (?, ?, ?, ?, ?, ?, 'device_gps', 'active', 1, ?, ?)`,
       )
       .run(
         companyId,
@@ -1309,17 +1399,18 @@ async function startServer() {
         location.lng,
         location.accuracyM,
         String(note || "Sinyal darurat ditekan dari perangkat petugas"),
+        ticketNo,
       );
 
     const sos = db
       .prepare(
-        `SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name
+        `SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name, ticket_no
          FROM sos_alerts sa
          JOIN users u ON u.id = sa.user_id
          JOIN sites s ON s.id = sa.site_id
          WHERE sa.id = ?`,
       )
-      .get(result.lastInsertRowid);
+      .get(result.lastInsertRowid) as { ticket_no?: string };
 
     logAudit(
       companyId,
@@ -1327,7 +1418,7 @@ async function startServer() {
       "SOS_TRIGGERED",
       "sos_alert",
       Number(result.lastInsertRowid),
-      `SOS dipicu di ${site?.name || sid}`,
+      `SOS dipicu di ${site?.name || sid}, tiket ${sos.ticket_no}`,
     );
     broadcastToCompany(companyId, "sos:triggered", sos);
     res.status(201).json(sos);
