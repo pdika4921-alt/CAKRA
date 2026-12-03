@@ -24,37 +24,39 @@ export function Dialog({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--lp-ink)]/60 p-4"
+      className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--lp-ink)]/60"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
-      <div
-        className={cn(
-          "flex max-h-[90vh] w-full flex-col rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]",
-          maxWidthClass,
-          panelClassName,
-        )}
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--lp-line)] px-5 py-4">
-          <div>
-            <h3 className="font-display text-base font-semibold">{title}</h3>
-            {description && (
-              <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
-                {description}
-              </p>
-            )}
+      <div className="flex min-h-full items-center justify-center p-4">
+        <div
+          className={cn(
+            "flex max-h-[calc(100dvh-2rem)] w-full flex-col rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]",
+            maxWidthClass,
+            panelClassName,
+          )}
+        >
+          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--lp-line)] px-5 py-4">
+            <div>
+              <h3 className="font-display text-base font-semibold">{title}</h3>
+              {description && (
+                <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
+                  {description}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className="cursor-pointer rounded-lg p-1.5 text-[var(--lp-ink-soft)] hover:bg-[var(--lp-line-soft)] hover:text-[var(--lp-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lp-navy)]"
+              aria-label="Tutup dialog"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenChange(false)}
-            className="cursor-pointer rounded-lg p-1.5 text-[var(--lp-ink-soft)] hover:bg-[var(--lp-line-soft)] hover:text-[var(--lp-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lp-navy)]"
-            aria-label="Tutup dialog"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
         </div>
-        <div className="overflow-y-auto p-5">{children}</div>
       </div>
     </div>
   );

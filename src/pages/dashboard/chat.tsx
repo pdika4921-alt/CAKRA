@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
@@ -61,6 +61,7 @@ export default function ChatPage() {
   const [chatSearch, setChatSearch] = useState("");
   const [body, setBody] = useState("");
   const [locationError, setLocationError] = useState<string | null>(null);
+  const messageInputRef = useRef<HTMLInputElement>(null);
 
   const { data: roomsData } = useQuery({
     queryKey: ["chat-rooms", selectedCompanyId],
@@ -169,6 +170,48 @@ export default function ChatPage() {
       .map((p) => p[0]?.toUpperCase() ?? "")
       .join("") || "R";
 
+  // Tangani hardware back button di Android agar chat tidak langsung tertutup.
+  // PENTING: hook ini WAJIB dipanggil sebelum early-return di bawah agar tidak
+  // melanggar Rules of Hooks (penyebab layar blank saat room grup diklik).
+  useEffect(() => {
+    if (!IS_ANDROID_BUILD) return;
+
+    const handleBackButton = (event: any) => {
+      // Jika keyboard sedang aktif (input fokus), cukup tutup keyboard—
+      // jangan kosongkan pesan atau keluar dari chat.
+      if (typeof document !== "undefined" && document.activeElement === messageInputRef.current) {
+        messageInputRef.current?.blur();
+        event.preventDefault();
+        return;
+      }
+      // Jika ada teks yang belum terkirim, kosongkan dulu sebagai konfirmasi.
+      if (body.trim()) {
+        setBody("");
+        event.preventDefault();
+        return;
+      }
+      // Jika ada room terpilih, kembali ke daftar room
+      if (threadRoomId) {
+        setThreadRoomId(null);
+        navigate("/dashboard/chat");
+        event.preventDefault();
+        return;
+      }
+      // Jika tidak ada room terpilih, kembali ke dashboard
+      navigate("/dashboard");
+      event.preventDefault();
+    };
+
+    // Daftarkan listener hardware back button Capacitor
+    // @ts-ignore — Capacitor menambahkan addListener/removeListener secara dinamis
+    Capacitor.addListener("backButton", handleBackButton);
+
+    return () => {
+      // @ts-ignore
+      Capacitor.removeListener("backButton", handleBackButton);
+    };
+  }, [body, threadRoomId, navigate]);
+
   if (IS_ANDROID_BUILD) {
     if (threadRoomId) {
       return (
@@ -257,6 +300,7 @@ export default function ChatPage() {
                 <MapPin className="h-4 w-4" aria-hidden="true" />
               </button>
               <input
+                ref={messageInputRef}
                 className="lp-chat-text-input"
                 placeholder="Tulis pesan..."
                 value={body}
@@ -279,39 +323,6 @@ export default function ChatPage() {
         </div>
       );
     }
-
-    // Tangani hardware back button di Android agar chat tidak langsung tertutup
-    useEffect(() => {
-      if (!IS_ANDROID_BUILD) return;
-
-      const handleBackButton = (event: any) => {
-        // Jika sedang mengetik, clear input tapi jangan tutup halaman
-        if (body.trim()) {
-          setBody("");
-          event.preventDefault();
-          return;
-        }
-        // Jika tidak ada room terpilih, kembali ke dashboard
-        if (!threadRoomId) {
-          navigate("/dashboard");
-          event.preventDefault();
-          return;
-        }
-        // Jika ada room terpilih, tutup chat ke daftar room
-        navigate("/dashboard/chat");
-        event.preventDefault();
-      };
-
-      // Daftarkan listener hardware back button Capacitor
-      // @ts-ignore — Capacitor menambahkan addListener/removeListener secara dinamis
-      Capacitor.addListener("backButton", handleBackButton);
-
-      // Bersihkan listener saat component unmount
-      return () => {
-        // @ts-ignore
-        Capacitor.removeListener("backButton", handleBackButton);
-      };
-    }, [body, threadRoomId, navigate]);
 
     return (
       <div className="lp-chat-listview">

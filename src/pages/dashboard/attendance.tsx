@@ -41,12 +41,14 @@ import { validateFaceFrame } from "@/lib/face-scan";
 interface AttendanceResponse {
   logs: Array<{
     id: number;
+    user_id: number;
     full_name: string;
     nik: string;
     site_name: string;
     attendance_date: string;
     status: string;
     check_in_at: string;
+    check_out_at?: string | null;
     distance_m: number;
     accuracy_m?: number | null;
     location_source?: string | null;
@@ -266,7 +268,7 @@ export default function AttendancePage() {
       if (!selfieUrlVal) throw new Error("Server tidak mengembalikan URL foto.");
 
       const site = siteId || String(selectedSiteId ?? sites[0]?.id ?? "");
-      const alreadyCheckedIn = Boolean(data?.logs?.[0]?.check_in_at);
+      const alreadyCheckedIn = hasActiveSession;
       if (alreadyCheckedIn) {
         // Absen Pulang / Selesai Shift
         await apiFetch("/api/attendance/check-out", { method: "POST" });
@@ -370,6 +372,17 @@ export default function AttendancePage() {
       return apiFetch<AttendanceResponse>(`/api/attendance?${params.toString()}`);
     },
   });
+
+  // Log absensi MILIK USER INI untuk HARI INI. Endpoint /api/attendance
+  // mengembalikan log semua user, jadi kita harus memfilternya sendiri agar
+  // tombol "Absen Pulang" muncul untuk user yang sudah check-in.
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const myTodayLog = (data?.logs || []).find(
+    (log) => log.user_id === user?.id && log.attendance_date === todayStr,
+  );
+  // Sesi aktif = sudah check-in tapi belum check-out.
+  const hasActiveSession = Boolean(myTodayLog?.check_in_at && !myTodayLog?.check_out_at);
+  const hasCheckedOutToday = Boolean(myTodayLog?.check_in_at && myTodayLog?.check_out_at);
 
   const { data: shiftsData } = useQuery({
     queryKey: ["shifts-for-attendance", selectedCompanyId],
@@ -575,8 +588,8 @@ export default function AttendancePage() {
           <div className="lp-attendance-status-row">
             <span className="lp-attendance-badge">
               Masuk:{" "}
-              {data?.logs?.[0]?.check_in_at
-                ? new Date(data.logs[0].check_in_at).toLocaleTimeString("id-ID", {
+              {myTodayLog?.check_in_at
+                ? new Date(myTodayLog.check_in_at).toLocaleTimeString("id-ID", {
                     hour: "2-digit",
                     minute: "2-digit",
                     timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
@@ -584,7 +597,17 @@ export default function AttendancePage() {
                 : "06:54 WIB"}{" "}
               (Tepat Waktu)
             </span>
-            <span className="lp-attendance-badge">Status: Aktif Bertugas</span>
+            <span className="lp-attendance-badge">
+              {hasCheckedOutToday
+                ? `Pulang: ${new Date(myTodayLog!.check_out_at as string).toLocaleTimeString("id-ID", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
+                  })} ${timezone}`
+                : hasActiveSession
+                  ? "Status: Sedang Bertugas"
+                  : "Status: Belum Absen"}
+            </span>
           </div>
 
           {checkInNotice ? <p className="lp-attendance-notice" role="status">{checkInNotice}</p> : null}
@@ -595,13 +618,15 @@ export default function AttendancePage() {
             type="button"
             className="lp-attendance-btn-primary"
             onClick={() => void handleInlineCheckIn()}
-            disabled={inlineBusy}
+            disabled={inlineBusy || hasCheckedOutToday}
           >
             {inlineBusy
               ? "Memproses..."
-              : data?.logs?.[0]?.check_in_at
-                ? "Absen Pulang / Selesai Shift"
-                : "Absen Masuk"}
+              : hasCheckedOutToday
+                ? "Absensi Selesai Hari Ini"
+                : hasActiveSession
+                  ? "Absen Pulang / Selesai Shift"
+                  : "Absen Masuk"}
           </button>
           <button
             type="button"

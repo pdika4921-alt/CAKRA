@@ -21,8 +21,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch, getAuthToken } from "@/lib/api";
 import { apiUrl, mediaUrl } from "@/lib/api-base";
-import { useAuth } from "@/lib/auth-context";
-import {
+import { useAuth } from "@/lib/auth-context";import {
   formatDeviceLocation,
   getCurrentDeviceLocation,
   type DeviceLocation,
@@ -30,6 +29,7 @@ import {
 import { downloadCsv } from "@/lib/file-export";
 import { formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { Capacitor } from "@capacitor/core";
 
 interface IncidentRow {
   id: number;
@@ -148,6 +148,38 @@ export default function IncidentsPage() {
   useEffect(() => {
     if (createOpen && !deviceLocation && !locationLoading) void captureLocation();
   }, [createOpen]);
+
+  // Tombol back Android: tutup overlay (foto/detail/form) dulu, baru keluar
+  // halaman. Ini mencegah halaman insiden "tertutup" saat user hanya ingin
+  // menutup dialog yang sedang terbuka.
+  useEffect(() => {
+    if (!IS_ANDROID_BUILD) return;
+    const handleBackButton = (event: any) => {
+      if (photoView) {
+        setPhotoView(null);
+        event.preventDefault();
+        return;
+      }
+      if (detailId !== null) {
+        setDetailId(null);
+        event.preventDefault();
+        return;
+      }
+      if (createOpen) {
+        setCreateOpen(false);
+        event.preventDefault();
+        return;
+      }
+      navigate("/dashboard");
+      event.preventDefault();
+    };
+    // @ts-ignore — Capacitor menambahkan addListener/removeListener secara dinamis
+    Capacitor.addListener("backButton", handleBackButton);
+    return () => {
+      // @ts-ignore
+      Capacitor.removeListener("backButton", handleBackButton);
+    };
+  }, [photoView, detailId, createOpen, navigate]);
 
   const captureLocation = async () => {
     setLocationLoading(true);
@@ -428,6 +460,60 @@ export default function IncidentsPage() {
               </div>
             ) : null}
           </div>
+
+          {/* Tindak Lanjut & Penyelesaian Laporan */}
+          {user?.role !== "client" ? (
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-slate-900">
+                <ShieldCheck className="h-4 w-4" /> Tindak Lanjut &amp; Penyelesaian
+              </h3>
+              {incidentDetail.status === "selesai" || incidentDetail.status === "ditutup" ? (
+                <p className="text-sm text-emerald-700">
+                  Laporan insiden ini sudah {androidLabel(incidentDetail.status).toLowerCase()}.
+                  {incidentDetail.assignee_name ? ` Ditangani oleh ${incidentDetail.assignee_name}.` : ""}
+                </p>
+              ) : canManage ? (
+                <>
+                  <p className="mb-2 text-xs text-slate-600">
+                    Pilih status untuk memperbarui tindak lanjut laporan insiden.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-9"
+                      disabled={statusMutation.isPending || incidentDetail.status === "diproses"}
+                      onClick={() => statusMutation.mutate({ id: incidentDetail.id, status: "diproses" })}
+                    >
+                      Proses
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="h-9 bg-emerald-600 text-white hover:bg-emerald-700"
+                      disabled={statusMutation.isPending}
+                      onClick={() => statusMutation.mutate({ id: incidentDetail.id, status: "selesai" })}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" /> Tandai Selesai
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-9"
+                      disabled={statusMutation.isPending}
+                      onClick={() => statusMutation.mutate({ id: incidentDetail.id, status: "ditutup" })}
+                    >
+                      Tutup Laporan
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-slate-600">
+                  Hanya supervisor / admin yang dapat mengubah status laporan. Anda dapat
+                  menambahkan catatan tindak lanjut di atas.
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
       ) : detailError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert">

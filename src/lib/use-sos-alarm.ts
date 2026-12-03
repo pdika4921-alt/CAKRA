@@ -1,10 +1,13 @@
 import { useEffect, useRef } from "react";
 
 // Alarm SOS panjang seperti "KRINGGGGG" agar terdengar jelas di HP.
-const BEEP_FREQUENCY_HZ = 1050;
-const BEEP_DURATION_MS = 2200;
-const BEEP_GAP_MS = 250;
-const BEEP_VOLUME = 0.58;
+// Tempo dibuat cepat (beep pendek + jeda singkat) agar terasa mendesak.
+const BEEP_FREQUENCY_HZ = 1600;
+const BEEP_SWEEP_HZ = 1100;
+const BEEP_DURATION_MS = 380;
+const BEEP_GAP_MS = 70;
+const BEEP_VOLUME = 0.98;
+const VIBRATION_PATTERN = [220, 80];
 
 type AudioContextConstructor = new () => AudioContext;
 
@@ -53,9 +56,9 @@ export function useSosAlarmSound(active: boolean, alarmId?: number) {
       const gain = context.createGain();
       oscillator.type = "square";
       oscillator.frequency.setValueAtTime(BEEP_FREQUENCY_HZ, now);
-      oscillator.frequency.linearRampToValueAtTime(820, now + BEEP_DURATION_MS / 1000);
+      oscillator.frequency.linearRampToValueAtTime(BEEP_SWEEP_HZ, now + BEEP_DURATION_MS / 1000);
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(BEEP_VOLUME, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(BEEP_VOLUME, now + 0.02);
       // Nada turun perlahan di ujung bunyi supaya terdengar seperti "KRINGGGGG".
       gain.gain.exponentialRampToValueAtTime(
         0.0001,
@@ -65,6 +68,11 @@ export function useSosAlarmSound(active: boolean, alarmId?: number) {
       gain.connect(context.destination);
       oscillator.start(now);
       oscillator.stop(now + BEEP_DURATION_MS / 1000);
+
+      // Getar tiap beep agar terasa lebih mendesak saat HP di saku.
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        navigator.vibrate(VIBRATION_PATTERN);
+      }
     };
 
     const start = () => {
