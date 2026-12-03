@@ -303,3 +303,42 @@ button.lp-profile-menu-row { cursor:pointer; }
 .lp-incident-thumb-button .lp-incident-thumb {
   display: block;
 }
+
+/* ============================================================
+   Chat APK: beri ruang untuk tab bar bawah yang posisinya fixed.
+   Tanpa ini, kolom input pesan dan item chat terakhir tertutup
+   menu navigasi bawah (lp-android-tabbar).
+   ============================================================ */
+:root {
+  --lp-android-tabbar-space: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.lp-android-dashboard .lp-chat-listview {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: var(--lp-android-tabbar-space);
+}
+
+.lp-android-dashboard .lp-chat-thread {
+  min-height: 100vh;
+  height: 100vh;
+  min-height: 100dvh;
+  height: 100dvh;
+  padding-bottom: var(--lp-android-tabbar-space);
+}
+
+/* Pesan mengisi sisa tinggi, input selalu terlihat di atas tab bar. */
+.lp-android-dashboard .lp-chat-thread-card {
+  min-height: 0;
+}
+
+.lp-android-dashboard .lp-chat-thread-messages {
+  max-height: none;
+  min-height: 0;
+}
+
+/* Tombol mengambang juga dinaikkan agar tidak tertutup tab bar. */
+.lp-android-dashboard .lp-chat-fab {
+  bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+}
+
