@@ -428,37 +428,6 @@ export default function IncidentsPage() {
             ) : (
               <p className="text-slate-500">Belum ada tindak lanjut.</p>
             )}
-            {user?.role !== "client" ? (
-              <div className="mt-3 flex gap-2">
-                <Input
-                  className="h-10 text-sm"
-                  placeholder="Tambahkan tindak lanjut..."
-                  value={commentText[incidentDetail.id] || ""}
-                  onChange={(e) =>
-                    setCommentText((prev) => ({
-                      ...prev,
-                      [incidentDetail.id]: e.target.value,
-                    }))
-                  }
-                />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="h-10 text-sm"
-                  disabled={!commentText[incidentDetail.id]?.trim() || commentMutation.isPending}
-                  onClick={() =>
-                    commentText[incidentDetail.id]?.trim() &&
-                    commentMutation.mutate({
-                      id: incidentDetail.id,
-                      text: commentText[incidentDetail.id],
-                    })
-                  }
-                >
-                  <MessageSquarePlus className="h-3.5 w-3.5" />
-                  <span>Kirim</span>
-                </Button>
-              </div>
-            ) : null}
           </div>
         </div>
       ) : detailError ? (
