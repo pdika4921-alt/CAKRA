@@ -1,5 +1,5 @@
 import { formatRupiah } from "@/lib/format";
-import logoUrl from "@/assets/images/logo-cakra.png";
+const logoUrl = "/gambar/logo111.png";
 
 export interface PayrollSlipData {
   full_name: string;

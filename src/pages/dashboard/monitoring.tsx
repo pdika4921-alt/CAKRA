@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
+import { Dialog } from "@/components/ui/dialog";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -239,6 +240,16 @@ export default function MonitoringPage() {
       setSosAlarmStatus(vars.id, vars.status);
     },
   });
+  const [sosTicketId, setSosTicketId] = useState<number | null>(null);
+
+  const sosTicket =
+    sosTicketId !== null ? data?.sosAlerts.find((s) => s.id === sosTicketId) ?? null : null;
+
+  const sortedSosAlerts = [...(data?.sosAlerts ?? [])].sort(
+    (a, b) =>
+      Number(a.status === "resolved") - Number(b.status === "resolved") ||
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  );
 
   const shareMyLocation = async () => {
     setLocationLoading(true);
@@ -1546,15 +1557,16 @@ export default function MonitoringPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {data?.sosAlerts.map((sos) => (
-                <div
-                  key={sos.id}
-                  className={`rounded-lg border p-3.5 text-sm space-y-2.5 ${
-                    sos.status === "resolved"
-                      ? "border-[var(--lp-line)]"
-                      : "border-[var(--lp-alert)] bg-[var(--lp-paper)]"
-                  }`}
-                >
+              {sortedSosAlerts.map((sos) => (
+                  <div
+                    key={sos.id}
+                    onClick={sos.status !== "resolved" ? () => setSosTicketId(sos.id) : undefined}
+                    className={`rounded-lg border p-3.5 text-sm space-y-2.5 ${
+                      sos.status === "resolved"
+                        ? "border-[var(--lp-line)]"
+                        : "border-[var(--lp-alert)] bg-[var(--lp-paper)]"
+                    } ${sos.status !== "resolved" ? "cursor-pointer" : ""}`}
+                  >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="font-semibold text-[var(--lp-ink)]">
@@ -1592,7 +1604,7 @@ export default function MonitoringPage() {
 
                   {sos.status !== "resolved" && canHandleSos &&
                     (IS_ANDROID_BUILD ? (
-                      <div className="space-y-2 border-t border-[var(--lp-line)] pt-3">
+                      <div className="space-y-2 border-t border-[var(--lp-line)] pt-3" onClick={(event) => event.stopPropagation()}>
                         <AndroidActions
                           compact
                           actions={[
@@ -1653,7 +1665,7 @@ export default function MonitoringPage() {
                         />
                       </div>
                     ) : (
-                      <div className="space-y-2 pt-1 border-t border-[var(--lp-line)]">
+                      <div className="space-y-2 pt-1 border-t border-[var(--lp-line)]" onClick={(event) => event.stopPropagation()}>
                         <div className="flex flex-wrap gap-1.5">
                           {sos.status === "active" && (
                             <Button
@@ -1723,6 +1735,113 @@ export default function MonitoringPage() {
           )}
         </div>
       </div>
+
+      {/* Detail tiket SOS: dipicu dari kartu antrean */}
+      <Dialog
+        open={sosTicketId !== null}
+        onOpenChange={(open) => {
+          if (!open) setSosTicketId(null);
+        }}
+        title={`Tiket SOS #${sosTicket?.id ?? ""}`}
+        description={sosTicket ? `${sosTicket.guard_name} · ${sosTicket.site_name}` : undefined}
+      >
+        {sosTicket ? (
+          <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusText
+                tone={
+                  sosTicket.status === "resolved"
+                    ? "emerald"
+                    : sosTicket.status === "active"
+                      ? "red"
+                      : "amber"
+                }
+              >
+                {sosTicket.status === "active"
+                  ? `Aktif · Lv ${sosTicket.escalation_level}`
+                  : sosTicket.status === "acknowledged"
+                    ? "Diterima"
+                    : sosTicket.status === "en_route"
+                      ? "Menuju Lokasi"
+                      : "Selesai"}
+              </StatusText>
+              <p className="font-semibold text-[var(--lp-ink)]">{sosTicket.guard_name}</p>
+              <span className="text-[var(--lp-ink-soft)]">{sosTicket.site_name}</span>
+            </div>
+            <p className="text-[var(--lp-ink-soft)]">{sosTicket.note}</p>
+            <p className="font-mono text-sm tabular-nums text-[var(--lp-ink-soft)]">
+              {formatTimestampTz(sosTicket.created_at, timezone)} · {sosTicket.lat.toFixed(5)},{" "}
+              {sosTicket.lng.toFixed(5)}
+              {sosTicket.accuracy_m !== null && sosTicket.accuracy_m !== undefined
+                ? ` · ±${sosTicket.accuracy_m} m`
+                : ""}
+            </p>
+            {sosTicket.resolution_note ? (
+              <p className="text-sm text-[var(--lp-safe-ink)]">
+                Tutup oleh {sosTicket.resolved_by_name}: {sosTicket.resolution_note}
+              </p>
+            ) : null}
+
+            {sosTicket.status !== "resolved" && canHandleSos ? (
+              <div className="space-y-2 border-t border-[var(--lp-line)] pt-3">
+                {sosTicket.status === "active" ? (
+                  <Button
+                    size="sm"
+                    variant="amber"
+                    className="h-9 text-sm"
+                    disabled={sosMutation.isPending}
+                    onClick={() =>
+                      sosMutation.mutate({ id: sosTicket.id, status: "acknowledged" })
+                    }
+                  >
+                    Terima SOS
+                  </Button>
+                ) : null}
+                {sosTicket.status === "active" || sosTicket.status === "acknowledged" ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-9 text-sm"
+                    disabled={sosMutation.isPending}
+                    onClick={() => sosMutation.mutate({ id: sosTicket.id, status: "en_route" })}
+                  >
+                    <Navigation className="h-3 w-3" />
+                    <span>Menuju Lokasi</span>
+                  </Button>
+                ) : null}
+                <div className="flex gap-1.5">
+                  <Input
+                    className="h-10 text-sm"
+                    placeholder="Catatan penyelesaian..."
+                    value={resolutionNotes[sosTicket.id] || ""}
+                    onChange={(e) =>
+                      setResolutionNotes((prev) => ({
+                        ...prev,
+                        [sosTicket.id]: e.target.value,
+                      }))
+                    }
+                  />
+                  <Button
+                    size="sm"
+                    className="h-10 text-sm"
+                    disabled={sosMutation.isPending}
+                    onClick={() =>
+                      sosMutation.mutate({
+                        id: sosTicket.id,
+                        status: "resolved",
+                        resolutionNote: resolutionNotes[sosTicket.id] || "Situasi aman terkendali",
+                      })
+                    }
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Selesai</span>
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </Dialog>
     </div>
   );
 }

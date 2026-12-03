@@ -30,10 +30,7 @@ import { useWs } from "@/lib/ws-context";
 function BrandMark() {
   return (
     <span className="lp-brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z" />
-        <path d="M9 12l2 2 4-5" />
-      </svg>
+      <img src="/gambar/logo111.png" alt="" className="lp-brand-mark-img" />
     </span>
   );
 }

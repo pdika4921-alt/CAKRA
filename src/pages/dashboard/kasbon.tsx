@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { formatRupiah } from "@/lib/format";
-import { IS_ANDROID_BUILD } from "@/lib/platform";
 
 interface KasbonRow {
   id: number;
@@ -98,7 +97,7 @@ export default function KasbonPage() {
   };
 
   return (
-    <div className={IS_ANDROID_BUILD ? "lp-kasbon-shell" : "mx-auto max-w-3xl space-y-5 pb-28"}>
+    <div className="lp-kasbon-shell">
       <header className="lp-kasbon-topbar">
         <button
           type="button"

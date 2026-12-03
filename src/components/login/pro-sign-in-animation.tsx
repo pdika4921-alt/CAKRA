@@ -1,5 +1,4 @@
 import { type ReactNode } from "react";
-import { ShieldCheck } from "lucide-react";
 import { HeroMapIllustration } from "@/components/landing/landing-art";
 
 /*
@@ -88,7 +87,7 @@ export function ProSignInAnimation({
           {!compact && (
             <span className="lp-login-brand">
               <span className="lp-login-brand-mark" aria-hidden="true">
-                <ShieldCheck />
+                <img src="/gambar/logo111.png" alt="" className="lp-login-brand-mark-img" />
               </span>
               {brand ?? "Cakra Guard"}
             </span>
@@ -101,15 +100,11 @@ export function ProSignInAnimation({
         <div className="lp-login-grid">
           <section className="lp-login-form-wrap">
             <span className="lp-login-mark lp-login-rise" aria-hidden="true">
-              {compact ? (
-                <img
-                  src="/gambar/logo111.png"
-                  alt=""
-                  className="lp-login-mark-img"
-                />
-              ) : (
-                <ShieldCheck />
-              )}
+              <img
+                src="/gambar/logo111.png"
+                alt=""
+                className="lp-login-mark-img"
+              />
             </span>
             <h1 className="lp-login-rise">{title ?? "Selamat datang kembali."}</h1>
             <p className="lp-login-sub lp-login-rise">

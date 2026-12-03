@@ -142,18 +142,25 @@ function AndroidAttendanceLog({
         </p>
       ) : null}
       {canApprove ? (
-        <AndroidActions
-          actions={[
-            {
-              id: `correct-${row.id}`,
-              label: "Koreksi",
-              icon: <Edit3 className="h-4 w-4" />,
-              tone: "secondary",
-              fullWidth: true,
-              onClick: onCorrect,
-            },
-          ]}
-        />
+        IS_ANDROID_BUILD ? (
+          <AndroidActions
+            actions={[
+              {
+                id: `correct-${row.id}`,
+                label: "Koreksi",
+                icon: <Edit3 className="h-4 w-4" />,
+                tone: "secondary",
+                fullWidth: true,
+                onClick: onCorrect,
+              },
+            ]}
+          />
+        ) : (
+          <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onCorrect}>
+            <Edit3 className="h-3.5 w-3.5" />
+            <span>Koreksi</span>
+          </Button>
+        )
       ) : null}
     </AndroidCompactItem>
   );
@@ -741,104 +748,27 @@ export default function AttendancePage() {
               Menampilkan jarak dari pusat geofence, akurasi GPS perangkat, dan status area.
             </CardDescription>
           </CardHeader>
-          <CardContent className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
-                <tr>
-                  <th className="py-2.5 pr-4 font-medium">Personel</th>
-                  <th className="py-2.5 pr-4 font-medium">Site</th>
-                  <th className="py-2.5 pr-4 font-medium">Waktu Masuk ({timezone})</th>
-                  <th className="py-2.5 pr-4 font-medium">Jarak / Geofence</th>
-                  <th className="py-2.5 pr-4 font-medium">Sumber Lokasi</th>
-                  <th className="py-2.5 pr-4 font-medium">Foto Wajah</th>
-                  <th className="py-2.5 pr-4 font-medium">Status</th>
-                  {canApprove && <th className="py-2.5 font-medium text-right">Aksi</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--lp-line)]">
-                {data?.logs.map((row) => (
-                  <tr key={row.id} className="hover:bg-[var(--lp-line-soft)]">
-                    <td className="py-3 pr-4">
-                      <div className="font-medium text-[var(--lp-ink)]">
-                        {row.full_name}
-                      </div>
-                      <div className="font-mono text-sm text-[var(--lp-ink-soft)]">{row.nik}</div>
-                    </td>
-                    <td className="py-3 pr-4 text-[var(--lp-ink-soft)]">{row.site_name}</td>
-                    <td className="py-3 pr-4 font-mono tabular-nums text-sm">
-                      {formatTimestampTz(row.check_in_at, timezone)}
-                    </td>
-                    <td className="py-3 pr-4 font-mono tabular-nums">
-                      <StatusText tone={row.is_geofence_valid ? "emerald" : "red"}>
-                        {row.distance_m}m · {row.is_geofence_valid ? "Valid" : "Luar Radius"}
-                      </StatusText>
-                    </td>
-                    <td className="py-3 pr-4 font-mono tabular-nums">
-                      {row.location_source === "device_gps" ? "GPS perangkat" : "Tidak tersedia"}
-                      {row.accuracy_m !== null && row.accuracy_m !== undefined ? (
-                        <span className="block text-[var(--lp-ink-soft)]">
-                          akurasi ±{row.accuracy_m} m
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="py-3 pr-4">
-                      {row.selfie_url ? (
-                        <a
-                          href={mediaUrl(row.selfie_url)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-2 text-[var(--lp-navy)] underline"
-                          aria-label={`Lihat foto wajah ${row.full_name}`}
-                        >
-                          <img
-                            src={mediaUrl(row.selfie_url)}
-                            alt={`Foto wajah ${row.full_name}`}
-                            className="h-10 w-10 rounded border border-[var(--lp-line)] object-cover"
-                          />
-                          <span>Lihat</span>
-                        </a>
-                      ) : (
-                        <span className="text-[var(--lp-ink-soft)]">—</span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <StatusText
-                        tone={
-                          row.status === "hadir" || row.status === "lembur"
-                            ? "emerald"
-                            : row.status === "terlambat"
-                              ? "amber"
-                              : "red"
-                        }
-                      >
-                        {row.status.toUpperCase()}
-                      </StatusText>
-                      {row.corrected_by_name && (
-                        <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
-                          Koreksi {row.corrected_by_name}: {row.correction_note}
-                        </p>
-                      )}
-                    </td>
-                    {canApprove && (
-                      <td className="py-3 text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-9 px-2 text-sm"
-                          onClick={() => {
-                            setCorrectTarget(row);
-                            setCorrectStatus(row.status);
-                          }}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          <span>Koreksi</span>
-                        </Button>
-                      </td>
-                    )}
-                  </tr>
+          <CardContent className="space-y-2">
+            {data?.logs?.length ? (
+              <AndroidCompactList label="Daftar log kehadiran">
+                {data.logs.map((row) => (
+                  <AndroidAttendanceLog
+                    key={row.id}
+                    row={row}
+                    timezone={timezone}
+                    canApprove={Boolean(canApprove)}
+                    onCorrect={() => {
+                      setCorrectTarget(row);
+                      setCorrectStatus(row.status);
+                    }}
+                  />
                 ))}
-              </tbody>
-            </table>
+              </AndroidCompactList>
+            ) : (
+              <p className="py-5 text-center text-sm text-[var(--lp-ink-soft)]">
+                Belum ada log kehadiran.
+              </p>
+            )}
           </CardContent>
         </Card>
       )}
