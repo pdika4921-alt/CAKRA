@@ -344,14 +344,20 @@ export default function MonitoringPage() {
   };
 
   // Bonus: tempel nomor tiket penuh di kolom cari -> langsung sorot SOS tersebut
+  const lastAutoFocusTicket = useRef("");
   useEffect(() => {
     if (IS_ANDROID_BUILD) return;
     const term = debouncedSosSearch.trim().toUpperCase();
-    if (!/^SOS-\d{8}-\d{4}$/.test(term)) return;
+    if (!/^SOS-\d{8}-\d{4}$/.test(term)) {
+      lastAutoFocusTicket.current = "";
+      return;
+    }
+    if (lastAutoFocusTicket.current === term) return;
     const item = sosAlertsQuery.data?.items?.find(
       (s: any) => String(s.ticket_no || "").toUpperCase() === term,
     );
     if (item && mapRef.current) {
+      lastAutoFocusTicket.current = term;
       focusSosOnMap(item);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
