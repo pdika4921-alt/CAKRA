@@ -306,7 +306,6 @@ export default function MonitoringPage() {
     site_name?: string;
     ticket_no?: string | null;
   }) => {
-    setSosTicketId(sos.id);
     if (mapRef.current) {
       mapRef.current.flyTo([sos.lat, sos.lng], 17, { duration: 0.8 });
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1777,18 +1776,31 @@ export default function MonitoringPage() {
                                 )}
                               </td>
                               <td className="py-2.5 px-3 text-right">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-xs"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    focusSosOnMap(sos);
-                                  }}
-                                >
-                                  <Navigation className="h-3 w-3 mr-1" />
-                                  <span>Peta</span>
-                                </Button>
+                                <div className="flex items-center justify-end gap-1">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 text-xs"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSosTicketId(sos.id);
+                                    }}
+                                  >
+                                    Detail
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 text-xs"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      focusSosOnMap(sos);
+                                    }}
+                                  >
+                                    <Navigation className="h-3 w-3 mr-1" />
+                                    <span>Peta</span>
+                                  </Button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -1816,14 +1828,17 @@ export default function MonitoringPage() {
                   sosAlertsQuery.data.items.map((sos: any) => {
                     const isOpen = sos.status !== "resolved";
                     return (
-                      <button
-                        type="button"
+                      <div
                         key={sos.id}
-                        onClick={() => focusSosOnMap(sos)}
-                        className={`w-full text-left p-2.5 space-y-1 ${
+                        className={`p-2.5 space-y-1 ${
                           isOpen ? "bg-[var(--lp-paper)]" : ""
                         }`}
                       >
+                        <button
+                          type="button"
+                          onClick={() => focusSosOnMap(sos)}
+                          className="w-full text-left space-y-1"
+                        >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="font-mono text-[11px] font-semibold text-[var(--lp-navy)]">
@@ -1856,9 +1871,17 @@ export default function MonitoringPage() {
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-[var(--lp-ink-soft)] font-mono">
                           <span>{formatTimestampTz(sos.created_at, timezone)}</span>
-                          <span className="text-[var(--lp-navy)] underline">Buka Tiket →</span>
+                          <span className="text-[var(--lp-navy)] underline">Peta →</span>
                         </div>
-                      </button>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSosTicketId(sos.id)}
+                          className="text-[11px] font-semibold text-[var(--lp-navy)] underline"
+                        >
+                          Detail / tangani tiket
+                        </button>
+                      </div>
                     );
                   })
                 ) : (
