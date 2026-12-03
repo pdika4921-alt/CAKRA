@@ -522,4 +522,143 @@ body[data-open-overlays] .lp-android-main {
   min-width: 0;
 }
 
+/* ============================================================
+   Bottom navigation APK: gaya "lingkaran kaca" (glass circles).
+   - Bar: transparan, tanpa border, tanpa shadow, tanpa kapsul putih.
+   - Ikon: lingkaran kaca (rgba 255,255,255,.22 + blur) 44x44 rounded-full.
+   - Label: putih + text-shadow, 12px / font-weight 500, 3px di bawah lingkaran.
+   - Aktif: lingkaran putih solid + ikon biru #1D4ED8 (stroke 2.5).
+   - Light: varian untuk halaman berlatar putih/terang (label gelap, ikon gelap).
+   ============================================================ */
+
+.lp-android-dashboard .lp-android-tabbar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 0;
+  min-height: 72px;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+.lp-android-dashboard .lp-android-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+  text-decoration: none;
+  font-family: var(--lp-font-body);
+  color: #fff;
+  background: transparent;
+  border: 0;
+}
+
+.lp-android-dashboard .lp-android-tab:active { transform: scale(0.94); }
+
+.lp-android-dashboard .lp-android-tab-circle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 0.5px solid rgba(255, 255, 255, 0.55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+@supports not (backdrop-filter: blur(8px)) {
+  .lp-android-dashboard .lp-android-tab-circle { background: rgba(255, 255, 255, 0.28); }
+}
+
+.lp-android-dashboard .lp-android-tab-circle svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  color: #fff;
+  stroke-width: 2.25;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+}
+
+.lp-android-dashboard .lp-android-tab-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+.lp-android-dashboard .lp-android-tab-label,
+.lp-android-dashboard .lp-android-tab-circle {
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.lp-android-dashboard .lp-android-tab--active .lp-android-tab-circle {
+  background: #fff;
+  border-color: #fff;
+  transform: scale(1.05);
+}
+
+.lp-android-dashboard .lp-android-tab--active .lp-android-tab-circle svg {
+  color: #1D4ED8 !important;
+  stroke-width: 2.5 !important;
+  filter: none;
+}
+
+.lp-android-tab-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #E5484D;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  border: 1.5px solid #fff;
+}
+
+/* Varian light: halaman berlatar putih/terang -> label gelap, ikon gelap, aktif biru. */
+.lp-android-tabbar--light .lp-android-tab-label {
+  color: #1F2937;
+  text-shadow: none;
+}
+
+.lp-android-tabbar--light .lp-android-tab-circle {
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.15);
+}
+
+.lp-android-tabbar--light .lp-android-tab-circle svg { color: #1F2937; }
+
+.lp-android-tabbar--light .lp-android-tab--active .lp-android-tab-circle {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+}
+
+.lp-android-tabbar--light .lp-android-tab--active .lp-android-tab-circle svg {
+  color: #fff;
+  stroke-width: 2.5;
+  filter: none;
+}
+
 

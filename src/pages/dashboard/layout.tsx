@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ChartColumn,
+  FileText,
   House,
   LogOut,
   Menu,
@@ -73,7 +74,7 @@ function formatHeaderClock(date: Date, tz: IndonesiaTimezone) {
 const ANDROID_TABS = [
   { to: "/dashboard", label: "Home", icon: House },
   { to: "/dashboard/summary", label: "Dashboard", icon: ChartColumn },
-  { to: "/dashboard/reports", label: "Laporan", icon: ChartColumn },
+  { to: "/dashboard/reports", label: "Laporan", icon: FileText },
   { to: "/dashboard/profile", label: "Profil", icon: User },
 ] as const;
 
@@ -111,6 +112,7 @@ export default function DashboardLayout() {
   const isApprovalPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/approval";
   const isShiftPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/shifts";
   const isDashboardPage = IS_ANDROID_BUILD && location.pathname === "/dashboard";
+  const isLightTabBackground = IS_ANDROID_BUILD && !isDashboardPage;
   const isReportsPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/reports";
   const isSummaryPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/summary";
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -699,7 +701,10 @@ export default function DashboardLayout() {
         </main>
 
         {IS_ANDROID_BUILD ? (
-          <nav className="lp-android-tabbar" aria-label="Navigasi utama APK">
+          <nav
+            className={`lp-android-tabbar ${isLightTabBackground ? "lp-android-tabbar--light" : ""}`}
+            aria-label="Navigasi utama APK"
+          >
             {ANDROID_TABS.map((tab) => {
               const Icon = tab.icon;
               // Sub-menu dibuka dari menu Home, jadi tab Home tetap aktif.
@@ -722,10 +727,13 @@ export default function DashboardLayout() {
                   key={tab.to}
                   to={tab.to}
                   aria-current={active ? "page" : undefined}
+                  aria-label={tab.label}
                   className={`lp-android-tab ${active ? "lp-android-tab--active" : ""}`}
                 >
-                  <Icon aria-hidden="true" />
-                  <span>{tab.label}</span>
+                  <span className="lp-android-tab-circle" aria-hidden="true">
+                    <Icon aria-hidden="true" />
+                  </span>
+                  <span className="lp-android-tab-label">{tab.label}</span>
                   {tab.to === "/dashboard" && approvalQuery.summary.total > 0 ? (
                     <span
                       className="lp-android-tab-badge"
