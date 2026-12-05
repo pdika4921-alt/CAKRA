@@ -10,6 +10,8 @@
 @import "./theme-pages.css";
 @import "./topbar.css";
 @import "./pages-apk.css";
+@import "./shift-planner.css";
+@import "./patrol-control.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

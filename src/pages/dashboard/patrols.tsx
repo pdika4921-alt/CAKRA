@@ -6,6 +6,7 @@ import jsQR from "jsqr";
 import { ArrowLeft, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, Wifi, WifiOff } from "lucide-react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { saveAndShareFile } from "@/lib/file-export";
+import { currentRound, hhmm, nextRound, roundTitle, useMyPatrolRounds } from "@/lib/patrol-rounds";
 import { AndroidActions, type AndroidActionItem } from "@/components/dashboard/android-controls";
 import {
   AndroidCompactCard,
@@ -270,6 +271,10 @@ export default function PatrolsPage() {
   };
 
   const canCreateBarcode = Boolean(user && can("patrols.manage"));
+  const myRoundsQuery = useMyPatrolRounds();
+  const myRounds = myRoundsQuery.data?.rounds ?? [];
+  const activeRound = currentRound(myRounds);
+  const upcomingRound = nextRound(myRounds);
   const barcodeShortcutOpenedRef = useRef(false);
 
   // Pintasan dari Beranda admin: /dashboard/patrols?barcode=1 langsung
@@ -719,6 +724,7 @@ export default function PatrolsPage() {
           setReportNotes("");
           setReportPhoto(null);
           qc.invalidateQueries({ queryKey: ["patrols"] });
+          qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
           return;
         }
         const location = await getCurrentDeviceLocation();
@@ -762,6 +768,7 @@ export default function PatrolsPage() {
         setReportNotes("");
         setReportPhoto(null);
         qc.invalidateQueries({ queryKey: ["patrols"] });
+        qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
       } catch (error) {
         setLocationError(error instanceof Error ? error.message : "Gagal mengirim laporan.");
       } finally {
@@ -785,6 +792,28 @@ export default function PatrolsPage() {
             {completedCount}/{totalCount} Pos Selesai
           </span>
         </header>
+
+        {activeRound ? (
+          <section className={`lp-patrol-round ${activeRound.kind === "command" ? "is-command" : ""}`} aria-label="Ronde patroli aktif">
+            <div className="lp-patrol-round-head">
+              <strong>{roundTitle(activeRound)}</strong>
+              <span>Selesai sebelum {hhmm(activeRound.windowEnd)}</span>
+            </div>
+            {activeRound.note ? <p className="lp-patrol-round-note">{activeRound.note}</p> : null}
+            <ol className="lp-patrol-round-steps">
+              {activeRound.checkpoints.map((c) => (
+                <li key={c.id} className={c.scanned ? "is-done" : ""}>
+                  <b>{c.scanned ? "✓" : c.code}</b>
+                  <span>{c.name}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : upcomingRound ? (
+          <p className="lp-patrol-round-next">
+            {roundTitle(upcomingRound)} berikutnya pukul {hhmm(upcomingRound.plannedStart)}
+          </p>
+        ) : null}
 
         {/* Viewfinder QR */}
         <div className="lp-patrol-viewfinder">

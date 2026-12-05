@@ -15,6 +15,7 @@ import {
   Map as MapIcon,
   MessageSquare,
   QrCode,
+  Footprints,
   Settings,
   Siren,
   UserCheck,
@@ -25,6 +26,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { findMyAttendance } from "@/lib/format";
 import { useApprovalSummary } from "@/lib/use-approval-summary";
+import { currentRound, hhmm, nextRound, roundTitle, useMyPatrolRounds } from "@/lib/patrol-rounds";
 
 interface OverviewResponse {
   kpis: {
@@ -179,6 +181,13 @@ export default function AndroidBerandaPage() {
       roles: ALL_ROLES,
     },
     {
+      to: "/dashboard/patrol-control",
+      label: "Kendali Patroli",
+      hint: "Ronde & kepatuhan",
+      Icon: Footprints,
+      roles: ["super_admin", "owner", "company_admin", "supervisor"],
+    },
+    {
       to: "/dashboard/patrols?barcode=1",
       label: "Buat Barcode",
       hint: "QR checkpoint patroli",
@@ -202,6 +211,14 @@ export default function AndroidBerandaPage() {
     return required.some((permission) => can(permission));
   });
   const canPatrol = ["patrols.self", "patrols.view_all", "patrols.manage"].some((p) => can(p));
+  const myRounds = useMyPatrolRounds().data?.rounds ?? [];
+  const roundNow = currentRound(myRounds);
+  const roundNext = nextRound(myRounds);
+  const patrolHint = roundNow
+    ? `${roundTitle(roundNow)} sekarang · selesai sebelum ${hhmm(roundNow.windowEnd)}`
+    : roundNext
+      ? `${roundTitle(roundNext)} pukul ${hhmm(roundNext.plannedStart)}`
+      : "Scan checkpoint dan kirim laporan";
 
   const online = overviewQuery.data
     ? `${overviewQuery.data.kpis.onlineGuards}/${overviewQuery.data.kpis.guardCount}`
@@ -311,13 +328,13 @@ export default function AndroidBerandaPage() {
         <h2 className="lp-beranda-section-title">Menu Aplikasi</h2>
         <div className="lp-beranda-grid">
           {canPatrol ? (
-          <Link to="/dashboard/patrols" className="lp-beranda-card lp-beranda-card--wide">
+          <Link to="/dashboard/patrols" className={`lp-beranda-card lp-beranda-card--wide ${roundNow ? "is-round-due" : ""}`}>
             <span className="lp-beranda-card-icon" aria-hidden="true">
               <QrCode />
             </span>
             <span className="lp-beranda-card-copy">
               <strong>Buat Laporan Patroli</strong>
-              <small>Scan checkpoint dan kirim laporan</small>
+              <small>{patrolHint}</small>
             </span>
             <ArrowRight aria-hidden="true" />
           </Link>

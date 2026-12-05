@@ -24,6 +24,7 @@ import {
   useApprovalSummary,
 } from "@/lib/use-approval-summary";
 import { useGuardTracking } from "@/lib/use-guard-tracking";
+import { PatrolRoundCenter } from "@/components/patrol/patrol-round-center";
 import { useSosAlarmSound } from "@/lib/use-sos-alarm";
 import { useWs } from "@/lib/ws-context";
 
@@ -649,6 +650,9 @@ export default function DashboardLayout() {
             <h1>Statistik</h1>
           </div>
         )}
+
+        {/* Pengingat ronde patroli & notifikasi eskalasi. */}
+        <PatrolRoundCenter />
 
         {/* Popup SOS aktif dari WebSocket — wajib direspons untuk peran yang
             berwenang. Tidak bisa ditutup dengan klik latar atau tombol silang:

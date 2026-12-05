@@ -1,0 +1,178 @@
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { BellRing, ChevronRight, Footprints, X } from "lucide-react";
+import {
+  currentRound,
+  hhmm,
+  markNotificationsRead,
+  roundTitle,
+  showNowNotification,
+  syncPatrolNotifications,
+  useAppNotifications,
+  useMyPatrolRounds,
+  usePatrolNotificationTap,
+  type AppNotification,
+} from "@/lib/patrol-rounds";
+import { IS_NATIVE_APP } from "@/lib/platform";
+
+/** Bunyi pendek 3x + getar saat ronde dimulai / ada perintah patroli. */
+function playPatrolChime() {
+  try {
+    const Ctor =
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (Ctor) {
+      const ctx = new Ctor();
+      [0, 0.35, 0.7].forEach((offset) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "square";
+        osc.frequency.value = 1180;
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime + offset);
+        gain.gain.exponentialRampToValueAtTime(0.5, ctx.currentTime + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + offset + 0.25);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(ctx.currentTime + offset);
+        osc.stop(ctx.currentTime + offset + 0.27);
+      });
+      window.setTimeout(() => void ctx.close(), 1500);
+    }
+  } catch {
+    // audio tidak tersedia
+  }
+  if (typeof navigator.vibrate === "function") navigator.vibrate([250, 120, 250, 120, 250]);
+}
+
+const ESCALATION_KINDS = new Set(["patrol_escalation", "patrol_reminder", "patrol_command"]);
+
+/**
+ * Dipasang sekali di layout dashboard:
+ *  - Petugas: banner "Waktunya Patroli" + bunyi, dan jadwal notifikasi Android.
+ *  - Danru/Owner/Super Admin: kartu notifikasi pengingat & eskalasi ronde.
+ */
+export function PatrolRoundCenter() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const qc = useQueryClient();
+  const roundsQuery = useMyPatrolRounds();
+  const notificationsQuery = useAppNotifications();
+  const [now, setNow] = useState(() => Date.now());
+  const [collapsedId, setCollapsedId] = useState<number | null>(null);
+  const chimedRef = useRef<Set<number>>(new Set());
+  const seenNotifRef = useRef<Set<number> | null>(null);
+  const [toasts, setToasts] = useState<AppNotification[]>([]);
+
+  usePatrolNotificationTap((to) => navigate(to));
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Jadwalkan ulang notifikasi Android tiap data ronde berubah.
+  const rounds = roundsQuery.data?.rounds;
+  useEffect(() => {
+    if (!IS_NATIVE_APP || !roundsQuery.isSuccess) return;
+    void syncPatrolNotifications(rounds ?? []);
+  }, [rounds, roundsQuery.isSuccess]);
+
+  const active = currentRound(rounds ?? [], now);
+  useEffect(() => {
+    if (!active || chimedRef.current.has(active.id)) return;
+    chimedRef.current.add(active.id);
+    playPatrolChime();
+  }, [active]);
+
+  // Notifikasi baru → kartu di layar (+ notifikasi Android bila aplikasi di latar).
+  const notifications = notificationsQuery.data?.notifications;
+  useEffect(() => {
+    if (!notifications) return;
+    if (!seenNotifRef.current) {
+      // Muat awal: hanya tampilkan yang belum dibaca dan masih baru (≤ 30 menit).
+      seenNotifRef.current = new Set(notifications.map((n) => n.id));
+      const fresh = notifications.filter(
+        (n) => !n.read && ESCALATION_KINDS.has(n.kind) && Date.now() - Date.parse(n.createdAt) < 30 * 60_000,
+      );
+      setToasts(fresh.slice(0, 3));
+      return;
+    }
+    const incoming = notifications.filter((n) => !seenNotifRef.current!.has(n.id));
+    incoming.forEach((n) => seenNotifRef.current!.add(n.id));
+    const relevant = incoming.filter((n) => !n.read && ESCALATION_KINDS.has(n.kind));
+    if (!relevant.length) return;
+    setToasts((prev) => [...relevant, ...prev].slice(0, 3));
+    if (relevant.some((n) => n.kind === "patrol_command" || n.kind === "patrol_escalation")) playPatrolChime();
+    if (IS_NATIVE_APP && document.visibilityState !== "visible") {
+      relevant.forEach((n) => void showNowNotification(n.id, n.title, n.body, n.link));
+    }
+  }, [notifications]);
+
+  const closeToast = (n: AppNotification, open: boolean) => {
+    setToasts((prev) => prev.filter((t) => t.id !== n.id));
+    void markNotificationsRead([n.id]).then(() => qc.invalidateQueries({ queryKey: ["app-notifications"] }));
+    if (open && n.link) navigate(n.link);
+  };
+
+  const onPatrolPage = location.pathname.startsWith("/dashboard/patrols");
+  const showRound = active && !onPatrolPage;
+  if (!showRound && !toasts.length) return null;
+
+  return (
+    <div className="lp-round-center" aria-live="assertive">
+      {showRound && active ? (
+        collapsedId === active.id ? (
+          <button type="button" className="lp-round-chip" onClick={() => navigate("/dashboard/patrols")}>
+            <Footprints aria-hidden="true" />
+            {roundTitle(active)} · batas {hhmm(active.windowEnd)}
+          </button>
+        ) : (
+          <section className="lp-round-alert" role="alert">
+            <span className="lp-round-alert-icon" aria-hidden="true">
+              <Footprints />
+            </span>
+            <div className="lp-round-alert-copy">
+              <small>{active.kind === "command" ? "Perintah dari " + (active.createdByName || "atasan") : "Waktunya patroli"}</small>
+              <strong>{roundTitle(active)}</strong>
+              <span>
+                Selesai sebelum {hhmm(active.windowEnd)} · {active.scannedCount}/{active.totalCount} checkpoint
+              </span>
+              <span className="lp-round-alert-route">
+                {active.checkpoints.map((c) => (c.scanned ? `✓${c.code}` : c.code)).join(" → ")}
+              </span>
+            </div>
+            <div className="lp-round-alert-actions">
+              <button type="button" className="lp-round-go" onClick={() => navigate("/dashboard/patrols")}>
+                Mulai <ChevronRight aria-hidden="true" />
+              </button>
+              <button type="button" className="lp-round-later" onClick={() => setCollapsedId(active.id)}>
+                Nanti
+              </button>
+            </div>
+          </section>
+        )
+      ) : null}
+
+      {toasts.map((n) => (
+        <section
+          key={n.id}
+          className={`lp-round-toast ${n.kind === "patrol_escalation" ? "is-danger" : ""}`}
+          role="status"
+        >
+          <BellRing aria-hidden="true" />
+          <div>
+            <strong>{n.title}</strong>
+            <span>{n.body}</span>
+            {n.link ? (
+              <button type="button" onClick={() => closeToast(n, true)}>
+                Lihat detail
+              </button>
+            ) : null}
+          </div>
+          <button type="button" className="lp-round-toast-close" aria-label="Tutup" onClick={() => closeToast(n, false)}>
+            <X aria-hidden="true" />
+          </button>
+        </section>
+      ))}
+    </div>
+  );
+}

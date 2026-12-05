@@ -1,7 +1,10 @@
 import React, { useState } from "react";
+import { ShiftPatternPlanner, type BulkResult } from "@/components/shifts/shift-pattern-planner";
+import { jakartaDateIso } from "@/lib/format";
+import { addDaysIso, mondayOf } from "@/lib/shift-patterns";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowLeftRight, Check, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, CalendarRange, Check, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import {
   AndroidActions,
   type AndroidActionItem,
@@ -61,7 +64,7 @@ interface ShiftsResponse {
 }
 
 export default function ShiftsPage() {
-  const { user, sites, selectedCompanyId, can } = useAuth();
+  const { user, sites, selectedCompanyId, selectedSiteId, can } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -76,7 +79,20 @@ export default function ShiftsPage() {
   const [swapRosterId, setSwapRosterId] = useState("");
   const [swapTargetUserId, setSwapTargetUserId] = useState("");
   const [swapReason, setSwapReason] = useState("");
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState(() => jakartaDateIso());
+  const [plannerOpen, setPlannerOpen] = useState(false);
+  const [plannerResult, setPlannerResult] = useState<string | null>(null);
+
+  const handlePlannerApplied = (r: BulkResult) => {
+    setPlannerOpen(false);
+    setPlannerResult(
+      `Jadwal tersimpan: ${r.created} baru, ${r.updated} diubah, ${r.removed} dihapus` +
+        (r.skipped ? `, ${r.skipped} dilewati (sudah ada)` : "") +
+        (r.locked ? `, ${r.locked} dikunci karena ada pengajuan tukar shift` : "") +
+        ".",
+    );
+    qc.invalidateQueries({ queryKey: ["shifts"] });
+  };
 
   const { data } = useQuery({
     queryKey: ["shifts", selectedCompanyId],
@@ -162,18 +178,18 @@ export default function ShiftsPage() {
     const swaps = data?.swaps || [];
     const shifts = data?.shifts || [];
     const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-    const base = new Date(selectedDate);
+    const weekStart = mondayOf(selectedDate);
     const week = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(base);
-      d.setDate(base.getDate() + i);
-      return { iso: d.toISOString().slice(0, 10), name: dayNames[d.getDay()], num: d.getDate() };
+      const iso = addDaysIso(weekStart, i);
+      const d = new Date(`${iso}T00:00:00Z`);
+      return { iso, name: dayNames[d.getUTCDay()], num: d.getUTCDate() };
     });
     const dayRosters = rosters.filter((r) => r.roster_date === selectedDate);
     const shiftClass = (code: string) => {
       const c = (code || "").toUpperCase();
-      if (c.includes("PAGI")) return "amber";
+      if (c.includes("PAGI") || c === "P12") return "amber";
       if (c.includes("SIANG")) return "blue";
-      if (c.includes("MALAM")) return "indigo";
+      if (c.includes("MALAM") || c === "M12") return "indigo";
       return "emerald";
     };
     const pendingSwaps = swaps.filter((s) => s.status === "pending");
@@ -195,10 +211,29 @@ export default function ShiftsPage() {
           </div>
         </header>
 
+        {canManage ? (
+          <button type="button" className="lp-shift-pattern-cta" onClick={() => setPlannerOpen(true)}>
+            <span className="lp-shift-pattern-cta-icon" aria-hidden="true">
+              <CalendarRange />
+            </span>
+            <span>
+              <strong>Buat Jadwal Berpola</strong>
+              <small>Mingguan / bulanan · 8 jam, 12 jam, 2-2-1, reguler</small>
+            </span>
+            <ChevronRight aria-hidden="true" />
+          </button>
+        ) : null}
+
+        {plannerResult ? (
+          <p className="lp-shift-result" role="status">
+            <Check aria-hidden="true" /> {plannerResult}
+          </p>
+        ) : null}
+
         <div className="lp-shift-actions">
           {canManage ? (
-            <button type="button" className="lp-shift-btn-primary" onClick={() => setRosterOpen(true)}>
-              <Plus aria-hidden="true" /> + Buat Roster
+            <button type="button" className="lp-shift-btn-outline" onClick={() => setRosterOpen(true)}>
+              <Plus aria-hidden="true" /> Roster Satuan
             </button>
           ) : <span />}
           {can("shifts.swap") ? (
@@ -206,6 +241,16 @@ export default function ShiftsPage() {
               <ArrowLeftRight aria-hidden="true" /> Tukar Shift
             </button>
           ) : null}
+        </div>
+
+        <div className="lp-shift-weeknav">
+          <button type="button" aria-label="Minggu sebelumnya" onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}>
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <span>{week[0].num}–{week[6].num} · {new Date(`${weekStart}T00:00:00Z`).toLocaleDateString("id-ID", { month: "long", year: "numeric", timeZone: "UTC" })}</span>
+          <button type="button" aria-label="Minggu berikutnya" onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}>
+            <ChevronRight aria-hidden="true" />
+          </button>
         </div>
 
         <div className="lp-shift-calendar">
@@ -223,13 +268,15 @@ export default function ShiftsPage() {
         </div>
 
         <div className="lp-shift-legend">
-          <div className="lp-shift-legend-pill is-amber"><span>PAGI � 07:00-15:00</span></div>
-          <div className="lp-shift-legend-pill is-blue"><span>SIANG � 15:00-23:00</span></div>
-          <div className="lp-shift-legend-pill is-indigo"><span>MALAM � 23:00-07:00</span></div>
+          {shifts.map((sh) => (
+            <div key={sh.id} className={"lp-shift-legend-pill is-" + shiftClass(sh.code)}>
+              <span>{sh.code} · {sh.start_time}–{sh.end_time}</span>
+            </div>
+          ))}
         </div>
 
         <div className="lp-shift-roster">
-          <p className="lp-shift-section-title">Roster Aktif � {selectedDate}</p>
+          <p className="lp-shift-section-title">Roster Aktif · {selectedDate}</p>
           {dayRosters.length ? (
             <div className="lp-shift-list">
               {dayRosters.map((r) => (
@@ -251,14 +298,14 @@ export default function ShiftsPage() {
         </div>
 
         <div className="lp-shift-swap">
-          <p className="lp-shift-section-title">Pengajuan Tukar Shift � Persetujuan Danru</p>
+          <p className="lp-shift-section-title">Pengajuan Tukar Shift · Persetujuan Danru</p>
           {pendingSwaps.length ? (
             <div className="lp-shift-list">
               {pendingSwaps.map((sw) => (
                 <div key={sw.id} className="lp-shift-swap-card">
                   <span className="lp-shift-swap-badge">Menunggu Danru</span>
-                  <p className="lp-shift-swap-title">{sw.requester_name} ? {sw.target_name}</p>
-                  <p className="lp-shift-roster-meta">{sw.roster_date} � {sw.shift_name}</p>
+                  <p className="lp-shift-swap-title">{sw.requester_name} → {sw.target_name}</p>
+                  <p className="lp-shift-roster-meta">{sw.roster_date} · {sw.shift_name}</p>
                   {sw.reason ? <p className="lp-shift-roster-meta">{sw.reason}</p> : null}
                   {canManage ? (
                     <div className="lp-shift-swap-actions">
@@ -289,14 +336,24 @@ export default function ShiftsPage() {
 
         <Dialog open={swapOpen} onOpenChange={setSwapOpen} title="Tukar Shift">
           <div className="space-y-3 text-sm">
-            <div><label className="mb-1 block font-medium">Jadwal</label><Select value={swapRosterId || rosters[0]?.id || ""} onChange={(e) => setSwapRosterId(e.target.value)}>{rosters.map((r) => (<option key={r.id} value={r.id}>{r.roster_date} � {r.full_name} ({r.shift_name})</option>))}</Select></div>
+            <div><label className="mb-1 block font-medium">Jadwal</label><Select value={swapRosterId || rosters[0]?.id || ""} onChange={(e) => setSwapRosterId(e.target.value)}>{rosters.map((r) => (<option key={r.id} value={r.id}>{r.roster_date} · {r.full_name} ({r.shift_name})</option>))}</Select></div>
             <div><label className="mb-1 block font-medium">Pengganti</label><Select value={swapTargetUserId || data?.personnel[0]?.id || ""} onChange={(e) => setSwapTargetUserId(e.target.value)}>{data?.personnel.map((p) => (<option key={p.id} value={p.id}>{p.full_name}</option>))}</Select></div>
             <div><label className="mb-1 block font-medium">Alasan</label><Input placeholder="Alasan..." value={swapReason} onChange={(e) => setSwapReason(e.target.value)} /></div>
             <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setSwapOpen(false)}>Batal</Button><Button size="sm" onClick={() => createSwapMutation.mutate()} disabled={!swapReason.trim()}>Ajukan</Button></div>
           </div>
         </Dialog>
 
-        <p className="lp-tactical-footer">Cakra Guard�</p>
+        <ShiftPatternPlanner
+          open={plannerOpen}
+          onClose={() => setPlannerOpen(false)}
+          sites={sites}
+          personnel={data?.personnel ?? []}
+          existingRosters={rosters}
+          defaultSiteId={selectedSiteId ?? null}
+          onApplied={handlePlannerApplied}
+        />
+
+        <p className="lp-tactical-footer">Cakra Guard™</p>
       </div>
     );
   }
@@ -328,9 +385,15 @@ export default function ShiftsPage() {
                 <span>Ajukan Tukar Shift</span>
               </Button>
               {canManage && (
-                <Button size="sm" onClick={() => setRosterOpen(true)}>
+                <Button size="sm" variant="outline" onClick={() => setRosterOpen(true)}>
                   <Plus className="h-4 w-4" />
                   <span>Tambah Roster</span>
+                </Button>
+              )}
+              {canManage && (
+                <Button size="sm" onClick={() => setPlannerOpen(true)}>
+                  <CalendarRange className="h-4 w-4" />
+                  <span>Buat Jadwal Berpola</span>
                 </Button>
               )}
             </div>
@@ -705,6 +768,21 @@ export default function ShiftsPage() {
           </div>
         </div>
       </Dialog>
+
+      {plannerResult ? (
+        <p className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-3 text-sm" role="status">
+          {plannerResult}
+        </p>
+      ) : null}
+      <ShiftPatternPlanner
+        open={plannerOpen}
+        onClose={() => setPlannerOpen(false)}
+        sites={sites}
+        personnel={data?.personnel ?? []}
+        existingRosters={data?.rosters ?? []}
+        defaultSiteId={selectedSiteId ?? null}
+        onApplied={handlePlannerApplied}
+      />
     </div>
   );
 }

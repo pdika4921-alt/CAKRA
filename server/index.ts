@@ -1,5 +1,6 @@
 // Wajib paling awal: memuat .env sebelum modul lain membaca process.env.
 import "./env.ts";
+import { registerPatrolRounds } from "./patrol-rounds";
 import crypto from "crypto";
 import express from "express";
 import fs from "fs";
@@ -2459,8 +2460,10 @@ async function startServer() {
         .format(new Date()),
     ) % 24;
   }
+  /** Batas aman jam kerja per minggu untuk input roster manual (40 jam normal + lembur). */
+  const MAX_WEEKLY_SHIFT_HOURS = Number(process.env.MAX_WEEKLY_SHIFT_HOURS) || 72;
   // Jarak Euclidean descriptor face-api: < 0.6 umumnya orang yang sama.
-  const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0.55;
+const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0.55;
 
   app.post(
     "/api/attendance/check-in",
@@ -3460,15 +3463,27 @@ async function startServer() {
           error: "Konflik jadwal terdeteksi: petugas sudah terdaftar pada tanggal tersebut.",
         });
       }
-      // Max weekly hours check (> 48h warning/block)
-      const existingCount = (
+      // Batas jam kerja per minggu (Senin–Minggu dari tanggal roster).
+      // Sebelumnya menghitung SEMUA roster sepanjang masa, sehingga petugas
+      // tidak bisa dijadwalkan lagi setelah 6 roster.
+      const shiftRow = db
+        .prepare(`SELECT max_hours FROM shifts WHERE id = ? AND company_id = ?`)
+        .get(Number(shiftId), companyId) as { max_hours: number } | undefined;
+      if (!shiftRow) return res.status(400).json({ error: "Shift tidak ditemukan." });
+      const weekHours = (
         db
-          .prepare(`SELECT COUNT(*) as c FROM shift_rosters WHERE user_id = ?`)
-          .get(Number(userId)) as { c: number }
-      ).c;
-      if (existingCount >= 6) {
+          .prepare(
+            `SELECT COALESCE(SUM(sh.max_hours), 0) as h
+             FROM shift_rosters sr JOIN shifts sh ON sh.id = sr.shift_id
+             WHERE sr.user_id = ?
+               AND sr.roster_date BETWEEN date(?, '-' || ((CAST(strftime('%w', ?) AS INTEGER) + 6) % 7) || ' days')
+                                      AND date(?, '+' || (6 - (CAST(strftime('%w', ?) AS INTEGER) + 6) % 7) || ' days')`,
+          )
+          .get(Number(userId), String(rosterDate), String(rosterDate), String(rosterDate), String(rosterDate)) as { h: number }
+      ).h;
+      if (weekHours + Number(shiftRow.max_hours) > MAX_WEEKLY_SHIFT_HOURS) {
         return res.status(422).json({
-          error: "Batas jam kerja mingguan (48 jam / 6 shift) tercapai untuk petugas ini.",
+          error: `Batas jam kerja mingguan (${MAX_WEEKLY_SHIFT_HOURS} jam) terlampaui untuk petugas ini.`,
         });
       }
 
@@ -3478,6 +3493,175 @@ async function startServer() {
         )
         .run(companyId, Number(siteId), Number(userId), Number(shiftId), String(rosterDate));
       res.status(201).json({ id: result.lastInsertRowid });
+    },
+  );
+
+  // Ronde patroli terjadwal, perintah patroli, notifikasi & eskalasi.
+  registerPatrolRounds({
+    app,
+    db,
+    requireAuth,
+    requirePermission,
+    resolveCompanyScope,
+    logAudit,
+    broadcastToCompany,
+  });
+
+  /**
+   * Simpan jadwal berpola (mingguan/bulanan) sekaligus.
+   * body: { siteId, shiftDefs: [{code,name,start,end,hours}], entries: [{userId, date, code|null}], replaceExisting }
+   * code null = libur. Roster yang sudah terkait pengajuan tukar shift tidak diubah.
+   */
+  app.post(
+    "/api/shifts/rosters/bulk",
+    requireAuth,
+    requirePermission("shifts.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const { siteId, shiftDefs, entries, replaceExisting, patternName } = req.body || {};
+      const site = db
+        .prepare(`SELECT id FROM sites WHERE id = ? AND company_id = ?`)
+        .get(Number(siteId), companyId);
+      if (!site) return res.status(400).json({ error: "Site tidak valid." });
+      if (!Array.isArray(entries) || entries.length === 0 || entries.length > 3200) {
+        return res.status(400).json({ error: "Data jadwal kosong atau terlalu banyak." });
+      }
+      if (!Array.isArray(shiftDefs) || shiftDefs.length === 0 || shiftDefs.length > 10) {
+        return res.status(400).json({ error: "Definisi shift tidak valid." });
+      }
+
+      const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+      const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+      const defs = new Map<string, { name: string; start: string; end: string; hours: number }>();
+      for (const def of shiftDefs) {
+        const code = String(def?.code || "").toUpperCase();
+        const hours = Number(def?.hours);
+        if (
+          !/^[A-Z0-9]{2,8}$/.test(code) ||
+          !TIME_RE.test(String(def?.start)) ||
+          !TIME_RE.test(String(def?.end)) ||
+          !(hours >= 1 && hours <= 16)
+        ) {
+          return res.status(400).json({ error: `Definisi shift ${code || "?"} tidak valid.` });
+        }
+        defs.set(code, {
+          name: String(def?.name || code).slice(0, 60),
+          start: String(def.start),
+          end: String(def.end),
+          hours,
+        });
+      }
+
+      const dates = new Set<string>();
+      const userIds = new Set<number>();
+      for (const entry of entries) {
+        const date = String(entry?.date || "");
+        const code = entry?.code == null ? null : String(entry.code).toUpperCase();
+        if (!DATE_RE.test(date) || Number.isNaN(Date.parse(date))) {
+          return res.status(400).json({ error: `Tanggal ${date} tidak valid.` });
+        }
+        if (code !== null && !defs.has(code)) {
+          return res.status(400).json({ error: `Kode shift ${code} tidak dikenal.` });
+        }
+        dates.add(date);
+        userIds.add(Number(entry?.userId));
+      }
+      const sortedDates = Array.from(dates).sort();
+      const spanDays =
+        (Date.parse(sortedDates[sortedDates.length - 1]) - Date.parse(sortedDates[0])) / 86_400_000;
+      if (spanDays > 62) {
+        return res.status(400).json({ error: "Periode jadwal maksimal 2 bulan sekali simpan." });
+      }
+
+      const idList = Array.from(userIds);
+      const validUsers = new Set(
+        (
+          db
+            .prepare(
+              `SELECT id FROM users WHERE company_id = ? AND role IN ('guard','supervisor')
+                 AND approval_status = 'approved' AND id IN (${idList.map(() => "?").join(",")})`,
+            )
+            .all(companyId, ...idList) as Array<{ id: number }>
+        ).map((u) => u.id),
+      );
+      if (validUsers.size !== idList.length) {
+        return res.status(400).json({ error: "Ada personel yang tidak valid untuk perusahaan ini." });
+      }
+
+      const summary = { created: 0, updated: 0, removed: 0, skipped: 0, locked: 0 };
+      const findShift = db.prepare(`SELECT id FROM shifts WHERE company_id = ? AND code = ?`);
+      const insertShift = db.prepare(
+        `INSERT INTO shifts (company_id, code, name, start_time, end_time, max_hours) VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      const findRoster = db.prepare(
+        `SELECT id, shift_id, site_id FROM shift_rosters WHERE user_id = ? AND roster_date = ?`,
+      );
+      const hasSwap = db.prepare(`SELECT 1 FROM shift_swaps WHERE roster_id = ? LIMIT 1`);
+      const insertRoster = db.prepare(
+        `INSERT INTO shift_rosters (company_id, site_id, user_id, shift_id, roster_date) VALUES (?, ?, ?, ?, ?)`,
+      );
+      const updateRoster = db.prepare(`UPDATE shift_rosters SET shift_id = ?, site_id = ? WHERE id = ?`);
+      const deleteRoster = db.prepare(`DELETE FROM shift_rosters WHERE id = ?`);
+
+      db.transaction(() => {
+        const shiftIds = new Map<string, number>();
+        for (const [code, def] of defs) {
+          const found = findShift.get(companyId, code) as { id: number } | undefined;
+          shiftIds.set(
+            code,
+            found
+              ? found.id
+              : Number(insertShift.run(companyId, code, def.name, def.start, def.end, def.hours).lastInsertRowid),
+          );
+        }
+        for (const entry of entries) {
+          const userId = Number(entry.userId);
+          const date = String(entry.date);
+          const code = entry.code == null ? null : String(entry.code).toUpperCase();
+          const existing = findRoster.get(userId, date) as
+            | { id: number; shift_id: number; site_id: number }
+            | undefined;
+          if (!existing) {
+            if (code) {
+              insertRoster.run(companyId, Number(siteId), userId, shiftIds.get(code), date);
+              summary.created += 1;
+            }
+            continue;
+          }
+          if (!replaceExisting) {
+            summary.skipped += 1;
+            continue;
+          }
+          if (hasSwap.get(existing.id)) {
+            summary.locked += 1;
+            continue;
+          }
+          if (code) {
+            const shiftId = shiftIds.get(code)!;
+            if (existing.shift_id === shiftId && existing.site_id === Number(siteId)) {
+              summary.skipped += 1;
+            } else {
+              updateRoster.run(shiftId, Number(siteId), existing.id);
+              summary.updated += 1;
+            }
+          } else {
+            deleteRoster.run(existing.id);
+            summary.removed += 1;
+          }
+        }
+        logAudit(
+          companyId,
+          req.user,
+          "SHIFT_PATTERN_APPLIED",
+          "site",
+          Number(siteId),
+          `Pola ${String(patternName || "kustom").slice(0, 80)} ${sortedDates[0]} s/d ${
+            sortedDates[sortedDates.length - 1]
+          } untuk ${idList.length} personel: ${summary.created} baru, ${summary.updated} diubah, ${summary.removed} dihapus.`,
+        );
+      })();
+
+      res.status(201).json(summary);
     },
   );
 

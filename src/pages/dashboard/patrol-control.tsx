@@ -1,0 +1,434 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Megaphone,
+  Settings2,
+  ShieldCheck,
+} from "lucide-react";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { jakartaDateIso } from "@/lib/format";
+import { hhmm, ROUND_STATUS_LABEL, roundTitle, type PatrolRound } from "@/lib/patrol-rounds";
+import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { addDaysIso } from "@/lib/shift-patterns";
+import { useWs } from "@/lib/ws-context";
+
+interface PlanInfo {
+  siteId: number;
+  siteName: string;
+  pattern: "fixed" | "random" | "night";
+  intervalMinutes: number;
+  windowMinutes: number;
+  orderMode: "alternate" | "forward" | "random";
+  assignment: "rotate" | "all";
+  isActive: boolean;
+  isDefault: boolean;
+  updatedAt: string | null;
+  updatedByName: string | null;
+  checkpointCount: number;
+}
+
+interface RoundsResponse {
+  site: { id: number; name: string };
+  day: string;
+  rounds: PatrolRound[];
+  history: Array<{ day: string; total: number; done: number; late: number; pct: number | null }>;
+}
+
+const PATTERNS: Array<{ id: PlanInfo["pattern"]; name: string; desc: string }> = [
+  { id: "fixed", name: "A · Jam Tetap", desc: "Ronde 1 jam setelah shift mulai, lalu tiap interval. Mudah diawasi." },
+  { id: "random", name: "B · Jam Acak", desc: "Jam mulai diacak di tiap blok interval. Sulit ditebak, untuk site rawan." },
+  { id: "night", name: "D · Malam Rapat", desc: "Seperti A, tetapi 23.00–05.00 tiap 1 jam." },
+];
+const INTERVALS = [
+  { v: 60, label: "1 jam" },
+  { v: 90, label: "1,5 jam" },
+  { v: 120, label: "2 jam" },
+  { v: 180, label: "3 jam" },
+  { v: 240, label: "4 jam" },
+];
+const WINDOWS = [30, 45, 60];
+const ORDERS: Array<{ id: PlanInfo["orderMode"]; label: string }> = [
+  { id: "alternate", label: "Bergantian maju/mundur" },
+  { id: "forward", label: "Selalu sama" },
+  { id: "random", label: "Acak" },
+];
+const ASSIGNMENTS: Array<{ id: PlanInfo["assignment"]; label: string }> = [
+  { id: "rotate", label: "Bergilir" },
+  { id: "all", label: "Semua ikut" },
+];
+
+const STATUS_TONE: Record<string, string> = {
+  done: "ok",
+  late: "warn",
+  partial: "orange",
+  missed: "danger",
+  active: "live",
+  in_progress: "live",
+  scheduled: "muted",
+  no_checkpoint: "muted",
+};
+
+function dayLabel(iso: string) {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("id-ID", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+export default function PatrolControlPage() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { selectedSiteId, can } = useAuth();
+  const { lastEvent } = useWs();
+  const canManage = can("patrols.manage");
+  const today = jakartaDateIso();
+  const [siteId, setSiteId] = useState<number | null>(selectedSiteId ?? null);
+  const [day, setDay] = useState(today);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draft, setDraft] = useState<PlanInfo | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandNote, setCommandNote] = useState("");
+  const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  const plansQuery = useQuery({
+    queryKey: ["patrol-plans"],
+    queryFn: () => apiFetch<{ plans: PlanInfo[] }>("/api/patrol-plans"),
+  });
+  const plans = plansQuery.data?.plans ?? [];
+  useEffect(() => {
+    if (!siteId && plans.length) setSiteId(plans[0].siteId);
+  }, [plans, siteId]);
+  const plan = plans.find((p) => p.siteId === siteId) ?? null;
+  useEffect(() => {
+    setDraft(plan);
+  }, [plan?.siteId, plan?.updatedAt, plansQuery.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const roundsQuery = useQuery({
+    queryKey: ["patrol-rounds", siteId, day],
+    queryFn: () => apiFetch<RoundsResponse>(`/api/patrol-rounds?siteId=${siteId}&date=${day}`),
+    enabled: Boolean(siteId),
+    refetchInterval: 30_000,
+  });
+
+  useEffect(() => {
+    if (lastEvent?.event.startsWith("patrol:")) {
+      void qc.invalidateQueries({ queryKey: ["patrol-rounds"] });
+    }
+  }, [lastEvent, qc]);
+
+  const savePlan = useMutation({
+    mutationFn: (p: PlanInfo) =>
+      apiFetch(`/api/patrol-plans/${p.siteId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          pattern: p.pattern,
+          intervalMinutes: p.intervalMinutes,
+          windowMinutes: p.windowMinutes,
+          orderMode: p.orderMode,
+          assignment: p.assignment,
+          isActive: p.isActive,
+        }),
+      }),
+    onSuccess: () => {
+      setMessage({ tone: "ok", text: "Pola patroli tersimpan. Jadwal ronde berikutnya sudah diperbarui." });
+      setSettingsOpen(false);
+      void qc.invalidateQueries({ queryKey: ["patrol-plans"] });
+      void qc.invalidateQueries({ queryKey: ["patrol-rounds"] });
+    },
+    onError: (e) => setMessage({ tone: "error", text: e instanceof Error ? e.message : "Gagal menyimpan pola." }),
+  });
+
+  const command = useMutation({
+    mutationFn: () =>
+      apiFetch<{ id: number; notified: number }>("/api/patrol-rounds/command", {
+        method: "POST",
+        body: JSON.stringify({ siteId, note: commandNote }),
+      }),
+    onSuccess: (r) => {
+      setCommandOpen(false);
+      setCommandNote("");
+      setMessage({
+        tone: r.notified ? "ok" : "error",
+        text: r.notified
+          ? `Perintah patroli dikirim ke ${r.notified} petugas yang sedang jaga. Batas 30 menit.`
+          : "Perintah dibuat, tetapi belum ada petugas yang absen masuk di site ini.",
+      });
+      void qc.invalidateQueries({ queryKey: ["patrol-rounds"] });
+    },
+    onError: (e) => setMessage({ tone: "error", text: e instanceof Error ? e.message : "Gagal mengirim perintah." }),
+  });
+
+  const rounds = roundsQuery.data?.rounds ?? [];
+  const stats = useMemo(() => {
+    const closed = rounds.filter((r) => ["done", "late", "partial", "missed"].includes(r.status));
+    const count = (s: string) => rounds.filter((r) => r.status === s).length;
+    const done = count("done");
+    const late = count("late");
+    return {
+      done,
+      late,
+      partial: count("partial"),
+      missed: count("missed"),
+      pct: closed.length ? Math.round(((done + late * 0.5) / closed.length) * 100) : null,
+      next: rounds.find((r) => Date.parse(r.plannedStart) > Date.now()),
+    };
+  }, [rounds]);
+
+  const history = roundsQuery.data?.history ?? [];
+
+  return (
+    <div className="lp-pc-page">
+      {IS_ANDROID_BUILD ? (
+        <AndroidTopBar title="Kendali Patroli" subtitle="Pola ronde, kepatuhan & perintah" />
+      ) : (
+        <div>
+          <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">Kendali Patroli</h1>
+          <p className="text-sm text-[var(--lp-ink-soft)]">Pola ronde per site, kepatuhan harian, dan perintah patroli.</p>
+        </div>
+      )}
+
+      <nav className="lp-pc-sites" aria-label="Pilih site">
+        {plans.map((p) => (
+          <button
+            key={p.siteId}
+            type="button"
+            className={p.siteId === siteId ? "is-active" : ""}
+            aria-pressed={p.siteId === siteId}
+            onClick={() => setSiteId(p.siteId)}
+          >
+            {p.siteName}
+            {!p.isActive ? <small>nonaktif</small> : null}
+          </button>
+        ))}
+      </nav>
+
+      {message ? (
+        <p className={`lp-pc-message is-${message.tone}`} role={message.tone === "error" ? "alert" : "status"}>
+          {message.text}
+        </p>
+      ) : null}
+
+      {plan && plan.checkpointCount === 0 ? (
+        <p className="lp-pc-message is-error" role="alert">
+          <AlertTriangle aria-hidden="true" /> Site ini belum punya checkpoint, jadi ronde tidak dibuat.{" "}
+          {canManage ? (
+            <button type="button" onClick={() => navigate("/dashboard/patrols?barcode=1")}>
+              Buat barcode checkpoint
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+
+      {/* Ringkasan hari ini */}
+      <section className="lp-pc-hero" aria-label="Kepatuhan patroli">
+        <span className="lp-pc-hero-ring" aria-hidden="true" />
+        <div className="lp-pc-hero-top">
+          <div>
+            <small>Kepatuhan {day === today ? "hari ini" : dayLabel(day)}</small>
+            <strong>{stats.pct === null ? "–" : `${stats.pct}%`}</strong>
+            <span>
+              {plan
+                ? `${PATTERNS.find((p) => p.id === plan.pattern)?.name ?? ""} · tiap ${plan.intervalMinutes / 60} jam · batas ${plan.windowMinutes} mnt`
+                : "Memuat pola…"}
+            </span>
+          </div>
+          <ShieldCheck aria-hidden="true" />
+        </div>
+        <div className="lp-pc-hero-counts">
+          <span className="is-ok"><b>{stats.done}</b>Tepat</span>
+          <span className="is-warn"><b>{stats.late}</b>Terlambat</span>
+          <span className="is-orange"><b>{stats.partial}</b>Kurang</span>
+          <span className="is-danger"><b>{stats.missed}</b>Terlewat</span>
+        </div>
+        {stats.next ? (
+          <p className="lp-pc-hero-next">
+            Berikutnya: {roundTitle(stats.next)} pukul {hhmm(stats.next.plannedStart)}
+            {stats.next.assignedName ? ` · ${stats.next.assignedName}` : ""}
+          </p>
+        ) : null}
+        <div className="lp-pc-hero-actions">
+          <button type="button" className="lp-pc-command" onClick={() => setCommandOpen(true)} disabled={!siteId}>
+            <Megaphone aria-hidden="true" /> Perintah Patroli Sekarang
+          </button>
+          {canManage ? (
+            <button type="button" className="lp-pc-settings" onClick={() => setSettingsOpen((v) => !v)} aria-expanded={settingsOpen}>
+              <Settings2 aria-hidden="true" /> Atur Pola
+            </button>
+          ) : null}
+        </div>
+      </section>
+
+      {commandOpen ? (
+        <section className="lp-pc-card lp-pc-command-box">
+          <h2>Perintah Patroli Sekarang</h2>
+          <p>Semua petugas yang sedang absen masuk di site ini wajib patroli seluruh checkpoint dalam 30 menit.</p>
+          <input
+            value={commandNote}
+            maxLength={200}
+            placeholder="Catatan (opsional), mis. cek pagar belakang"
+            onChange={(e) => setCommandNote(e.target.value)}
+          />
+          <div className="lp-pc-row-actions">
+            <button type="button" className="lp-pc-btn-ghost" onClick={() => setCommandOpen(false)}>Batal</button>
+            <button type="button" className="lp-pc-btn" onClick={() => command.mutate()} disabled={command.isPending}>
+              {command.isPending ? "Mengirim…" : "Kirim Perintah"}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Pengaturan pola */}
+      {settingsOpen && draft ? (
+        <section className="lp-pc-card" aria-label="Pengaturan pola patroli">
+          <h2>Pola Patroli · {draft.siteName}</h2>
+          <p className="lp-pc-hint">Jam ronde mengikuti shift di roster. Site tanpa roster dipatroli 24 jam.</p>
+
+          <div className="lp-pc-options">
+            {PATTERNS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={draft.pattern === p.id ? "is-active" : ""}
+                aria-pressed={draft.pattern === p.id}
+                onClick={() => setDraft({ ...draft, pattern: p.id })}
+              >
+                <strong>{p.name}</strong>
+                <span>{p.desc}</span>
+              </button>
+            ))}
+          </div>
+
+          <p className="lp-pc-label">Interval ronde</p>
+          <div className="lp-pc-seg">
+            {INTERVALS.map((i) => (
+              <button key={i.v} type="button" className={draft.intervalMinutes === i.v ? "is-active" : ""} onClick={() => setDraft({ ...draft, intervalMinutes: i.v })}>
+                {i.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="lp-pc-label">Batas waktu per ronde</p>
+          <div className="lp-pc-seg">
+            {WINDOWS.map((w) => (
+              <button key={w} type="button" className={draft.windowMinutes === w ? "is-active" : ""} onClick={() => setDraft({ ...draft, windowMinutes: w })}>
+                {w} menit
+              </button>
+            ))}
+          </div>
+
+          <p className="lp-pc-label">Urutan checkpoint</p>
+          <div className="lp-pc-seg">
+            {ORDERS.map((o) => (
+              <button key={o.id} type="button" className={draft.orderMode === o.id ? "is-active" : ""} onClick={() => setDraft({ ...draft, orderMode: o.id })}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="lp-pc-label">Pembagian petugas</p>
+          <div className="lp-pc-seg">
+            {ASSIGNMENTS.map((a) => (
+              <button key={a.id} type="button" className={draft.assignment === a.id ? "is-active" : ""} onClick={() => setDraft({ ...draft, assignment: a.id })}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+
+          <label className="lp-pc-switch">
+            <input type="checkbox" checked={draft.isActive} onChange={(e) => setDraft({ ...draft, isActive: e.target.checked })} />
+            <span>Ronde patroli aktif di site ini</span>
+          </label>
+
+          <div className="lp-pc-row-actions">
+            <button type="button" className="lp-pc-btn-ghost" onClick={() => setSettingsOpen(false)}>Batal</button>
+            <button type="button" className="lp-pc-btn" onClick={() => savePlan.mutate(draft)} disabled={savePlan.isPending || draft.windowMinutes >= draft.intervalMinutes}>
+              {savePlan.isPending ? "Menyimpan…" : "Simpan Pola"}
+            </button>
+          </div>
+          {draft.windowMinutes >= draft.intervalMinutes ? (
+            <p className="lp-pc-hint">Batas waktu harus lebih pendek dari interval.</p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {/* Kepatuhan 7 hari */}
+      {history.length ? (
+        <section className="lp-pc-card">
+          <h2>Kepatuhan 7 Hari</h2>
+          <div className="lp-pc-bars">
+            {history.map((h) => (
+              <button key={h.day} type="button" className={h.day === day ? "is-active" : ""} onClick={() => setDay(h.day)} aria-label={`${dayLabel(h.day)} ${h.pct ?? "-"} persen`}>
+                <span className="lp-pc-bar">
+                  <i
+                    className={h.pct === null ? "" : h.pct >= 90 ? "is-ok" : h.pct >= 70 ? "is-warn" : "is-danger"}
+                    style={{ height: `${Math.max(4, h.pct ?? 0)}%` }}
+                  />
+                </span>
+                <b>{h.pct === null ? "–" : `${h.pct}%`}</b>
+                <small>{dayLabel(h.day).split(",")[0]}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Daftar ronde */}
+      <section className="lp-pc-card">
+        <div className="lp-pc-dayhead">
+          <button type="button" aria-label="Hari sebelumnya" onClick={() => setDay(addDaysIso(day, -1))}>
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <h2>Ronde {dayLabel(day)}</h2>
+          <button type="button" aria-label="Hari berikutnya" onClick={() => setDay(addDaysIso(day, 1))} disabled={day >= addDaysIso(today, 1)}>
+            <ChevronRight aria-hidden="true" />
+          </button>
+        </div>
+        {roundsQuery.isLoading ? (
+          <p className="lp-pc-hint">Memuat ronde…</p>
+        ) : rounds.length === 0 ? (
+          <p className="lp-pc-hint">
+            Belum ada ronde. Pastikan site punya checkpoint dan roster shift (atau simpan pola agar dipatroli 24 jam).
+          </p>
+        ) : (
+          <ul className="lp-pc-rounds">
+            {rounds.map((r) => (
+              <li key={r.id} className={`lp-pc-round is-${STATUS_TONE[r.status] ?? "muted"}`}>
+                <div className="lp-pc-round-time">
+                  <strong>{hhmm(r.plannedStart)}</strong>
+                  <small>s/d {hhmm(r.windowEnd)}</small>
+                </div>
+                <div className="lp-pc-round-body">
+                  <div className="lp-pc-round-head">
+                    <strong>{roundTitle(r)}</strong>
+                    <em>{ROUND_STATUS_LABEL[r.status]}</em>
+                  </div>
+                  <span>
+                    {r.kind === "command" ? `Oleh ${r.createdByName ?? "atasan"}` : r.shiftLabel} ·{" "}
+                    {r.assignedName ?? (r.assignment === "all" ? "Semua yang jaga" : "Dibagi 15 mnt sebelum")}
+                  </span>
+                  <span className="lp-pc-route">
+                    {r.checkpoints.map((c) => (
+                      <i key={c.id} className={c.scanned ? "is-scanned" : ""} title={c.name}>
+                        {c.code}
+                      </i>
+                    ))}
+                    <b>{r.scannedCount}/{r.totalCount}</b>
+                  </span>
+                  {r.note ? <span className="lp-pc-note">“{r.note}”</span> : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

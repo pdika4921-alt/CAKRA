@@ -49,6 +49,7 @@ const KasbonPage = React.lazy(() => import("@/pages/dashboard/kasbon"));
 const ProfilePage = React.lazy(() => import("@/pages/dashboard/profile"));
 const SettingsPage = React.lazy(() => import("@/pages/dashboard/settings"));
 const TeamMapPage = React.lazy(() => import("@/pages/dashboard/team/team-map"));
+const PatrolControlPage = React.lazy(() => import("@/pages/dashboard/patrol-control"));
 // Halaman uji visual (bukan bagian modul dashboard)
 const DemoPage = React.lazy(() => import("@/pages/demo"));
 const DemoSignInPage = React.lazy(() => import("@/pages/demo/signin"));
@@ -199,6 +200,7 @@ export default function App() {
                   <Route path="profile" element={<ProfilePage />} />
                   <Route path="settings" element={<RequirePermission permissions={["users.manage", "settings.view", "settings.manage", "rbac.manage"]}><SettingsPage /></RequirePermission>} />
                 <Route path="team" element={<RequirePermission permissions={["monitoring.view"]}><TeamMapPage /></RequirePermission>} />
+                <Route path="patrol-control" element={<RequirePermission permissions={["monitoring.view", "patrols.manage"]}><PatrolControlPage /></RequirePermission>} />
                 </Route>
                 <Route
                   path="*"
