@@ -89,11 +89,40 @@ interface PayrollResponse {
 }
 
 type ReportType = "operational" | "payroll";
+type ReportMode = "daily" | "weekly" | "monthly";
 type DownloadState = { tone: "success" | "error"; message: string } | null;
+
+const MODE_LABELS: Record<ReportMode, string> = {
+  daily: "Harian",
+  weekly: "Mingguan",
+  monthly: "Bulanan",
+};
+
+function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Rentang Senin–Minggu yang memuat tanggal terpilih. */
+function weekRangeFor(dateIso: string): { start: string; end: string } {
+  const base = new Date(`${dateIso}T00:00:00`);
+  if (Number.isNaN(base.getTime())) {
+    const today = new Date();
+    return { start: toIsoDate(today), end: toIsoDate(today) };
+  }
+  const offset = (base.getDay() + 6) % 7; // Senin = 0
+  const start = new Date(base);
+  start.setDate(base.getDate() - offset);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return { start: toIsoDate(start), end: toIsoDate(end) };
+}
 
 export default function ReportsPage() {
   const { selectedCompanyId, selectedSiteId, timezone } = useAuth();
-  const [mode, setMode] = useState<"daily" | "monthly">("daily");
+  const [mode, setMode] = useState<ReportMode>("daily");
   const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
   const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
   const [reportType, setReportType] = useState<ReportType>("operational");
@@ -112,21 +141,40 @@ export default function ReportsPage() {
   const { data: monitoringData } = useQuery({ queryKey: ["reports-monitoring", selectedCompanyId, selectedSiteId], queryFn: () => apiFetch<MonitoringResponse>(`/api/monitoring/live?${query}`) });
   const { data: payrollData } = useQuery({ queryKey: ["reports-payroll", selectedCompanyId, selectedSiteId], queryFn: () => apiFetch<PayrollResponse>(`/api/payroll?${query}`) });
 
-  const matchesPeriod = (value?: string) => Boolean(value) && (mode === "daily" ? value!.startsWith(selectedDate) : value!.startsWith(selectedMonth));
-  const attendanceLogs = useMemo(() => (attendanceData?.logs || []).filter((x) => matchesPeriod(x.attendance_date || x.check_in_at)), [attendanceData, mode, selectedDate, selectedMonth]);
-  const incidents = useMemo(() => (incidentsData?.incidents || []).filter((x) => matchesPeriod(x.occurred_at)), [incidentsData, mode, selectedDate, selectedMonth]);
-  const patrolLogs = useMemo(() => (patrolsData?.logs || []).filter((x) => matchesPeriod(x.scanned_at)), [patrolsData, mode, selectedDate, selectedMonth]);
-  const sosAlerts = useMemo(() => (monitoringData?.sosAlerts || []).filter((x) => matchesPeriod(x.created_at)), [monitoringData, mode, selectedDate, selectedMonth]);
-  const kasbons = useMemo(() => (payrollData?.kasbons || []).filter((x) => matchesPeriod(x.created_at)), [payrollData, mode, selectedDate, selectedMonth]);
+  const weekRange = weekRangeFor(selectedDate);
+  const matchesPeriod = (value?: string) => {
+    if (!value) return false;
+    const day = value.slice(0, 10);
+    if (mode === "daily") return day === selectedDate;
+    if (mode === "weekly") return day >= weekRange.start && day <= weekRange.end;
+    return value.startsWith(selectedMonth);
+  };
+  const periodKey = `${mode}-${selectedDate}-${selectedMonth}`;
+  const attendanceLogs = useMemo(() => (attendanceData?.logs || []).filter((x) => matchesPeriod(x.attendance_date || x.check_in_at)), [attendanceData, periodKey]);
+  const incidents = useMemo(() => (incidentsData?.incidents || []).filter((x) => matchesPeriod(x.occurred_at)), [incidentsData, periodKey]);
+  const patrolLogs = useMemo(() => (patrolsData?.logs || []).filter((x) => matchesPeriod(x.scanned_at)), [patrolsData, periodKey]);
+  const sosAlerts = useMemo(() => (monitoringData?.sosAlerts || []).filter((x) => matchesPeriod(x.created_at)), [monitoringData, periodKey]);
+  const kasbons = useMemo(() => (payrollData?.kasbons || []).filter((x) => matchesPeriod(x.created_at)), [payrollData, periodKey]);
   const slips = payrollData?.slips || [];
   const usedKasbon = kasbons.reduce((sum, x) => sum + Number(x.amount || 0), 0);
   const approvedKasbon = kasbons
     .filter((x) => x.status === "approved" || x.status === "settled")
     .reduce((sum, x) => sum + Number(x.approved_amount || x.amount || 0), 0);
   const kasbonLimit = Math.round(Number(payrollData?.baseSalary || 0) * 0.4);
-  const reportPeriod = mode === "daily" ? selectedDate : selectedMonth;
+  const reportPeriod =
+    mode === "daily"
+      ? selectedDate
+      : mode === "weekly"
+        ? `${weekRange.start} s/d ${weekRange.end}`
+        : selectedMonth;
+  const reportPeriodKey =
+    mode === "daily"
+      ? selectedDate
+      : mode === "weekly"
+        ? `${weekRange.start}_${weekRange.end}`
+        : selectedMonth;
   const reportTitle = reportType === "operational" ? "Laporan Operasional" : "Laporan Payroll & Kasbon";
-  const filenameBase = `cakra-guard-${reportType}-${reportPeriod}`;
+  const filenameBase = `cakra-guard-${reportType}-${mode}-${reportPeriodKey}`;
 
   const metrics = [
     { label: "Absensi", value: attendanceLogs.length, detail: `${attendanceLogs.filter((x) => x.is_geofence_valid).length} dalam radius`, percent: Math.min(100, attendanceLogs.length * 10), tone: "navy" },
@@ -220,7 +268,7 @@ export default function ReportsPage() {
     try {
       const blob = await createReportPdf({
         title: reportTitle,
-        period: `${reportPeriod} (${mode === "daily" ? "Harian" : "Bulanan"})`,
+        period: `${reportPeriod} (${MODE_LABELS[mode]})`,
         sections: reportType === "operational" ? operationalSections() : payrollSections(),
       });
       const saved = await downloadPdf({
@@ -243,14 +291,15 @@ export default function ReportsPage() {
   };
 
   return <div className={IS_ANDROID_BUILD ? "lp-reports-shell pb-28" : "space-y-4 pb-28"}>
-    <div className="lp-reports-toolbar"><div><h1>{reportTitle}</h1><p>Rekapan {mode === "daily" ? "harian" : "bulanan"} site</p></div><div className="lp-report-actions"><Button variant="outline" size="sm" onClick={() => void downloadReportPdf()} disabled={downloading !== null}><FileText /> {downloading === "pdf" ? "Menyiapkan..." : "Unduh PDF"}</Button></div></div>
+    <div className="lp-reports-toolbar"><div><h1>{reportTitle}</h1><p>Rekapan {MODE_LABELS[mode].toLowerCase()} site</p></div><div className="lp-report-actions"><Button variant="outline" size="sm" onClick={() => void downloadReportPdf()} disabled={downloading !== null}><FileText /> {downloading === "pdf" ? "Menyiapkan..." : "Unduh / Cetak PDF"}</Button></div></div>
     {downloadState ? <p className={`lp-download-note lp-download-note--${downloadState.tone}`} role="status">{downloadState.message}</p> : null}
     <section className="lp-report-type-toggle"><button className={reportType === "operational" ? "active" : ""} onClick={() => setReportType("operational")}>Operasional</button><button className={reportType === "payroll" ? "active" : ""} onClick={() => setReportType("payroll")}>Payroll &amp; Kasbon</button></section>
-    <section className="lp-reports-controls"><div className="lp-reports-toggle"><button className={mode === "daily" ? "active" : ""} onClick={() => setMode("daily")}>Harian</button><button className={mode === "monthly" ? "active" : ""} onClick={() => setMode("monthly")}>Bulanan</button></div><Input type={mode === "daily" ? "date" : "month"} value={mode === "daily" ? selectedDate : selectedMonth} onChange={(e) => mode === "daily" ? setSelectedDate(e.target.value) : setSelectedMonth(e.target.value)} /></section>
+    <section className="lp-reports-controls"><div className="lp-reports-toggle"><button className={mode === "daily" ? "active" : ""} onClick={() => setMode("daily")}>Harian</button><button className={mode === "weekly" ? "active" : ""} onClick={() => setMode("weekly")}>Mingguan</button><button className={mode === "monthly" ? "active" : ""} onClick={() => setMode("monthly")}>Bulanan</button></div><Input type={mode === "monthly" ? "month" : "date"} value={mode === "monthly" ? selectedMonth : selectedDate} onChange={(e) => mode === "monthly" ? setSelectedMonth(e.target.value) : setSelectedDate(e.target.value)} /></section>
+    {mode === "weekly" ? <p className="lp-report-period-note">Periode mingguan: {weekRange.start} s/d {weekRange.end}</p> : null}
 
     {reportType === "operational" ? <>
       <section className="lp-reports-card"><div className="lp-reports-card-title"><div><h2>Rekapan Aktivitas Periode</h2><p>Periode {reportPeriod}</p></div><BarChart3 /></div><div className="lp-report-metrics">{metrics.map((metric) => <div className="lp-report-metric" key={metric.label}><div className="lp-report-metric-top"><span>{metric.label}</span><strong>{metric.value}</strong></div><div className="lp-report-track"><i className={`lp-report-fill lp-report-fill--${metric.tone}`} style={{ width: `${Math.max(metric.percent, metric.value ? 5 : 0)}%` }} /></div><small>{metric.detail}</small></div>)}</div></section>
-      <section className="lp-reports-card"><div className="lp-reports-card-title"><div><h2>{mode === "daily" ? "Distribusi Aktivitas Harian" : "Tren Rekapan Bulanan"}</h2><p>Perbandingan aktivitas periode terpilih</p></div></div><div className="lp-report-chart">{weekValues.map((value, index) => <div className="lp-report-column" key={weekDays[index]}><div className="lp-report-column-bar" style={{ height: `${Math.max(value ? 12 : 3, value / maxWeek * 100)}%` }}><span>{value || ""}</span></div><small>{weekDays[index]}</small></div>)}</div></section>
+      <section className="lp-reports-card"><div className="lp-reports-card-title"><div><h2>{mode === "daily" ? "Distribusi Aktivitas Harian" : mode === "weekly" ? "Tren Aktivitas Mingguan" : "Tren Rekapan Bulanan"}</h2><p>Perbandingan aktivitas periode terpilih</p></div></div><div className="lp-report-chart">{weekValues.map((value, index) => <div className="lp-report-column" key={weekDays[index]}><div className="lp-report-column-bar" style={{ height: `${Math.max(value ? 12 : 3, value / maxWeek * 100)}%` }}><span>{value || ""}</span></div><small>{weekDays[index]}</small></div>)}</div></section>
     </> : <section className="lp-reports-card lp-payroll-report-card"><div className="lp-reports-card-title"><div><h2>Rekap Payroll &amp; Kasbon</h2><p>{kasbons.length} transaksi pada periode terpilih</p></div><Wallet /></div><div className="lp-payroll-summary-grid"><div><strong>{formatRupiah(usedKasbon)}</strong><span>Total pengajuan kasbon</span></div><div><strong>{formatRupiah(approvedKasbon)}</strong><span>Total disetujui</span></div><div><strong>{formatRupiah(Math.max(0, kasbonLimit - usedKasbon))}</strong><span>Sisa batas kasbon</span></div></div><div className="lp-payroll-note">Payroll mingguan/bulanan ditampilkan sebagai rekap periode. Detail payroll final mengikuti data yang tersedia di sistem.</div></section>}
 
     <section className="lp-reports-log-card">

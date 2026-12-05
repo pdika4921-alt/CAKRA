@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Fingerprint,
   Headset,
   KeyRound,
+  Loader2,
+  Mail,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
   UserPlus,
@@ -20,13 +23,34 @@ import { IS_ANDROID_BUILD, IS_NATIVE_APP } from "@/lib/platform";
 import { validateFaceFrame } from "@/lib/face-scan";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 
+interface RequestOtpResponse {
+  ok: boolean;
+  email: string;
+  expiresIn: number;
+  resendAfter: number;
+  message?: string;
+  devCode?: string;
+}
+
+interface VerifyOtpResponse {
+  token: string;
+  refreshToken?: string;
+}
+
+const TRIAL_ACCOUNTS: Array<{ email: string; role: string; label: string }> = [
+  { email: "owner@cakra.id", role: "owner", label: "Owner" },
+  { email: "admin@cakra.id", role: "company_admin", label: "Admin Perusahaan" },
+  { email: "komandan@cakra.id", role: "supervisor", label: "Kepala Regu" },
+  { email: "petugas@cakra.id", role: "guard", label: "Petugas" },
+];
+
 export default function LoginPage() {
   const navigate = useNavigate();
   const { user, loginWithToken } = useAuth();
 
   const [mode, setMode] = useState<"login" | "register" | "claim">("login");
   const [trialOpen, setTrialOpen] = useState(false);
-  const [loginMethod, setLoginMethod] = useState<"password" | "fingerprint">("password");
+  const [loginMethod, setLoginMethod] = useState<"password" | "fingerprint" | "otp">("password");
   const [needsAdminClaim, setNeedsAdminClaim] = useState(false);
   const [adminEmail, setAdminEmail] = useState("admin@aplikasipatroli.id");
 
@@ -54,6 +78,18 @@ export default function LoginPage() {
   const faceVideoRef = useRef<HTMLVideoElement>(null);
   const faceStreamRef = useRef<MediaStream | null>(null);
 
+  // Login email OTP: hanya untuk email yang sudah terdaftar saat pendaftaran.
+  const [otpStep, setOtpStep] = useState<"email" | "otp">("email");
+  const [otpEmail, setOtpEmail] = useState("");
+  const [otpDigits, setOtpDigits] = useState<string[]>(Array(6).fill(""));
+  const [otpBusy, setOtpBusy] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [otpDevCode, setOtpDevCode] = useState<string | null>(null);
+  const [otpExpiresIn, setOtpExpiresIn] = useState(0);
+  const [otpResendIn, setOtpResendIn] = useState(0);
+  const otpInputsRef = useRef<Array<HTMLInputElement | null>>([]);
+
   const [publicSites, setPublicSites] = useState<
     Array<{ id: number; company_id: number; name: string; timezone: string }>
   >([]);
@@ -68,10 +104,28 @@ export default function LoginPage() {
   const { fingerprint: deviceFingerprint, model: deviceModel } = getDeviceIdentity();
 
   useEffect(() => {
-    if (user) {
+    // APK selalu membuka menu login saat cold start; jangan langsung
+    // dilempar ke dashboard walau sesi lama masih tersimpan.
+    if (user && !IS_NATIVE_APP) {
       navigate("/dashboard", { replace: true });
     }
   }, [user, navigate]);
+
+  // Hitung mundur OTP dan jeda kirim ulang.
+  useEffect(() => {
+    if (loginMethod !== "otp" || otpStep !== "otp") return;
+    const timer = window.setInterval(() => {
+      setOtpExpiresIn((v) => (v > 0 ? v - 1 : 0));
+      setOtpResendIn((v) => (v > 0 ? v - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [loginMethod, otpStep]);
+
+  useEffect(() => {
+    if (loginMethod === "otp" && otpStep === "otp") {
+      otpInputsRef.current[0]?.focus();
+    }
+  }, [loginMethod, otpStep]);
 
   useEffect(() => {
     apiFetch<{
@@ -121,7 +175,7 @@ export default function LoginPage() {
         }),
       });
       await loginWithToken(res.token);
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengklaim akun Admin.");
     } finally {
@@ -139,7 +193,7 @@ export default function LoginPage() {
       if (!savedPassword) throw new Error("Data login biometrik belum tersedia. Silakan login dengan kata sandi.");
       const res = await apiFetch<{ token: string }>("/api/auth/login", { method: "POST", body: JSON.stringify({ identifier: savedIdentifier, password: savedPassword, deviceFingerprint, deviceModel }) });
       await loginWithToken(res.token);
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Verifikasi biometrik gagal.");
     }
@@ -151,7 +205,7 @@ export default function LoginPage() {
     try {
       const res = await apiFetch<{ token: string }>("/api/auth/trial-login", { method: "POST", body: JSON.stringify({ email, deviceFingerprint, deviceModel }) });
       await loginWithToken(res.token);
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login trial gagal.");
     } finally {
@@ -179,12 +233,124 @@ export default function LoginPage() {
         window.localStorage.setItem("cakra-guard.biometric-identifier", identifier.trim());
         window.localStorage.setItem("cakra-guard.biometric-secret", password);
       }
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal masuk ke sistem.");
     } finally {
       setLoading(false);
     }
+  };
+
+  const formatOtpCountdown = (total: number) => {
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  };
+
+  const handleRequestOtp = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const clean = otpEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      setOtpError("Masukkan alamat email yang valid.");
+      return;
+    }
+    setOtpBusy(true);
+    setOtpError(null);
+    setOtpNotice(null);
+    try {
+      const result = await apiFetch<RequestOtpResponse>("/api/auth/request-otp", {
+        method: "POST",
+        body: JSON.stringify({
+          email: clean,
+          deviceFingerprint,
+          deviceModel,
+        }),
+      });
+      setOtpEmail(clean);
+      setOtpStep("otp");
+      setOtpDigits(Array(6).fill(""));
+      setOtpExpiresIn(result.expiresIn || 300);
+      setOtpResendIn(result.resendAfter || 60);
+      setOtpDevCode(result.devCode ?? null);
+      setOtpNotice(
+        result.devCode
+          ? "Mode uji lokal: kode OTP ditampilkan di bawah."
+          : result.message || "Kode OTP telah dikirim ke email Anda.",
+      );
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : "Gagal mengirim OTP.");
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async (code: string) => {
+    if (otpBusy) return;
+    setOtpBusy(true);
+    setOtpError(null);
+    try {
+      const result = await apiFetch<VerifyOtpResponse>("/api/auth/verify-otp", {
+        method: "POST",
+        body: JSON.stringify({
+          email: otpEmail,
+          code,
+          deviceFingerprint,
+          deviceModel,
+        }),
+      });
+      await loginWithToken(result.token, result.refreshToken);
+      navigate("/dashboard", { replace: IS_NATIVE_APP });
+    } catch (err) {
+      setOtpError(err instanceof Error ? err.message : "Kode OTP tidak valid.");
+      setOtpDigits(Array(6).fill(""));
+      otpInputsRef.current[0]?.focus();
+    } finally {
+      setOtpBusy(false);
+    }
+  };
+
+  const applyOtpDigits = (next: string[]) => {
+    setOtpDigits(next);
+    const joined = next.join("");
+    if (joined.length === 6 && next.every((digit) => digit !== "")) {
+      void handleVerifyOtp(joined);
+    }
+  };
+
+  const handleOtpDigitChange = (index: number, raw: string) => {
+    const only = raw.replace(/\D/g, "");
+    if (!only) {
+      const next = [...otpDigits];
+      next[index] = "";
+      setOtpDigits(next);
+      return;
+    }
+    const next = [...otpDigits];
+    // Mendukung paste/tempel beberapa digit sekaligus.
+    for (let i = 0; i < only.length && index + i < 6; i += 1) {
+      next[index + i] = only[i];
+    }
+    applyOtpDigits(next);
+    const focusIndex = Math.min(index + only.length, 5);
+    otpInputsRef.current[focusIndex]?.focus();
+  };
+
+  const handleOtpKeyDown = (
+    index: number,
+    event: KeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (event.key === "Backspace" && !otpDigits[index] && index > 0) {
+      otpInputsRef.current[index - 1]?.focus();
+    }
+    if (event.key === "ArrowLeft" && index > 0) otpInputsRef.current[index - 1]?.focus();
+    if (event.key === "ArrowRight" && index < 5) otpInputsRef.current[index + 1]?.focus();
+  };
+
+  const switchLoginMethod = (next: "password" | "fingerprint" | "otp") => {
+    setLoginMethod(next);
+    setError(null);
+    setSuccessMsg(null);
+    setOtpError(null);
   };
 
   const closeFaceCamera = () => {
@@ -377,7 +543,7 @@ export default function LoginPage() {
           </div>
         ) : null}
 
-        {trialOpen ? <div className="lp-trial-panel"><strong>Coba akses berdasarkan role</strong><p>Mode simulasi tanpa kata sandi. Tidak untuk data produksi.</p>{[["owner@cakra.id", "super_admin"], ["admin@cakra.id", "company_admin"], ["komandan@cakra.id", "supervisor"], ["petugas@cakra.id", "guard"]].map(([email, role]) => <button type="button" key={email} onClick={() => void handleTrialLogin(email)} disabled={loading}><span>{email}</span><small>{role}</small></button>)}</div> : null}
+        {trialOpen ? <div className="lp-trial-panel"><strong>Coba akses berdasarkan peran</strong><p>Mode simulasi tanpa kata sandi. Tidak untuk data produksi.</p>{TRIAL_ACCOUNTS.map((account) => <button type="button" key={account.email} onClick={() => void handleTrialLogin(account.email)} disabled={loading}><span>{account.email}</span><small>{account.label}</small></button>)}</div> : null}
 
         {mode === "claim" ? (
           <form onSubmit={handleClaimAdmin}>
@@ -453,7 +619,7 @@ export default function LoginPage() {
 
         {mode === "login" && !trialOpen ? (
           <>
-          {IS_ANDROID_BUILD ? <div className="lp-login-method-toggle" role="tablist" aria-label="Metode login"><button type="button" className={loginMethod === "password" ? "active" : ""} onClick={() => setLoginMethod("password")}><KeyRound /> Password</button><button type="button" className={loginMethod === "fingerprint" ? "active" : ""} onClick={() => setLoginMethod("fingerprint")}><Fingerprint /> Fingerprint</button></div> : null}
+          {IS_ANDROID_BUILD ? <div className="lp-login-method-toggle" role="tablist" aria-label="Metode login"><button type="button" className={loginMethod === "password" ? "active" : ""} onClick={() => switchLoginMethod("password")}><KeyRound /> Password</button><button type="button" className={loginMethod === "fingerprint" ? "active" : ""} onClick={() => switchLoginMethod("fingerprint")}><Fingerprint /> Fingerprint</button><button type="button" className={loginMethod === "otp" ? "active" : ""} onClick={() => switchLoginMethod("otp")}><Mail /> Email OTP</button></div> : null}
           {loginMethod === "password" ? <form onSubmit={handleLogin}>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-login-identifier">
@@ -546,7 +712,142 @@ export default function LoginPage() {
               <span>{loading ? "Memverifikasi..." : "Masuk ke sistem"}</span>
             </button>
 
-          </form> : <div className="lp-login-fingerprint-panel"><Fingerprint /><strong>Login biometrik</strong><p>Gunakan fingerprint atau biometrik perangkat untuk masuk.</p><button type="button" className="lp-login-submit" onClick={() => void handleBiometricLogin()} disabled={loading}>{loading ? "Memverifikasi..." : "Verifikasi Fingerprint"}</button></div>}
+          </form> : loginMethod === "fingerprint" ? <div className="lp-login-fingerprint-panel"><Fingerprint /><strong>Login biometrik</strong><p>Gunakan fingerprint atau biometrik perangkat untuk masuk.</p><button type="button" className="lp-login-submit" onClick={() => void handleBiometricLogin()} disabled={loading}>{loading ? "Memverifikasi..." : "Verifikasi Fingerprint"}</button></div> : (
+            <div className="lp-otp-form">
+              {otpStep === "email" ? (
+                <form onSubmit={handleRequestOtp} className="lp-otp-form">
+                  <p className="lp-otp-sub">
+                    Masuk dengan email yang terdaftar saat pendaftaran akun.
+                    Kami akan mengirim kode verifikasi 6 digit.
+                  </p>
+                  <label className="lp-otp-label" htmlFor="lp-otp-email">
+                    Email terdaftar
+                  </label>
+                  <div className="lp-otp-input-wrap">
+                    <Mail className="lp-otp-input-icon" aria-hidden="true" />
+                    <input
+                      id="lp-otp-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      placeholder="nama@perusahaan.com"
+                      className="lp-otp-input"
+                      value={otpEmail}
+                      onChange={(event) => setOtpEmail(event.target.value)}
+                      disabled={otpBusy}
+                    />
+                  </div>
+                  {otpError ? (
+                    <p className="lp-otp-error" role="alert">
+                      {otpError}
+                    </p>
+                  ) : null}
+                  <button type="submit" className="lp-otp-primary" disabled={otpBusy}>
+                    {otpBusy ? <Loader2 className="lp-otp-spin" aria-hidden="true" /> : null}
+                    {otpBusy ? "Mengirim OTP…" : "Kirim OTP"}
+                  </button>
+                  <p className="lp-otp-hint">
+                    <ShieldCheck aria-hidden="true" /> Kode berlaku 5 menit dan hanya
+                    dapat dipakai sekali.
+                  </p>
+                  {IS_ANDROID_BUILD ? (
+                    <div className="lp-login-links lp-login-rise" style={{ marginTop: 12 }}>
+                      <span>Belum punya akun?</span>
+                      <button
+                        type="button"
+                        className="lp-login-register-link"
+                        onClick={() => switchMode("register")}
+                      >
+                        Daftar Baru
+                      </button>
+                    </div>
+                  ) : null}
+                </form>
+              ) : (
+                <div className="lp-otp-form">
+                  <button
+                    type="button"
+                    className="lp-otp-back"
+                    onClick={() => {
+                      setOtpStep("email");
+                      setOtpError(null);
+                      setOtpNotice(null);
+                      setOtpDevCode(null);
+                    }}
+                  >
+                    <ArrowLeft aria-hidden="true" /> Ubah email
+                  </button>
+                  <p className="lp-otp-sub">
+                    Kode dikirim ke <strong>{otpEmail}</strong>
+                  </p>
+
+                  <div className="lp-otp-digits" role="group" aria-label="Kode OTP 6 digit">
+                    {otpDigits.map((digit, index) => (
+                      <input
+                        key={index}
+                        ref={(el) => {
+                          otpInputsRef.current[index] = el;
+                        }}
+                        className="lp-otp-digit"
+                        inputMode="numeric"
+                        autoComplete={index === 0 ? "one-time-code" : "off"}
+                        maxLength={6}
+                        value={digit}
+                        onChange={(event) => handleOtpDigitChange(index, event.target.value)}
+                        onKeyDown={(event) => handleOtpKeyDown(index, event)}
+                        onPaste={(event) => {
+                          event.preventDefault();
+                          handleOtpDigitChange(index, event.clipboardData.getData("text"));
+                        }}
+                        aria-label={`Digit ${index + 1}`}
+                        disabled={otpBusy}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="lp-otp-meta">
+                    <span>Berlaku {formatOtpCountdown(otpExpiresIn)}</span>
+                    <button
+                      type="button"
+                      className="lp-otp-resend"
+                      onClick={() => void handleRequestOtp()}
+                      disabled={otpBusy || otpResendIn > 0}
+                    >
+                      <RotateCcw aria-hidden="true" />
+                      {otpResendIn > 0 ? `Kirim ulang (${otpResendIn}s)` : "Kirim ulang OTP"}
+                    </button>
+                  </div>
+
+                  {otpDevCode ? (
+                    <p className="lp-otp-dev" role="status">
+                      Mode uji lokal · kode: <strong>{otpDevCode}</strong>
+                    </p>
+                  ) : null}
+                  {otpNotice && !otpDevCode ? (
+                    <p className="lp-otp-notice" role="status">
+                      {otpNotice}
+                    </p>
+                  ) : null}
+                  {otpError ? (
+                    <p className="lp-otp-error" role="alert">
+                      {otpError}
+                    </p>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className="lp-otp-primary"
+                    disabled={otpBusy || otpDigits.join("").length !== 6}
+                    onClick={() => void handleVerifyOtp(otpDigits.join(""))}
+                  >
+                    {otpBusy ? <Loader2 className="lp-otp-spin" aria-hidden="true" /> : null}
+                    {otpBusy ? "Memverifikasi…" : "Verifikasi & Masuk"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           </>
         ) : null}
 

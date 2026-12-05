@@ -177,7 +177,7 @@ const TACTICAL_POPUP_OPTIONS: L.PopupOptions = {
 };
 
 export default function MonitoringPage() {
-  const { user, selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const { user, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const { lastEvent, setSosAlarmStatus } = useWs();
   const qc = useQueryClient();
 
@@ -362,6 +362,41 @@ export default function MonitoringPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSosSearch, sosAlertsQuery.data]);
+
+  // Fokus SOS dari tombol "Lihat Lokasi SOS" di banner atas (layout).
+  // Bekerja saat halaman ini baru dibuka maupun saat sudah terbuka.
+  const [pendingSosFocus, setPendingSosFocus] = useState<number | null>(() => {
+    try {
+      const raw = sessionStorage.getItem("lp-sos-focus");
+      sessionStorage.removeItem("lp-sos-focus");
+      return raw ? Number(raw) || null : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const id = Number((event as CustomEvent<{ id: number }>).detail?.id);
+      if (id) setPendingSosFocus(id);
+      try {
+        sessionStorage.removeItem("lp-sos-focus");
+      } catch {
+        // abaikan
+      }
+    };
+    window.addEventListener("sos:focus", handler);
+    return () => window.removeEventListener("sos:focus", handler);
+  }, []);
+  useEffect(() => {
+    if (pendingSosFocus === null || !mapRef.current) return;
+    const target =
+      data?.sosAlerts.find((s) => s.id === pendingSosFocus) ??
+      sosAlertsQuery.data?.items?.find((s: any) => s.id === pendingSosFocus);
+    if (!target || target.lat == null || target.lng == null) return;
+    setPendingSosFocus(null);
+    focusSosOnMap(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSosFocus, data, sosAlertsQuery.data]);
 
   const sosTicket =
     sosTicketId !== null
@@ -736,7 +771,7 @@ export default function MonitoringPage() {
     }
   }, [data, showGeofence, showCheckpoints, showPlayback, playbackIdx, myLocation]);
 
-  const canHandleSos = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const canHandleSos = Boolean(user && can("sos.respond"));
   const maxPlayback = data?.patrolPlayback.length || 0;
 
   const activeSosAlerts = data?.sosAlerts.filter((s) => s.status !== "resolved") ?? [];
@@ -1221,7 +1256,7 @@ export default function MonitoringPage() {
           </div>
 
           <div className="lp-tactical-actions">
-            {user?.role !== "client" ? (
+            {can("sos.trigger") ? (
               <button
                 type="button"
                 className="lp-tactical-action lp-tactical-action--sos"
@@ -1362,7 +1397,7 @@ export default function MonitoringPage() {
               <Crosshair className="h-4 w-4" aria-hidden="true" />
               <span>{locationLoading ? "Mencari GPS..." : "Lokasi Saya"}</span>
             </Button>
-            {user?.role !== "client" && (
+            {can("sos.trigger") && (
               <Button
                 variant="destructive"
                 size="sm"

@@ -1,5 +1,41 @@
 export type IndonesiaTimezone = "WIB" | "WITA" | "WIT";
 
+/** Tanggal YYYY-MM-DD menurut WIB (sama dengan attendance_date di server). */
+export function jakartaDateIso(offsetDays = 0): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(Date.now() + offsetDays * 86_400_000));
+  const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}
+
+/**
+ * Status absensi milik user: sesi aktif (masuk belum keluar, hari ini atau
+ * kemarin untuk shift malam) dan log hari ini.
+ */
+export function findMyAttendance<
+  T extends { user_id: number; attendance_date: string; check_in_at?: string | null; check_out_at?: string | null },
+>(logs: T[] | undefined, userId: number | undefined) {
+  const today = jakartaDateIso();
+  const yesterday = jakartaDateIso(-1);
+  const mine = (logs || []).filter((log) => log.user_id === userId);
+  const active = mine.find(
+    (log) =>
+      (log.attendance_date === today || log.attendance_date === yesterday) &&
+      log.check_in_at &&
+      !log.check_out_at,
+  );
+  const todayLog = active ?? mine.find((log) => log.attendance_date === today);
+  return {
+    log: todayLog,
+    hasActiveSession: Boolean(active),
+    hasCheckedOutToday: Boolean(!active && todayLog?.check_in_at && todayLog?.check_out_at),
+  };
+}
+
 export function formatRupiah(amount: number): string {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -61,6 +97,7 @@ export function exportRowsToCsv(
 
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
+  owner: "Owner",
   company_admin: "Admin Perusahaan",
   supervisor: "Supervisor / Danru",
   guard: "Petugas / Satpam",

@@ -26,6 +26,15 @@ function ensureColumn(table: string, column: string, definition: string) {
 function ensureRealLocationSchema() {
   ensureColumn("attendance_logs", "accuracy_m", "REAL");
   ensureColumn("attendance_logs", "location_source", "TEXT");
+  // Jenis absensi eksplisit: check_in / check_out. Baris lama dianggap check-in.
+  ensureColumn("attendance_logs", "type", "TEXT");
+  // Data absen keluar (opsional) agar masuk dan keluar sama-sama menyimpan
+  // lokasi/foto bila perangkat mengirimkannya.
+  ensureColumn("attendance_logs", "check_out_lat", "REAL");
+  ensureColumn("attendance_logs", "check_out_lng", "REAL");
+  ensureColumn("attendance_logs", "check_out_accuracy_m", "REAL");
+  ensureColumn("attendance_logs", "check_out_distance_m", "REAL");
+  ensureColumn("attendance_logs", "check_out_selfie_url", "TEXT");
   ensureColumn("guard_positions", "accuracy_m", "REAL");
   ensureColumn("guard_positions", "location_source", "TEXT");
   ensureColumn("guard_positions", "captured_at", "TEXT");
@@ -56,6 +65,67 @@ function ensureRealLocationSchema() {
     DELETE FROM incidents WHERE location_source IS NULL;
     DELETE FROM patrol_logs WHERE location_source IS NULL;
   `);
+}
+
+/**
+ * Menambahkan role `owner` ke constraint tabel users pada database lama.
+ * SQLite tidak mendukung perubahan CHECK, jadi tabel dibangun ulang dengan
+ * menyalin seluruh kolom yang ada. Referensi foreign key dari tabel lain tetap
+ * menunjuk ke `users` karena `legacy_alter_table` diaktifkan saat rename.
+ */
+function ensureOwnerRoleSupport() {
+  const schema = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get() as { sql?: string } | undefined;
+  if (!schema?.sql || schema.sql.includes("'owner'")) return;
+
+  const columns = (db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>).map(
+    (col) => col.name,
+  );
+  if (!columns.length) return;
+  const columnList = columns.join(", ");
+  const foreignKeys = db.pragma("foreign_keys", { simple: true }) as number;
+
+  db.pragma("foreign_keys = OFF");
+  db.pragma("legacy_alter_table = ON");
+  db.exec("BEGIN");
+  try {
+    db.exec("ALTER TABLE users RENAME TO users_legacy_role_migration");
+    db.exec(`
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        site_id INTEGER REFERENCES sites(id) ON DELETE SET NULL,
+        nik TEXT NOT NULL,
+        full_name TEXT NOT NULL,
+        email TEXT UNIQUE NOT NULL,
+        phone TEXT,
+        password_hash TEXT,
+        role TEXT NOT NULL CHECK(role IN ('super_admin','owner','company_admin','supervisor','guard','client')),
+        ptkp_status TEXT NOT NULL DEFAULT 'TK/0',
+        base_salary INTEGER NOT NULL DEFAULT 5200000,
+        fixed_allowance INTEGER NOT NULL DEFAULT 750000,
+        biometric_consent_at TEXT,
+        approval_status TEXT NOT NULL DEFAULT 'approved' CHECK(approval_status IN ('pending','approved','rejected')),
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        face_enrollment_url TEXT,
+        face_embedding TEXT,
+        pin_hash TEXT
+      )
+    `);
+    db.exec(
+      `INSERT INTO users (${columnList}) SELECT ${columnList} FROM users_legacy_role_migration`,
+    );
+    db.exec("DROP TABLE users_legacy_role_migration");
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    db.pragma("legacy_alter_table = OFF");
+    db.pragma(`foreign_keys = ${foreignKeys ? "ON" : "OFF"}`);
+  }
 }
 
 export function initDatabase() {
@@ -94,7 +164,7 @@ export function initDatabase() {
       email TEXT UNIQUE NOT NULL,
       phone TEXT,
       password_hash TEXT,
-      role TEXT NOT NULL CHECK(role IN ('super_admin','company_admin','supervisor','guard','client')),
+      role TEXT NOT NULL CHECK(role IN ('super_admin','owner','company_admin','supervisor','guard','client')),
       ptkp_status TEXT NOT NULL DEFAULT 'TK/0',
       base_salary INTEGER NOT NULL DEFAULT 5200000,
       fixed_allowance INTEGER NOT NULL DEFAULT 750000,
@@ -392,6 +462,52 @@ export function initDatabase() {
   ensureColumn("users", "face_enrollment_url", "TEXT");
   ensureColumn("users", "face_embedding", "TEXT");
   ensureColumn("users", "pin_hash", "TEXT");
+  ensureOwnerRoleSupport();
+
+  // Pengaturan peran per perusahaan: nama jabatan fleksibel + checklist izin.
+  // company_id = 0 menyimpan template global (dipakai Super Admin).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS role_settings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL DEFAULT 0,
+      role TEXT NOT NULL,
+      display_name TEXT,
+      permissions_json TEXT NOT NULL DEFAULT '{}',
+      updated_by_name TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(company_id, role)
+    );
+    CREATE INDEX IF NOT EXISTS idx_role_settings_company
+      ON role_settings (company_id, role);
+  `);
+
+  // OTP email untuk login aplikasi mobile. Kode disimpan sebagai hash,
+  // sekali pakai (dihapus setelah verifikasi), dan kedaluwarsa 5 menit.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS otp_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_otp_codes_email
+      ON otp_codes (email, id DESC);
+
+    CREATE TABLE IF NOT EXISTS otp_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_otp_requests_email
+      ON otp_requests (email, created_at);
+  `);
+  // Bersihkan sisa OTP kedaluwarsa agar tabel tidak tumbuh tanpa batas.
+  db.prepare(`DELETE FROM otp_codes WHERE expires_at < ?`).run(Date.now() - 1000 * 60 * 60 * 24);
+  db.prepare(`DELETE FROM otp_requests WHERE created_at < ?`).run(Date.now() - 1000 * 60 * 60 * 48);
+
   // Persetujuan kasbon: nilai final ditentukan approver, bukan nilai pengajuan.
   ensureColumn("cash_advances", "approved_amount", "INTEGER");
 
@@ -461,6 +577,8 @@ export function initDatabase() {
   ensureColumn("cash_advances", "approved_installments", "INTEGER");
   ensureColumn("cash_advances", "approval_note", "TEXT");
   ensureColumn("cash_advances", "approved_at", "TEXT");
+  // Periode payroll v2 perlu pemilik perusahaan agar tidak bocor antar-PT.
+  ensureColumn("payroll_periode", "company_id", "INTEGER");
   // Data lama yang sudah disetujui memakai nominal/cicilan pengajuan.
   db.exec(
     `UPDATE cash_advances
@@ -527,6 +645,24 @@ export function initDatabase() {
        VALUES (26, 25000, 1.0, 3.0, 300000, 150000, 0, 40)`,
     ).run();
   }
+
+  // Nada dering alarm SOS yang dapat diatur super admin. Satu baris (id = 1)
+  // dipakai bersama semua perangkat; guard hanya membaca konfigurasi ini.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sos_alarm_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      tone TEXT NOT NULL DEFAULT 'sirine',
+      frequency_hz INTEGER NOT NULL DEFAULT 1600,
+      sweep_hz INTEGER NOT NULL DEFAULT 1100,
+      duration_ms INTEGER NOT NULL DEFAULT 380,
+      gap_ms INTEGER NOT NULL DEFAULT 70,
+      volume REAL NOT NULL DEFAULT 0.98,
+      vibration INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT,
+      updated_by TEXT
+    );
+  `);
+  db.prepare(`INSERT OR IGNORE INTO sos_alarm_settings (id) VALUES (1)`).run();
 
   const users = db.prepare("SELECT id, role FROM users WHERE role IN ('guard','supervisor','company_admin')").all() as Array<{ id: number; role: string }>;
   for (const u of users) {

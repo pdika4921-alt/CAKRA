@@ -28,7 +28,7 @@ import { useAuth } from "@/lib/auth-context";import {
 } from "@/lib/device-location";
 import { downloadCsv } from "@/lib/file-export";
 import { formatTimestampTz } from "@/lib/format";
-import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { Capacitor } from "@capacitor/core";
 
 interface IncidentRow {
@@ -66,7 +66,7 @@ function parseJsonArray<T>(raw?: string | null): T[] {
 
 export default function IncidentsPage() {
   const navigate = useNavigate();
-  const { user, sites, selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const { user, sites, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const qc = useQueryClient();
 
   const [filterStatus, setFilterStatus] = useState("all");
@@ -136,12 +136,17 @@ export default function IncidentsPage() {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: fd,
       });
-      const json = await res.json();
-      if (Array.isArray(json.urls)) {
-        setUploadedUrls((prev) => [...prev, ...json.urls]);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(json.urls) || json.urls.length === 0) {
+        throw new Error(json?.error || "Gagal mengunggah foto. Coba lagi.");
       }
+      setLocationError(null);
+      setUploadedUrls((prev) => [...prev, ...json.urls].slice(0, 4));
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Gagal mengunggah foto.");
     } finally {
       setUploading(false);
+      e.target.value = "";
     }
   };
 
@@ -170,7 +175,7 @@ export default function IncidentsPage() {
         event.preventDefault();
         return;
       }
-      navigate("/dashboard");
+      navigate(MENU_HOME_PATH);
       event.preventDefault();
     };
     // @ts-ignore — Capacitor menambahkan addListener/removeListener secara dinamis
@@ -197,6 +202,11 @@ export default function IncidentsPage() {
     mutationFn: () => {
       if (!deviceLocation) {
         return Promise.reject(new Error("Lokasi perangkat wajib diisi."));
+      }
+      if (uploadedUrls.length === 0) {
+        return Promise.reject(
+          new Error("Foto bukti lapangan wajib dilampirkan sebelum laporan dikirim."),
+        );
       }
       return apiFetch("/api/incidents", {
         method: "POST",
@@ -256,7 +266,7 @@ export default function IncidentsPage() {
     (inc) => filterStatus === "all" || inc.status === filterStatus,
   );
 
-  const canManage = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const canManage = Boolean(user && can("incidents.manage"));
 
   const exportIncidentCsv = async () => {
     setExporting(true);
@@ -479,7 +489,7 @@ export default function IncidentsPage() {
       disabled: exporting,
       onClick: () => void exportIncidentCsv(),
     },
-    ...(user?.role !== "client"
+    ...(can("incidents.report")
       ? [
           {
             id: "create",
@@ -514,7 +524,7 @@ export default function IncidentsPage() {
     return (
       <div className="lp-incident-shell">
         <header className="lp-incident-topbar">
-          <button type="button" className="lp-incident-back" aria-label="Kembali" onClick={() => navigate("/dashboard")}>
+          <button type="button" className="lp-incident-back" aria-label="Kembali" onClick={() => navigate(MENU_HOME_PATH)}>
             <ArrowLeft aria-hidden="true" />
           </button>
           <div className="lp-incident-titlewrap">
@@ -532,7 +542,7 @@ export default function IncidentsPage() {
           >
             <Download aria-hidden="true" /> {exporting ? "Menyiapkan..." : "Ekspor CSV"}
           </button>
-          {user?.role !== "client" ? (
+          {can("incidents.report") ? (
             <button type="button" className="lp-incident-btn-red" onClick={() => setCreateOpen(true)}>
               <Plus aria-hidden="true" /> + Lapor Insiden
             </button>
@@ -603,9 +613,9 @@ export default function IncidentsPage() {
               {deviceLocation ? <p className="mt-2 font-mono text-sm text-[var(--lp-ink-soft)]"><MapPin className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />{formatDeviceLocation(deviceLocation)}</p> : <p className="mt-2 text-[var(--lp-ink-soft)]">Belum ada GPS.</p>}
               {locationError ? <p className="mt-2 text-sm text-[var(--lp-alert-ink)]" role="alert">{locationError}</p> : null}</div>
             <div><label className="mb-1 block font-medium">Saksi</label><Input placeholder="Saksi" value={witnesses} onChange={(e) => setWitnesses(e.target.value)} /></div>
-            <div><label className="mb-1 block font-medium">Foto bukti</label><label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-[var(--lp-line)] px-4 py-2.5 cursor-pointer hover:bg-[var(--lp-line-soft)]"><Upload className="h-4 w-4 text-[var(--lp-safe-ink)]" /><span>{uploading ? "Mengunggah..." : "Pilih Foto (maks. 4 berkas)"}</span><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={handlePhotoUpload} className="hidden" /></label>
+            <div><label className="mb-1 block font-medium">Foto bukti lapangan <span className="text-[var(--lp-alert-ink)]">*wajib</span></label><label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-[var(--lp-line)] px-4 py-2.5 cursor-pointer hover:bg-[var(--lp-line-soft)]"><Upload className="h-4 w-4 text-[var(--lp-safe-ink)]" /><span>{uploading ? "Mengunggah..." : "Pilih Foto (maks. 4 berkas)"}</span><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={handlePhotoUpload} className="hidden" /></label>
               {uploadedUrls.length > 0 ? <div className="mt-2 flex flex-wrap gap-2">{uploadedUrls.map((u, i) => (<img key={i} src={mediaUrl(u)} alt="Preview bukti" className="h-14 w-20 rounded border border-[var(--lp-line)] object-cover" />))}</div> : null}</div>
-            <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Batal</Button><Button size="sm" onClick={() => createMutation.mutate()} disabled={!title || !chronology || !deviceLocation || createMutation.isPending}>Kirim Laporan</Button></div>
+            <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Batal</Button><Button size="sm" onClick={() => createMutation.mutate()} disabled={!title || !chronology || !deviceLocation || uploadedUrls.length === 0 || uploading || createMutation.isPending}>Kirim Laporan</Button></div>
           </div>
         </Dialog>
 
@@ -646,7 +656,7 @@ export default function IncidentsPage() {
               <Download className="h-4 w-4" />
               <span>{exporting ? "Menyiapkan..." : "Ekspor CSV"}</span>
             </Button>
-            {user?.role !== "client" && (
+            {can("incidents.report") && (
               <Button size="sm" onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4" />
                 <span>Laporkan Insiden</span>
@@ -786,7 +796,7 @@ export default function IncidentsPage() {
                         ))}
                       </div>
                     ) : null}
-                    {user?.role !== "client" ? (
+                    {can("incidents.report") ? (
                       <div className="space-y-2">
                         <Input
                           className="h-10 text-sm"
@@ -931,7 +941,7 @@ export default function IncidentsPage() {
                         <span className="font-mono text-sm text-[var(--lp-ink-soft)]">({c.at})</span>
                       </div>
                     ))}
-                    {user?.role !== "client" && (
+                    {can("incidents.report") && (
                       <div className="flex gap-2 pt-1">
                         <Input
                           className="h-10 text-sm"
@@ -1088,7 +1098,7 @@ export default function IncidentsPage() {
           </div>
           <div>
             <label className="mb-1 block font-medium">
-              {IS_ANDROID_BUILD ? "Foto bukti" : "Unggah Multi Foto Bukti"}
+              {IS_ANDROID_BUILD ? "Foto bukti lapangan" : "Unggah Multi Foto Bukti"}{" "}<span className="text-[var(--lp-alert-ink)]">*wajib</span>
             </label>
             <label className="inline-flex items-center gap-2 rounded-lg border border-dashed border-[var(--lp-line)] px-4 py-2.5 cursor-pointer hover:bg-[var(--lp-line-soft)]">
               <Upload className="h-4 w-4 text-[var(--lp-safe-ink)]" />
@@ -1121,7 +1131,7 @@ export default function IncidentsPage() {
             <Button
               size="sm"
               onClick={() => createMutation.mutate()}
-              disabled={!title || !chronology || !deviceLocation || createMutation.isPending}
+              disabled={!title || !chronology || !deviceLocation || uploadedUrls.length === 0 || uploading || createMutation.isPending}
             >
               Kirim Laporan
             </Button>

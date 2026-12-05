@@ -4,6 +4,9 @@
 @import "./landing.css";
 @import "./login.css";
 @import "./android-dashboard.css";
+@import "./map-theme.css";
+@import "./map-home.css";
+@import "./profile.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

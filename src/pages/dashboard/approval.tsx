@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { MENU_HOME_PATH } from "@/lib/platform";
 import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import { formatTimestampTz } from "@/lib/format";
@@ -146,7 +147,7 @@ const parseJsonArray = <T,>(value?: string): T[] => {
 
 export default function ApprovalPage() {
   const navigate = useNavigate();
-  const { user, selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const { user, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const qc = useQueryClient();
   const [category, setCategory] = useState<Category>("all");
   const [incidentView, setIncidentView] = useState<IncidentRow | null>(null);
@@ -159,13 +160,9 @@ export default function ApprovalPage() {
   const [approvedInstallments, setApprovedInstallments] = useState("1");
   const [approvalNote, setApprovalNote] = useState("");
 
-  const isApprover = Boolean(
-    user && ["super_admin", "company_admin", "supervisor"].includes(user.role),
-  );
-  const isSupervisor = user?.role === "supervisor";
-  const canFinalKasbon = Boolean(
-    user && ["super_admin", "company_admin"].includes(user.role),
-  );
+  const isApprover = Boolean(user && can("approval.view"));
+  const isSupervisor = can("kasbon.approve") && !can("kasbon.approve_final");
+  const canFinalKasbon = Boolean(user && can("kasbon.approve_final"));
 
   const companyParam = (base: string) => {
     const params = new URLSearchParams();
@@ -400,7 +397,7 @@ export default function ApprovalPage() {
           </p>
           <button
             type="button"
-            onClick={() => navigate("/dashboard")}
+            onClick={() => navigate(MENU_HOME_PATH)}
             className="mt-4 rounded-lg bg-[var(--lp-navy)] px-4 py-2 text-sm font-semibold text-white"
           >
             Kembali ke Dashboard
@@ -416,7 +413,7 @@ export default function ApprovalPage() {
       <div className="flex items-center gap-3">
         <button
           type="button"
-          onClick={() => navigate("/dashboard")}
+          onClick={() => navigate(MENU_HOME_PATH)}
           className="grid h-10 w-10 place-items-center rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]"
           aria-label="Kembali"
         >

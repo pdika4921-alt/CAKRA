@@ -1,9 +1,11 @@
+// Wajib paling awal: memuat .env sebelum modul lain membaca process.env.
+import "./env.ts";
 import crypto from "crypto";
-import dotenv from "dotenv";
 import express from "express";
 import fs from "fs";
 import http from "http";
 import multer from "multer";
+import * as XLSX from "xlsx";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { WebSocket, WebSocketServer } from "ws";
@@ -15,17 +17,29 @@ import {
   maskNik,
   rateLimit,
   signSessionToken,
+  signRefreshToken,
   verifyPassword,
+  verifyRefreshToken,
   verifySessionToken,
 } from "./auth.ts";
 import { db, initDatabase } from "./db.ts";
+import { isOtpDevModeEnabled, sendOtpEmail } from "./mailer.ts";
 import { calculateEmployeePayroll } from "./payroll_calc.ts";
 import {
   POSTGRES_POSTGIS_SCHEMA_SQL,
   REST_ENDPOINTS_SPEC,
 } from "./schema_postgres.ts";
+import {
+  DEFAULT_ROLE_LABELS,
+  DEFAULT_ROLE_PERMISSIONS,
+  PERMISSION_CATALOG,
+  ROLE_KEYS,
+  isRoleKey,
+  normalizePermissionMap,
+  type PermissionMap,
+  type RoleKey,
+} from "../src/lib/rbac.ts";
 
-dotenv.config();
 initDatabase();
 
 // Port default 3001: port 3000 sudah dipakai aplikasi lain di mesin ini
@@ -157,6 +171,27 @@ const upload = multer({
     const allowed = ["image/jpeg", "image/png", "image/webp"];
     if (!allowed.includes(file.mimetype)) {
       return cb(new Error("Format file tidak didukung. Gunakan JPG, PNG, atau WEBP."));
+    }
+    cb(null, true);
+  },
+});
+
+// Multi-sheet tidak dipakai; hanya .xlsx payroll yang didukung.
+const uploadExcel = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+    filename: (_req, _file, cb) =>
+      cb(null, `payroll_${Date.now()}_${crypto.randomBytes(6).toString("hex")}.xlsx`),
+  }),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = [
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-excel",
+      "text/csv",
+    ];
+    if (!allowed.includes(file.mimetype)) {
+      return cb(new Error("Format file tidak didukung. Gunakan berformat .xlsx."));
     }
     cb(null, true);
   },
@@ -295,6 +330,109 @@ function requireRole(...allowed: UserRole[]) {
       return res
         .status(403)
         .json({ error: "Hak akses tidak mencukupi untuk tindakan ini." });
+    }
+    next();
+  };
+}
+
+// ==================== RBAC: PERAN, NAMA JABATAN & IZIN ====================
+
+interface RoleSettingRow {
+  company_id: number;
+  role: string;
+  display_name: string | null;
+  permissions_json: string | null;
+}
+
+export interface EffectiveRoleSetting {
+  role: RoleKey;
+  displayName: string;
+  permissions: PermissionMap;
+  customized: boolean;
+}
+
+/**
+ * Ambil pengaturan efektif seluruh peran untuk satu perusahaan.
+ * Urutan prioritas: override perusahaan -> template global (company_id = 0)
+ * -> default kode. Super Admin selalu memakai default (tidak dapat diedit)
+ * agar tidak bisa terkunci dari halaman konfigurasi.
+ */
+function getEffectiveRoleSettings(companyId: number): EffectiveRoleSetting[] {
+  const rows = db
+    .prepare(
+      `SELECT company_id, role, display_name, permissions_json
+         FROM role_settings
+        WHERE company_id IN (0, ?)`,
+    )
+    .all(companyId) as RoleSettingRow[];
+
+  return ROLE_KEYS.map((role) => {
+    const companyRow = rows.find(
+      (row) => row.company_id === companyId && row.role === role,
+    );
+    const globalRow = rows.find((row) => row.company_id === 0 && row.role === role);
+    const row = companyRow ?? globalRow;
+
+    let override: Record<string, unknown> | null = null;
+    if (row?.permissions_json) {
+      try {
+        const parsed = JSON.parse(row.permissions_json);
+        if (parsed && typeof parsed === "object") {
+          override = parsed as Record<string, unknown>;
+        }
+      } catch {
+        override = null;
+      }
+    }
+
+    return {
+      role,
+      displayName:
+        (row?.display_name && String(row.display_name).trim()) ||
+        DEFAULT_ROLE_LABELS[role],
+      permissions:
+        role === "super_admin"
+          ? { ...DEFAULT_ROLE_PERMISSIONS.super_admin }
+          : normalizePermissionMap(role, override),
+      customized: Boolean(companyRow),
+    };
+  });
+}
+
+function getEffectivePermissions(companyId: number, role: string): PermissionMap {
+  if (!isRoleKey(role)) return {};
+  if (role === "super_admin") return { ...DEFAULT_ROLE_PERMISSIONS.super_admin };
+  const setting = getEffectiveRoleSettings(companyId).find((item) => item.role === role);
+  return setting?.permissions ?? { ...DEFAULT_ROLE_PERMISSIONS[role] };
+}
+
+function getRoleDisplayName(companyId: number, role: string): string {
+  if (!isRoleKey(role)) return role;
+  const setting = getEffectiveRoleSettings(companyId).find((item) => item.role === role);
+  return setting?.displayName || DEFAULT_ROLE_LABELS[role];
+}
+
+/** Perusahaan yang dipakai untuk mencari izin: Super Admin memakai template global. */
+function permissionCompanyId(req: AuthenticatedRequest): number {
+  if (req.user!.role === "super_admin") return 0;
+  return req.user!.company_id;
+}
+
+function requirePermission(...permissions: string[]) {
+  return (
+    req: AuthenticatedRequest,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    if (!req.user) {
+      return res.status(401).json({ error: "Autentikasi diperlukan." });
+    }
+    const effective = getEffectivePermissions(permissionCompanyId(req), req.user.role);
+    const allowed = permissions.some((permission) => effective[permission] === true);
+    if (!allowed) {
+      return res.status(403).json({
+        error: "Hak akses tidak mencukupi untuk tindakan ini. Hubungi Super Admin.",
+      });
     }
     next();
   };
@@ -583,8 +721,8 @@ async function startServer() {
   });
 
   app.post("/api/auth/trial-login", rateLimit(12, 60_000), (req, res) => {
-    const trialAccounts: Record<string, { role: "super_admin" | "company_admin" | "supervisor" | "guard"; name: string }> = {
-      "owner@cakra.id": { role: "super_admin", name: "Owner Trial Cakra" },
+    const trialAccounts: Record<string, { role: "super_admin" | "owner" | "company_admin" | "supervisor" | "guard"; name: string }> = {
+      "owner@cakra.id": { role: "owner", name: "Owner Trial Cakra" },
       "admin@cakra.id": { role: "company_admin", name: "Admin Trial Cakra" },
       "komandan@cakra.id": { role: "supervisor", name: "Komandan Trial Cakra" },
       "petugas@cakra.id": { role: "guard", name: "Petugas Trial Cakra" },
@@ -599,6 +737,15 @@ async function startServer() {
     if (!user) {
       const created = db.prepare(`INSERT INTO users (company_id, site_id, nik, full_name, email, phone, password_hash, role, approval_status) VALUES (?, ?, ?, ?, ?, '', ?, ?, 'approved')`).run(company.id, site.id, `TRIAL-${trial.role}`, trial.name, email, hashPassword(crypto.randomUUID()), trial.role);
       user = db.prepare(`SELECT id, company_id, site_id, nik, full_name, email, role, approval_status, is_active FROM users WHERE id = ?`).get(created.lastInsertRowid) as AuthUser & { approval_status: string; is_active: number };
+    } else if (
+      email === "owner@cakra.id" &&
+      user.role !== "owner" &&
+      (user.nik.startsWith("TRIAL-") || user.nik === "owner")
+    ) {
+      // Akun demo Owner lama dibuat sebelum peran Owner ada: naikkan ke Owner.
+      // Akun Super Admin sebenarnya memakai email admin@aplikasipatroli.id.
+      db.prepare(`UPDATE users SET role = 'owner' WHERE id = ?`).run(user.id);
+      user.role = "owner";
     }
     const fp = String(req.body?.deviceFingerprint || "TRIAL-WEB").slice(0, 120);
     const sessionId = crypto.randomUUID();
@@ -722,6 +869,305 @@ async function startServer() {
     });
   });
 
+  // ============================================================
+  // LOGIN OTP EMAIL (aplikasi mobile)
+  // ============================================================
+  const OTP_TTL_MS = 5 * 60 * 1000;
+  const OTP_RESEND_MS = 60 * 1000;
+  const OTP_MAX_PER_HOUR = 5;
+  const OTP_MAX_ATTEMPTS = 5;
+  const OTP_LOCK_MS = 15 * 60 * 1000;
+  const OTP_SECRET =
+    process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
+      ? process.env.SESSION_SECRET
+      : "cakra-guard-otp-local-secret";
+
+  const normalizeEmail = (value: unknown) => String(value || "").trim().toLowerCase();
+  const hashOtp = (email: string, code: string) =>
+    crypto.createHmac("sha256", OTP_SECRET).update(`${email}:${code}`).digest("hex");
+  const findLoginUser = (email: string) =>
+    db
+      .prepare(
+        `SELECT id, company_id, site_id, nik, full_name, email, role, approval_status, is_active
+           FROM users WHERE LOWER(email) = ?`,
+      )
+      .get(email) as
+      | (AuthUser & { approval_status: string; is_active: number })
+      | undefined;
+
+  app.post("/api/auth/request-otp", rateLimit(15, 60_000), async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: "Masukkan alamat email yang valid." });
+    }
+
+    const user = findLoginUser(email);
+    if (!user) {
+      return res.status(404).json({ error: "Email belum terdaftar" });
+    }
+    if (user.approval_status === "pending") {
+      return res.status(403).json({
+        error: "Akun Anda masih menunggu persetujuan Admin Perusahaan.",
+      });
+    }
+    if (!user.is_active || user.approval_status === "rejected") {
+      return res.status(403).json({ error: "Akun dinonaktifkan." });
+    }
+
+    const now = Date.now();
+    // Kunci 15 menit setelah 5 percobaan salah juga berlaku untuk permintaan
+    // kode baru, agar tidak bisa dilewati dengan meminta OTP ulang.
+    const locked = db
+      .prepare(
+        `SELECT locked_until FROM otp_codes
+          WHERE email = ? ORDER BY id DESC LIMIT 1`,
+      )
+      .get(email) as { locked_until: number | null } | undefined;
+    if (locked?.locked_until && locked.locked_until > now) {
+      const retryAfter = Math.ceil((locked.locked_until - now) / 1000);
+      return res.status(423).json({
+        error: `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(retryAfter / 60)} menit.`,
+        retryAfter,
+      });
+    }
+
+    const lastRequest = db
+      .prepare(
+        `SELECT created_at FROM otp_requests
+          WHERE email = ? ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(email) as { created_at: number } | undefined;
+    if (lastRequest && now - lastRequest.created_at < OTP_RESEND_MS) {
+      const retryAfter = Math.ceil((OTP_RESEND_MS - (now - lastRequest.created_at)) / 1000);
+      return res.status(429).json({
+        error: `Tunggu ${retryAfter} detik sebelum meminta kode baru.`,
+        retryAfter,
+      });
+    }
+
+    const hourly = db
+      .prepare(
+        `SELECT COUNT(*) as c FROM otp_requests
+          WHERE email = ? AND created_at > ?`,
+      )
+      .get(email, now - 60 * 60 * 1000) as { c: number };
+    if (hourly.c >= OTP_MAX_PER_HOUR) {
+      return res.status(429).json({
+        error: "Batas 5 permintaan OTP per jam telah tercapai. Coba lagi nanti.",
+        retryAfter: 3600,
+      });
+    }
+
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+    db.prepare(`DELETE FROM otp_codes WHERE email = ?`).run(email);
+    db.prepare(
+      `INSERT INTO otp_codes (email, code_hash, expires_at, attempts, locked_until, created_at)
+       VALUES (?, ?, ?, 0, NULL, ?)`,
+    ).run(email, hashOtp(email, code), now + OTP_TTL_MS, now);
+    db.prepare(`INSERT INTO otp_requests (email, created_at) VALUES (?, ?)`).run(email, now);
+
+    try {
+      const result = await sendOtpEmail(email, code);
+      const exposeDevCode = result.devMode && isOtpDevModeEnabled();
+      return res.json({
+        ok: true,
+        email,
+        expiresIn: Math.round(OTP_TTL_MS / 1000),
+        resendAfter: Math.round(OTP_RESEND_MS / 1000),
+        message: result.delivered
+          ? "Kode OTP telah dikirim ke email Anda."
+          : "Kode OTP dibuat. Transport email belum dikonfigurasi di server.",
+        ...(exposeDevCode ? { devCode: code } : {}),
+      });
+    } catch (error) {
+      // Jangan biarkan OTP yang gagal terkirim menghabiskan kuota kirim.
+      db.prepare(`DELETE FROM otp_codes WHERE email = ?`).run(email);
+      db.prepare(
+        `DELETE FROM otp_requests WHERE email = ? AND created_at = ?`,
+      ).run(email, now);
+      return res.status(502).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : "Gagal mengirim kode OTP. Coba lagi beberapa saat.",
+      });
+    }
+  });
+
+  app.post("/api/auth/verify-otp", rateLimit(20, 60_000), (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const code = String(req.body?.code || "").replace(/\D/g, "");
+    if (!email || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: "Email dan kode OTP 6 digit wajib diisi." });
+    }
+
+    const user = findLoginUser(email);
+    if (!user) {
+      return res.status(404).json({ error: "Email belum terdaftar" });
+    }
+    if (user.approval_status === "pending") {
+      return res.status(403).json({
+        error: "Akun Anda masih menunggu persetujuan Admin Perusahaan.",
+      });
+    }
+    if (!user.is_active || user.approval_status === "rejected") {
+      return res.status(403).json({ error: "Akun dinonaktifkan." });
+    }
+
+    const row = db
+      .prepare(
+        `SELECT id, code_hash, expires_at, attempts, locked_until
+           FROM otp_codes WHERE email = ? ORDER BY id DESC LIMIT 1`,
+      )
+      .get(email) as
+      | {
+          id: number;
+          code_hash: string;
+          expires_at: number;
+          attempts: number;
+          locked_until: number | null;
+        }
+      | undefined;
+
+    if (!row) {
+      return res.status(400).json({
+        error: "Kode OTP tidak ditemukan atau sudah dipakai. Minta kode baru.",
+      });
+    }
+
+    const now = Date.now();
+    if (row.locked_until && row.locked_until > now) {
+      const retryAfter = Math.ceil((row.locked_until - now) / 1000);
+      return res.status(423).json({
+        error: `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(retryAfter / 60)} menit.`,
+        retryAfter,
+      });
+    }
+    if (row.expires_at < now) {
+      db.prepare(`DELETE FROM otp_codes WHERE email = ?`).run(email);
+      return res.status(410).json({ error: "Kode OTP sudah kedaluwarsa. Minta kode baru." });
+    }
+
+    const expected = Buffer.from(row.code_hash, "hex");
+    const actual = Buffer.from(hashOtp(email, code), "hex");
+    const matches =
+      expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+
+    if (!matches) {
+      const attempts = row.attempts + 1;
+      if (attempts >= OTP_MAX_ATTEMPTS) {
+        db.prepare(
+          `UPDATE otp_codes SET attempts = ?, locked_until = ? WHERE id = ?`,
+        ).run(attempts, now + OTP_LOCK_MS, row.id);
+        return res.status(423).json({
+          error: "Terlalu banyak percobaan salah. Akun dikunci sementara 15 menit.",
+          retryAfter: Math.round(OTP_LOCK_MS / 1000),
+        });
+      }
+      db.prepare(`UPDATE otp_codes SET attempts = ? WHERE id = ?`).run(attempts, row.id);
+      return res.status(401).json({
+        error: `Kode OTP salah. Sisa percobaan: ${OTP_MAX_ATTEMPTS - attempts}.`,
+        remainingAttempts: OTP_MAX_ATTEMPTS - attempts,
+      });
+    }
+
+    // Sekali pakai: hapus semua OTP untuk email ini setelah berhasil.
+    db.prepare(`DELETE FROM otp_codes WHERE email = ?`).run(email);
+
+    // Device binding mengikuti aturan login password.
+    const fp = String(req.body?.deviceFingerprint || "MOBILE-APP").slice(0, 120);
+    const deviceModel = String(req.body?.deviceModel || "Aplikasi Mobile").slice(0, 100);
+    const activeDevice = db
+      .prepare(
+        `SELECT id, device_fingerprint, device_model FROM user_devices
+          WHERE user_id = ? AND is_active = 1`,
+      )
+      .get(user.id) as
+      | { id: number; device_fingerprint: string; device_model: string }
+      | undefined;
+    if (activeDevice && activeDevice.device_fingerprint !== fp) {
+      if (user.role === "guard" || user.role === "supervisor") {
+        return res.status(403).json({
+          error: `Perangkat ditolak: akun terikat pada perangkat ${activeDevice.device_model}. Hubungi Admin untuk reset device binding.`,
+        });
+      }
+    } else if (!activeDevice) {
+      db.prepare(
+        `INSERT INTO user_devices (user_id, device_fingerprint, device_model, os_version)
+         VALUES (?, ?, ?, 'Android')`,
+      ).run(user.id, fp, deviceModel);
+    } else {
+      db.prepare(
+        `UPDATE user_devices SET last_seen_at = datetime('now') WHERE id = ?`,
+      ).run(activeDevice.id);
+    }
+
+    const sessionId = crypto.randomUUID();
+    // Sesi 30 hari agar refresh token bisa memperpanjang akses tanpa login ulang.
+    const expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30;
+    db.prepare(
+      `INSERT INTO sessions (id, user_id, device_fingerprint, expires_at) VALUES (?, ?, ?, ?)`,
+    ).run(sessionId, user.id, fp, expiresAt);
+
+    const tokenPayload = {
+      sessionId,
+      userId: user.id,
+      companyId: user.company_id,
+      role: user.role,
+    };
+    const token = signSessionToken(tokenPayload);
+    const refreshToken = signRefreshToken(tokenPayload);
+
+    logAudit(
+      user.company_id,
+      user,
+      "LOGIN_OTP_SUCCESS",
+      "user",
+      user.id,
+      `Login OTP dari perangkat ${fp}`,
+    );
+
+    res.json({
+      token,
+      accessToken: token,
+      refreshToken,
+      user: {
+        id: user.id,
+        company_id: user.company_id,
+        site_id: user.site_id,
+        nik: maskNik(user.nik),
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+  });
+
+  app.post("/api/auth/refresh", rateLimit(60, 60_000), (req, res) => {
+    const refreshToken = String(req.body?.refreshToken || "");
+    const payload = verifyRefreshToken(refreshToken);
+    if (!payload) {
+      return res.status(401).json({ error: "Refresh token tidak valid atau kedaluwarsa." });
+    }
+    const session = db
+      .prepare(
+        `SELECT id, expires_at FROM sessions WHERE id = ? AND user_id = ?`,
+      )
+      .get(payload.sessionId, payload.userId) as
+      | { id: string; expires_at: number }
+      | undefined;
+    if (!session || Date.now() > session.expires_at) {
+      return res.status(401).json({ error: "Sesi telah berakhir. Silakan login ulang." });
+    }
+    const token = signSessionToken({
+      sessionId: payload.sessionId,
+      userId: payload.userId,
+      companyId: payload.companyId,
+      role: payload.role,
+    });
+    res.json({ token, accessToken: token });
+  });
+
   app.post("/api/auth/register", rateLimit(10, 60_000), (req, res) => {
     const { companyId, siteId, nik, fullName, email, phone, password, biometricConsent, faceEnrollmentUrl, faceEmbedding } =
       req.body || {};
@@ -810,11 +1256,133 @@ async function startServer() {
               .all(user.company_id);
 
     res.json({
-      user: { ...user, nik: maskNik(user.nik) },
+      user: {
+        ...user,
+        nik: maskNik(user.nik),
+        permissions: getEffectivePermissions(
+          user.role === "super_admin" ? 0 : user.company_id,
+          user.role,
+        ),
+        role_label: getRoleDisplayName(
+          user.role === "super_admin" ? 0 : user.company_id,
+          user.role,
+        ),
+        role_display_name: getRoleDisplayName(
+          user.role === "super_admin" ? 0 : user.company_id,
+          user.role,
+        ),
+      },
       companies,
       sites,
     });
   });
+
+  // ==================== RBAC SETTINGS (Super Admin) ====================
+
+  app.get(
+    "/api/rbac/settings",
+    requireAuth,
+    requirePermission("rbac.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const requested = Number(req.query.companyId);
+      let companyId = req.user!.company_id;
+      if (req.user!.role === "super_admin") {
+        const firstCompany = db
+          .prepare(`SELECT id FROM companies ORDER BY id ASC LIMIT 1`)
+          .get() as { id: number } | undefined;
+        companyId =
+          Number.isInteger(requested) && requested > 0
+            ? requested
+            : firstCompany?.id ?? 0;
+      }
+      const company = db
+        .prepare(`SELECT id, code, name FROM companies WHERE id = ?`)
+        .get(companyId) as { id: number; code: string; name: string } | undefined;
+      if (!company) {
+        return res.status(404).json({ error: "Perusahaan tidak ditemukan." });
+      }
+      res.json({
+        companyId,
+        company,
+        editableRoles: ROLE_KEYS.filter((role) => role !== "super_admin"),
+        roles: getEffectiveRoleSettings(companyId),
+        catalog: PERMISSION_CATALOG,
+      });
+    },
+  );
+
+  app.put(
+    "/api/rbac/settings",
+    requireAuth,
+    requirePermission("rbac.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const body = req.body || {};
+      const requested = Number(body.companyId);
+      const companyId =
+        req.user!.role === "super_admin" ? requested : req.user!.company_id;
+      if (!Number.isInteger(companyId) || companyId <= 0) {
+        return res.status(400).json({ error: "Perusahaan wajib dipilih." });
+      }
+      const company = db
+        .prepare(`SELECT id FROM companies WHERE id = ?`)
+        .get(companyId) as { id: number } | undefined;
+      if (!company) {
+        return res.status(404).json({ error: "Perusahaan tidak ditemukan." });
+      }
+      if (!Array.isArray(body.roles)) {
+        return res.status(400).json({ error: "Data peran tidak valid." });
+      }
+
+      const upsert = db.prepare(
+        `INSERT INTO role_settings
+           (company_id, role, display_name, permissions_json, updated_by_name, updated_at)
+         VALUES (?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(company_id, role) DO UPDATE SET
+           display_name = excluded.display_name,
+           permissions_json = excluded.permissions_json,
+           updated_by_name = excluded.updated_by_name,
+           updated_at = datetime('now')`,
+      );
+
+      const save = db.transaction(() => {
+        for (const item of body.roles as Array<Record<string, unknown>>) {
+          const role = String(item?.role || "");
+          // Super Admin tidak dapat diubah agar tidak terkunci dari konfigurasi.
+          if (!isRoleKey(role) || role === "super_admin") continue;
+          const displayName =
+            String(item?.displayName || DEFAULT_ROLE_LABELS[role]).trim().slice(0, 80) ||
+            DEFAULT_ROLE_LABELS[role];
+          const permissions = normalizePermissionMap(
+            role,
+            (item?.permissions as Record<string, unknown>) || null,
+          );
+          upsert.run(
+            companyId,
+            role,
+            displayName,
+            JSON.stringify(permissions),
+            req.user!.full_name,
+          );
+        }
+      });
+      save();
+
+      logAudit(
+        companyId,
+        req.user,
+        "RBAC_SETTINGS_UPDATED",
+        "role_settings",
+        null,
+        "Memperbarui nama jabatan dan checklist hak akses peran.",
+      );
+
+      res.json({
+        ok: true,
+        companyId,
+        roles: getEffectiveRoleSettings(companyId),
+      });
+    },
+  );
 
   app.post("/api/auth/change-pin", requireAuth, (req: AuthenticatedRequest, res) => {
     const pin = String(req.body?.pin || "");
@@ -888,7 +1456,7 @@ async function startServer() {
   );
 
   // ==================== DASHBOARD OVERVIEW ====================
-  app.get("/api/dashboard/overview", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/dashboard/overview", requireAuth, requirePermission("dashboard.view"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const siteFilter = siteId ? "AND site_id = ?" : "";
@@ -912,9 +1480,13 @@ async function startServer() {
 
     const attendanceStats = db
       .prepare(
-        `SELECT status, COUNT(*) as count FROM attendance_logs WHERE company_id = ? ${siteFilter} GROUP BY status`,
+        `SELECT status, COUNT(*) as count FROM attendance_logs WHERE company_id = ? ${siteFilter} ${req.query.scope === "today" ? "AND attendance_date = ?" : ""} GROUP BY status`,
       )
-      .all(...args) as Array<{ status: string; count: number }>;
+      .all(
+        ...(req.query.scope === "today"
+          ? [...args, new Date().toISOString().slice(0, 10)]
+          : args),
+      ) as Array<{ status: string; count: number }>;
 
     const patrolTotal = (
       db
@@ -1064,12 +1636,15 @@ async function startServer() {
   };
 
   // GET /api/dashboard/attendance-distribution?from=&to=&site_id=&user_id=
-  app.get("/api/dashboard/attendance-distribution", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/dashboard/attendance-distribution", requireAuth, requirePermission("dashboard.view", "reports.view"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const siteId = resolveSiteScope(req, companyId);
     const from = readDateFilter(req.query.from, isoDaysAgo(29));
     const to = readDateFilter(req.query.to, isoDaysAgo(0));
-    const userId = Number(req.query.user_id) || null;
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAllAttendance =
+      permissions["attendance.view_all"] === true || permissions["attendance.approve"] === true;
+    const userId = canViewAllAttendance ? Number(req.query.user_id) || null : req.user!.id;
 
     if (from > to) {
       return res.status(400).json({ error: "Rentang periode tidak valid (from > to)." });
@@ -1114,24 +1689,33 @@ async function startServer() {
   });
 
   // GET /api/dashboard/incident-distribution?from=&to=&site_id=&group_by=status|severity
-  app.get("/api/dashboard/incident-distribution", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/dashboard/incident-distribution", requireAuth, requirePermission("dashboard.view", "reports.view"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const siteId = resolveSiteScope(req, companyId);
     const from = readDateFilter(req.query.from, isoDaysAgo(29));
     const to = readDateFilter(req.query.to, isoDaysAgo(0));
     const groupBy = req.query.group_by === "severity" ? "severity" : "status";
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAllIncidents =
+      permissions["incidents.view_all"] === true || permissions["incidents.manage"] === true;
 
     if (from > to) {
       return res.status(400).json({ error: "Rentang periode tidak valid (from > to)." });
     }
 
-    const cacheKey = `inc:${companyId}:${siteId ?? "all"}:${from}:${to}:${groupBy}`;
+    const cacheKey = `inc:${companyId}:${siteId ?? "all"}:${from}:${to}:${groupBy}:${
+      canViewAllIncidents ? "all" : req.user!.id
+    }`;
     const body = cachedDistribution(cacheKey, () => {
       const args: Array<number | string> = [companyId, from, to];
       let where = "company_id = ? AND date(occurred_at) >= ? AND date(occurred_at) <= ?";
       if (siteId) {
         where += " AND site_id = ?";
         args.push(siteId);
+      }
+      if (!canViewAllIncidents) {
+        where += " AND reporter_id = ?";
+        args.push(req.user!.id);
       }
 
       const selectKey =
@@ -1165,7 +1749,7 @@ async function startServer() {
   });
 
   // ==================== LIVE MONITORING & SOS ====================
-  app.get("/api/monitoring/live", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/monitoring/live", requireAuth, requirePermission("monitoring.view", "sos.respond"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const siteFilter = siteId ? "AND gp.site_id = ?" : "";
@@ -1227,7 +1811,118 @@ async function startServer() {
     res.json({ guards, checkpoints, sites, incidents, sosAlerts, patrolPlayback });
   });
 
-  app.get("/api/sos/alerts", requireAuth, (req: AuthenticatedRequest, res) => {
+  /**
+   * Aktivitas Tim: semua petugas & kepala regu aktif di perusahaan, posisi GPS
+   * terakhir, status absensi hari ini, dan jarak dari posisi peminta (bila
+   * klien mengirim ?lat=&lng=).
+   */
+  app.get("/api/team/active", requireAuth, requirePermission("monitoring.view"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const siteId = req.query.siteId ? Number(req.query.siteId) : null;
+    const viewerLat = Number(req.query.lat);
+    const viewerLng = Number(req.query.lng);
+    const hasViewer =
+      req.query.lat !== undefined &&
+      req.query.lng !== undefined &&
+      Number.isFinite(viewerLat) &&
+      Number.isFinite(viewerLng) &&
+      Math.abs(viewerLat) <= 90 &&
+      Math.abs(viewerLng) <= 180;
+
+    const today = jakartaDateIso();
+    const yesterday = jakartaDateIso(-1);
+    const rows = db
+      .prepare(
+        `SELECT u.id, u.full_name, u.role, u.site_id AS home_site_id,
+                COALESCE(ps.name, hs.name) AS site_name,
+                gp.lat, gp.lng, gp.accuracy_m, gp.is_online, gp.last_activity,
+                gp.battery_level_reported AS battery_level,
+                COALESCE(gp.captured_at, gp.updated_at) AS last_seen,
+                (SELECT al.check_in_at FROM attendance_logs al
+                  WHERE al.user_id = u.id AND al.company_id = u.company_id
+                    AND al.attendance_date IN (?, ?)
+                    AND al.check_in_at IS NOT NULL AND al.check_out_at IS NULL
+                  ORDER BY al.id DESC LIMIT 1) AS active_check_in
+           FROM users u
+           LEFT JOIN guard_positions gp ON gp.user_id = u.id AND gp.company_id = u.company_id
+           LEFT JOIN sites ps ON ps.id = gp.site_id
+           LEFT JOIN sites hs ON hs.id = u.site_id
+          WHERE u.company_id = ?
+            AND u.role IN ('guard', 'supervisor')
+            AND u.is_active = 1
+            AND u.approval_status = 'approved'
+            ${siteId ? "AND COALESCE(gp.site_id, u.site_id) = ?" : ""}
+          ORDER BY u.full_name ASC`,
+      )
+      .all(...(siteId ? [today, yesterday, companyId, siteId] : [today, yesterday, companyId])) as Array<{
+        id: number;
+        full_name: string;
+        role: string;
+        site_name: string | null;
+        lat: number | null;
+        lng: number | null;
+        accuracy_m: number | null;
+        is_online: number | null;
+        last_activity: string | null;
+        battery_level: number | null;
+        last_seen: string | null;
+        active_check_in: string | null;
+      }>;
+
+    // Waktu server tersimpan sebagai "YYYY-MM-DD HH:MM:SS" (UTC) atau ISO.
+    const toMs = (value: string | null): number | null => {
+      if (!value) return null;
+      const text = value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
+      const ms = new Date(text).getTime();
+      return Number.isFinite(ms) ? ms : null;
+    };
+    const now = Date.now();
+
+    const members = rows.map((row) => {
+      const seenMs = toMs(row.last_seen);
+      const ageMin = seenMs != null ? (now - seenMs) / 60000 : null;
+      const onDuty = Boolean(row.active_check_in);
+      // Online: sedang bertugas dan lokasi terkirim ≤5 menit terakhir.
+      // Away: bertugas tetapi lokasi terakhir 5–30 menit lalu.
+      const status: "online" | "away" | "offline" =
+        onDuty && row.is_online && ageMin != null && ageMin <= 5
+          ? "online"
+          : onDuty && ageMin != null && ageMin <= 30
+            ? "away"
+            : "offline";
+      const hasPosition = row.lat != null && row.lng != null;
+      return {
+        id: row.id,
+        name: row.full_name,
+        role: getRoleDisplayName(companyId, row.role),
+        site: row.site_name || "-",
+        status,
+        on_duty: onDuty,
+        last_seen: seenMs != null ? new Date(seenMs).toISOString() : null,
+        last_activity: row.last_activity,
+        latitude: hasPosition ? row.lat : null,
+        longitude: hasPosition ? row.lng : null,
+        accuracy_m: row.accuracy_m,
+        battery_level: row.battery_level,
+        distance_m:
+          hasViewer && hasPosition
+            ? haversineMeters(viewerLat, viewerLng, Number(row.lat), Number(row.lng))
+            : null,
+      };
+    });
+
+    const rank = { online: 0, away: 1, offline: 2 } as const;
+    members.sort(
+      (a, b) =>
+        rank[a.status] - rank[b.status] ||
+        (a.distance_m ?? Number.MAX_SAFE_INTEGER) - (b.distance_m ?? Number.MAX_SAFE_INTEGER) ||
+        a.name.localeCompare(b.name, "id"),
+    );
+
+    res.json({ members, viewerLocated: hasViewer });
+  });
+
+  app.get("/api/sos/alerts", requireAuth, requirePermission("monitoring.view", "sos.respond", "sos.trigger"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const { q, status, from, to, page = "1", page_size = "10", site_id } = req.query;
     
@@ -1313,7 +2008,7 @@ async function startServer() {
     });
   });
 
-  app.post("/api/monitoring/position", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.post("/api/monitoring/position", requireAuth, requirePermission("attendance.self"), (req: AuthenticatedRequest, res) => {
     const location = readDeviceLocation(req.body);
     if (!location) {
       return res.status(400).json({ error: "Koordinat GPS perangkat wajib dikirim." });
@@ -1321,6 +2016,21 @@ async function startServer() {
     const { siteId, batteryLevel, lastActivity } = req.body || {};
     const targetUserId = req.user!.id;
     const companyId = resolveCompanyScope(req);
+    // Tracking hanya boleh berjalan selama sesi absensi aktif. Ini mencegah
+    // posisi lama tetap dikirim setelah pengguna absen pulang.
+    const activeSession = db
+      .prepare(
+        `SELECT 1 FROM attendance_logs
+          WHERE company_id = ? AND user_id = ? AND attendance_date IN (?, ?)
+            AND check_in_at IS NOT NULL AND check_out_at IS NULL
+          ORDER BY id DESC LIMIT 1`,
+      )
+      .get(companyId, targetUserId, jakartaDateIso(), jakartaDateIso(-1));
+    if (!activeSession) {
+      return res.status(409).json({
+        error: "Tracking lokasi hanya aktif setelah absen masuk dan berhenti saat absen pulang.",
+      });
+    }
     const reportedBattery =
       batteryLevel === null || batteryLevel === undefined || batteryLevel === ""
         ? null
@@ -1366,6 +2076,15 @@ async function startServer() {
     res.json({ ok: true, location });
   });
 
+  app.delete("/api/monitoring/position", requireAuth, requirePermission("attendance.self"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    db.prepare(
+      `DELETE FROM guard_positions WHERE user_id = ? AND company_id = ?`,
+    ).run(req.user!.id, companyId);
+    broadcastToCompany(companyId, "location:removed", { userId: req.user!.id });
+    res.json({ ok: true });
+  });
+
   function generateTicketNo(createdAtIso: string): string {
     // Tanggal WIB (YYYYMMDD) menentukan prefix dan reset harian tiket.
     const parts = new Intl.DateTimeFormat("en-CA", {
@@ -1389,7 +2108,12 @@ async function startServer() {
     return `${prefix}-${String((last?.max_n ?? 0) + 1).padStart(4, "0")}`;
   }
 
-  app.post("/api/sos/trigger", requireAuth, rateLimit(15, 60_000), (req: AuthenticatedRequest, res) => {
+  app.post(
+    "/api/sos/trigger",
+    requireAuth,
+    requirePermission("sos.trigger"),
+    rateLimit(15, 60_000),
+    (req: AuthenticatedRequest, res) => {
     if (req.user!.role === "client") {
       return res.status(403).json({ error: "Klien tidak dapat memicu SOS petugas." });
     }
@@ -1465,7 +2189,7 @@ async function startServer() {
   app.patch(
     "/api/sos/:id/status",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("sos.respond"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const sosId = Number(req.params.id);
@@ -1518,28 +2242,189 @@ async function startServer() {
     },
   );
 
+  // ==================== PENGATURAN NADA DERING ALARM SOS ====================
+  // Semua pengguna terautentikasi boleh membaca (dipakai APK untuk memutar
+  // alarm), tetapi hanya super admin yang boleh mengubahnya.
+  const SOS_TONES = ["sirine", "alarm", "bel", "klakson"] as const;
+
+  function readAlarmSettings() {
+    const row = db
+      .prepare(
+        `SELECT tone, frequency_hz, sweep_hz, duration_ms, gap_ms, volume, vibration, updated_at, updated_by
+           FROM sos_alarm_settings WHERE id = 1`,
+      )
+      .get() as
+      | {
+          tone: string;
+          frequency_hz: number;
+          sweep_hz: number;
+          duration_ms: number;
+          gap_ms: number;
+          volume: number;
+          vibration: number;
+          updated_at: string | null;
+          updated_by: string | null;
+        }
+      | undefined;
+    return {
+      tone: row?.tone ?? "sirine",
+      frequencyHz: row?.frequency_hz ?? 1600,
+      sweepHz: row?.sweep_hz ?? 1100,
+      durationMs: row?.duration_ms ?? 380,
+      gapMs: row?.gap_ms ?? 70,
+      volume: row?.volume ?? 0.98,
+      vibration: Boolean(row?.vibration ?? 1),
+      updatedAt: row?.updated_at ?? null,
+      updatedBy: row?.updated_by ?? null,
+    };
+  }
+
+  app.get("/api/sos/alarm-settings", requireAuth, (_req, res) => {
+    res.json(readAlarmSettings());
+  });
+
+  app.put(
+    "/api/sos/alarm-settings",
+    requireAuth,
+    requirePermission("alarm.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const { tone, frequencyHz, sweepHz, durationMs, gapMs, volume, vibration } =
+        req.body || {};
+      const clamp = (value: unknown, min: number, max: number, fallback: number) => {
+        const num = Number(value);
+        if (!Number.isFinite(num)) return fallback;
+        return Math.min(max, Math.max(min, Math.round(num)));
+      };
+      const nextTone = SOS_TONES.includes(String(tone) as (typeof SOS_TONES)[number])
+        ? String(tone)
+        : "sirine";
+      const nextVolume = Number.isFinite(Number(volume))
+        ? Math.min(1, Math.max(0.05, Number(volume)))
+        : 0.98;
+
+      db.prepare(
+        `UPDATE sos_alarm_settings
+            SET tone = ?, frequency_hz = ?, sweep_hz = ?, duration_ms = ?,
+                gap_ms = ?, volume = ?, vibration = ?, updated_at = datetime('now'),
+                updated_by = ?
+          WHERE id = 1`,
+      ).run(
+        nextTone,
+        clamp(frequencyHz, 200, 4000, 1600),
+        clamp(sweepHz, 200, 4000, 1100),
+        clamp(durationMs, 80, 2000, 380),
+        clamp(gapMs, 0, 2000, 70),
+        nextVolume,
+        vibration === false || vibration === 0 ? 0 : 1,
+        req.user!.full_name,
+      );
+
+      logAudit(
+        resolveCompanyScope(req),
+        req.user!,
+        "SOS_ALARM_SETTINGS_UPDATED",
+        "sos_alarm_settings",
+        1,
+        `Nada dering alarm SOS diubah menjadi ${nextTone}`,
+      );
+
+      res.json(readAlarmSettings());
+    },
+  );
+
   // ==================== ATTENDANCE & BIOMETRICS ====================
-  app.get("/api/attendance", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get(
+    "/api/attendance",
+    requireAuth,
+    requirePermission("attendance.self", "attendance.view_all", "attendance.approve"),
+    (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAllAttendance =
+      permissions["attendance.view_all"] === true ||
+      permissions["attendance.approve"] === true;
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const args = siteId ? [companyId, siteId] : [companyId];
     const siteFilter = siteId ? "AND a.site_id = ?" : "";
+    const scopeUserId = canViewAllAttendance ? null : req.user!.id;
+    const logArgs = scopeUserId ? [...args, scopeUserId] : args;
 
     const logs = (
       db
       .prepare(
-        `SELECT a.*, u.full_name, u.nik, u.role, s.name as site_name, s.geofence_radius_m
+        `SELECT a.*, u.full_name, u.nik, u.role, s.name as site_name, s.geofence_radius_m, s.timezone
          FROM attendance_logs a
          JOIN users u ON u.id = a.user_id
          JOIN sites s ON s.id = a.site_id
          WHERE a.company_id = ? ${siteFilter}
+               ${scopeUserId ? "AND a.user_id = ?" : ""}
          ORDER BY a.id DESC LIMIT 100`,
       )
-      .all(...args) as Array<Record<string, unknown>>
-    ).map((row) => ({
+      .all(...logArgs) as Array<Record<string, unknown>>
+    ).map((row) => {
+      // Durasi kerja dihitung dari selisih check-in/check-out (UTC) sehingga
+      // laporan tidak perlu menghitung ulang di setiap klien.
+      const toUtc = (value: unknown): number | null => {
+        if (!value) return null;
+        const text = String(value).includes("T")
+          ? String(value)
+          : `${String(value).replace(" ", "T")}Z`;
+        const ms = new Date(text).getTime();
+        return Number.isFinite(ms) ? ms : null;
+      };
+      const start = toUtc(row.check_in_at);
+      const end = toUtc(row.check_out_at);
+      const workDurationMinutes =
+        start != null && end != null ? Math.max(0, Math.round((end - start) / 60000)) : null;
+
+      // Keterlambatan & pulang cepat dihitung terhadap roster shift (bila ada).
+      const tzByCode: Record<string, string> = {
+        WIB: "Asia/Jakarta",
+        WITA: "Asia/Makassar",
+        WIT: "Asia/Jayapura",
+      };
+      const timezone = tzByCode[String(row.timezone || "WIB")] || "Asia/Jakarta";
+      const localMinutes = (ms: number): number => {
+        const parts = new Intl.DateTimeFormat("en-GB", {
+          timeZone: timezone,
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        }).formatToParts(new Date(ms));
+        const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+        const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+        return (hour % 24) * 60 + minute;
+      };
+      const parseHm = (value: unknown): number | null => {
+        const match = String(value || "").match(/^(\d{1,2}):(\d{2})/);
+        if (!match) return null;
+        return Number(match[1]) * 60 + Number(match[2]);
+      };
+      const roster = db
+        .prepare(
+          `SELECT sh.start_time, sh.end_time
+             FROM shift_rosters sr
+             JOIN shifts sh ON sh.id = sr.shift_id
+            WHERE sr.user_id = ? AND sr.roster_date = ?`,
+        )
+        .get(row.user_id, row.attendance_date) as
+        | { start_time: string; end_time: string }
+        | undefined;
+      const startMin = roster ? parseHm(roster.start_time) : null;
+      const endMin = roster ? parseHm(roster.end_time) : null;
+      const minutesLate =
+        start != null && startMin != null ? Math.max(0, localMinutes(start) - startMin) : null;
+      const earlyLeaveMinutes =
+        end != null && endMin != null ? Math.max(0, endMin - localMinutes(end)) : null;
+
+      return {
         ...row,
         nik: maskNik(String(row.nik || "")),
-      }));
+        work_duration_minutes: workDurationMinutes,
+        minutes_late: minutesLate,
+        early_leave_minutes: earlyLeaveMinutes,
+      };
+    });
 
     const leaves = db
       .prepare(
@@ -1548,14 +2433,40 @@ async function startServer() {
          JOIN users u ON u.id = l.user_id
          JOIN sites s ON s.id = l.site_id
          WHERE l.company_id = ? ${siteId ? "AND l.site_id = ?" : ""}
+               ${scopeUserId ? "AND l.user_id = ?" : ""}
          ORDER BY l.id DESC`,
       )
-      .all(...args);
+      .all(...logArgs);
 
     res.json({ logs, leaves });
   });
 
-  app.post("/api/attendance/check-in", requireAuth, (req: AuthenticatedRequest, res) => {
+  // Tanggal absensi mengikuti WIB, bukan UTC. Dengan UTC, absen masuk sebelum
+  // 07:00 WIB tercatat di tanggal kemarin sehingga absen pulang tidak ketemu.
+  function jakartaDateIso(offsetDays = 0): string {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date(Date.now() + offsetDays * 86_400_000));
+    const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+    return `${pick("year")}-${pick("month")}-${pick("day")}`;
+  }
+  function jakartaHour(): number {
+    return Number(
+      new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", hour12: false })
+        .format(new Date()),
+    ) % 24;
+  }
+  // Jarak Euclidean descriptor face-api: < 0.6 umumnya orang yang sama.
+  const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0.55;
+
+  app.post(
+    "/api/attendance/check-in",
+    requireAuth,
+    requirePermission("attendance.self"),
+    (req: AuthenticatedRequest, res) => {
     if (req.user!.role === "client") {
       return res.status(403).json({ error: "Klien tidak dapat melakukan absensi." });
     }
@@ -1624,37 +2535,87 @@ async function startServer() {
     };
     const liveness = optionalScore(livenessScore);
     const faceScore = optionalScore(faceMatchScore);
-    let verifiedFaceScore = faceScore;
-    if (Array.isArray(faceEmbedding) && faceEmbedding.length === 128) {
-      const enrolled = db.prepare(`SELECT face_embedding FROM users WHERE id = ?`).get(req.user!.id) as { face_embedding?: string | null } | undefined;
-      try {
-        const reference = JSON.parse(enrolled?.face_embedding || "null") as unknown;
-        if (!Array.isArray(reference) || reference.length !== 128) throw new Error("missing");
-        const distance = Math.sqrt(reference.reduce((sum: number, value, index) => sum + (Number(value) - Number(faceEmbedding[index])) ** 2, 0));
-        verifiedFaceScore = Math.max(0, Math.min(100, 100 - distance * 100));
-      } catch {
-        return res.status(422).json({ error: "Biometrik wajah belum terdaftar dengan benar. Hubungi admin." });
-      }
-    } else {
+    const today = jakartaDateIso();
+    const yesterday = jakartaDateIso(-1);
+    const openSession = db
+      .prepare(
+        `SELECT id FROM attendance_logs
+          WHERE company_id = ? AND user_id = ? AND attendance_date IN (?, ?)
+            AND check_in_at IS NOT NULL AND check_out_at IS NULL
+          ORDER BY id DESC LIMIT 1`,
+      )
+      .get(companyId, req.user!.id, today, yesterday);
+    if (openSession) {
+      return res.status(409).json({ error: "Anda masih memiliki sesi absen masuk aktif. Lakukan absen keluar terlebih dahulu." });
+    }
+    const doneToday = db
+      .prepare(
+        `SELECT id FROM attendance_logs
+          WHERE company_id = ? AND user_id = ? AND attendance_date = ? AND check_in_at IS NOT NULL
+          LIMIT 1`,
+      )
+      .get(companyId, req.user!.id, today);
+    if (doneToday) {
+      return res.status(409).json({ error: "Absen masuk sudah tercatat hari ini." });
+    }
+
+    if (
+      !Array.isArray(faceEmbedding) ||
+      faceEmbedding.length !== 128 ||
+      faceEmbedding.some((value: unknown) => !Number.isFinite(Number(value)))
+    ) {
       return res.status(422).json({ error: "Scan biometrik wajah wajib dilakukan sebelum absensi." });
     }
-    if ((liveness !== null && liveness < 85) || verifiedFaceScore < 85) {
+    const probe = faceEmbedding.map(Number) as number[];
+    const enrolled = db
+      .prepare(`SELECT face_embedding FROM users WHERE id = ?`)
+      .get(req.user!.id) as { face_embedding?: string | null } | undefined;
+    let reference: unknown = null;
+    try {
+      reference = JSON.parse(enrolled?.face_embedding || "null");
+    } catch {
+      reference = null;
+    }
+    let verifiedFaceScore: number | null = faceScore;
+    let enrolledNow = false;
+    if (Array.isArray(reference) && reference.length === 128) {
+      const distance = Math.sqrt(
+        reference.reduce(
+          (sum: number, value, index) => sum + (Number(value) - probe[index]) ** 2,
+          0,
+        ),
+      );
+      verifiedFaceScore = Math.round(Math.max(0, Math.min(100, (1 - distance) * 100)) * 10) / 10;
+      if (distance > FACE_MATCH_MAX_DISTANCE) {
+        return res.status(422).json({
+          error: `Wajah tidak cocok dengan data terdaftar (skor ${verifiedFaceScore}). Pastikan pencahayaan cukup, lepas masker/kacamata gelap, lalu coba lagi.`,
+        });
+      }
+    } else {
+      // Akun yang dibuat admin belum punya biometrik: absen masuk pertama
+      // sekaligus mendaftarkan wajah sebagai referensi verifikasi berikutnya.
+      db.prepare(
+        `UPDATE users SET face_embedding = ?, face_enrollment_url = COALESCE(face_enrollment_url, ?) WHERE id = ?`,
+      ).run(JSON.stringify(probe), selfieUrl, req.user!.id);
+      verifiedFaceScore = 100;
+      enrolledNow = true;
+    }
+    if (liveness !== null && liveness < 85) {
       return res.status(422).json({
-        error: "Verifikasi wajah / Liveness detection gagal. Pastikan pencahayaan cukup dan gunakan kamera langsung.",
+        error: "Liveness detection gagal. Pastikan pencahayaan cukup dan gunakan kamera langsung.",
       });
     }
 
-    const nowHour = new Date().getHours();
+    const nowHour = jakartaHour();
     const status = nowHour > 8 && nowHour < 13 ? "terlambat" : "hadir";
-    const today = new Date().toISOString().slice(0, 10);
 
     const result = db
       .prepare(
         `INSERT INTO attendance_logs
           (company_id, site_id, user_id, attendance_date, status, check_in_at,
            lat, lng, accuracy_m, location_source, distance_m, liveness_score,
-           face_match_score, is_geofence_valid, is_mock_location, is_rooted_device, selfie_url)
-         VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, 'device_gps', ?, ?, ?, ?, 0, 0, ?)`,
+           face_match_score, is_geofence_valid, is_mock_location, is_rooted_device, selfie_url, type)
+         VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, 'device_gps', ?, ?, ?, ?, 0, 0, ?, 'check_in')`,
       )
       .run(
         companyId,
@@ -1672,13 +2633,48 @@ async function startServer() {
         selfieUrl ? String(selfieUrl) : null,
       );
 
+    // Simpan posisi awal tepat setelah absen masuk agar petugas langsung
+    // terlihat di peta. Pembaruan berikutnya dikirim selama sesi aktif.
+    db.prepare(
+      `INSERT INTO guard_positions
+        (user_id, company_id, site_id, lat, lng, battery_level, battery_level_reported, accuracy_m, location_source, captured_at, is_online, last_activity, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0, NULL, ?, 'device_gps', ?, 1, ?, datetime('now'))
+       ON CONFLICT(user_id) DO UPDATE SET
+         company_id = excluded.company_id,
+         site_id = excluded.site_id,
+         lat = excluded.lat,
+         lng = excluded.lng,
+         accuracy_m = excluded.accuracy_m,
+         location_source = 'device_gps',
+         captured_at = excluded.captured_at,
+         is_online = 1,
+         last_activity = excluded.last_activity,
+         updated_at = datetime('now')`,
+    ).run(
+      req.user!.id,
+      companyId,
+      sid,
+      location.lat,
+      location.lng,
+      location.accuracyM,
+      new Date().toISOString(),
+      `Absen masuk di ${site.name}`,
+    );
+    broadcastToCompany(companyId, "location:updated", {
+      userId: req.user!.id,
+      lat: location.lat,
+      lng: location.lng,
+      accuracyM: location.accuracyM,
+      siteId: sid,
+    });
+
     logAudit(
       companyId,
       req.user,
       "ATTENDANCE_CHECK_IN",
       "attendance",
       Number(result.lastInsertRowid),
-      `Check-in GPS di ${site.name} (${hasSiteGps ? `jarak ${distanceM}m` : "titik site belum di-GPS"}, akurasi ${location.accuracyM ?? "-"}m)`,
+      `Check-in GPS di ${site.name} (${hasSiteGps ? `jarak ${distanceM}m` : "titik site belum di-GPS"}, akurasi ${location.accuracyM ?? "-"}m)${enrolledNow ? " · biometrik wajah didaftarkan" : ""}`,
     );
 
     res.status(201).json({
@@ -1695,29 +2691,83 @@ async function startServer() {
     });
   });
 
-  app.post("/api/attendance/check-out", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.post(
+    "/api/attendance/check-out",
+    requireAuth,
+    requirePermission("attendance.self"),
+    (req: AuthenticatedRequest, res) => {
     if (req.user!.role === "client") {
       return res.status(403).json({ error: "Klien tidak dapat melakukan absensi." });
     }
     const companyId = resolveCompanyScope(req);
-    const today = new Date().toISOString().slice(0, 10);
+    // Termasuk sesi kemarin agar shift malam yang melewati tengah malam tetap
+    // bisa absen pulang.
     const log = db
       .prepare(
-        `SELECT id FROM attendance_logs WHERE company_id = ? AND user_id = ? AND attendance_date = ? AND check_in_at IS NOT NULL AND check_out_at IS NULL ORDER BY id DESC LIMIT 1`,
+        `SELECT id, site_id, check_in_at FROM attendance_logs WHERE company_id = ? AND user_id = ? AND attendance_date IN (?, ?) AND check_in_at IS NOT NULL AND check_out_at IS NULL ORDER BY id DESC LIMIT 1`,
       )
-      .get(companyId, req.user!.id, today) as { id: number } | undefined;
+      .get(companyId, req.user!.id, jakartaDateIso(), jakartaDateIso(-1)) as
+      | { id: number; site_id: number; check_in_at: string }
+      | undefined;
     if (!log) {
       return res.status(400).json({ error: "Tidak ada sesi check-in aktif hari ini." });
     }
-    db.prepare(`UPDATE attendance_logs SET check_out_at = datetime('now') WHERE id = ?`).run(log.id);
+
+    // Lokasi & foto absen keluar bersifat opsional agar tetap kompatibel
+    // dengan klien lama, tetapi disimpan bila dikirim.
+    const location = readDeviceLocation(req.body);
+    const { selfieUrl } = req.body || {};
+    let distanceM: number | null = null;
+    if (location) {
+      const site = db
+        .prepare(`SELECT lat, lng, location_source FROM sites WHERE id = ? AND company_id = ?`)
+        .get(log.site_id, companyId) as
+        | { lat: number; lng: number; location_source?: string | null }
+        | undefined;
+      if (site?.location_source === "device_gps") {
+        distanceM = haversineMeters(location.lat, location.lng, site.lat, site.lng);
+      }
+    }
+
+    const safeSelfie =
+      typeof selfieUrl === "string" && /^\/uploads\/[A-Za-z0-9._-]+$/.test(selfieUrl)
+        ? selfieUrl
+        : null;
+
+    db.prepare(
+      `UPDATE attendance_logs
+          SET check_out_at = datetime('now'),
+              type = 'check_out',
+              check_out_lat = ?,
+              check_out_lng = ?,
+              check_out_accuracy_m = ?,
+              check_out_distance_m = ?,
+              check_out_selfie_url = ?
+        WHERE id = ?`,
+    ).run(
+      location?.lat ?? null,
+      location?.lng ?? null,
+      location?.accuracyM ?? null,
+      distanceM,
+      safeSelfie,
+      log.id,
+    );
+    // Absen pulang mengakhiri sesi: putuskan semua tracking dengan menghapus
+    // posisi petugas dari peta. Lokasi check-out tetap dicatat pada log
+    // absensi dan tidak dibatasi geofence (boleh dilakukan di mana saja).
+    db.prepare(
+      `DELETE FROM guard_positions WHERE user_id = ? AND company_id = ?`,
+    ).run(req.user!.id, companyId);
+    broadcastToCompany(companyId, "location:removed", { userId: req.user!.id });
+
     logAudit(companyId, req.user, "ATTENDANCE_CHECK_OUT", "attendance", log.id, "Check-out / selesai shift");
-    res.json({ id: log.id, checkOutAt: new Date().toISOString() });
+    res.json({ id: log.id, checkOutAt: new Date().toISOString(), distanceM });
   });
 
   app.post(
     "/api/attendance/:id/correct",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("attendance.approve"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const id = Number(req.params.id);
@@ -1745,7 +2795,7 @@ async function startServer() {
     },
   );
 
-  app.post("/api/leaves", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.post("/api/leaves", requireAuth, requirePermission("attendance.self"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const { siteId, leaveType, startDate, endDate, reason } = req.body || {};
     if (!leaveType || !startDate || !endDate || !reason) {
@@ -1775,7 +2825,7 @@ async function startServer() {
   app.patch(
     "/api/leaves/:id",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("attendance.approve"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { status } = req.body || {};
@@ -1798,8 +2848,11 @@ async function startServer() {
   );
 
   // ==================== PATROLS & QR CHECKPOINTS ====================
-  app.get("/api/patrols", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/patrols", requireAuth, requirePermission("patrols.self", "patrols.view_all", "patrols.manage"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAllLogs =
+      permissions["patrols.view_all"] === true || permissions["patrols.manage"] === true;
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const args = siteId ? [companyId, siteId] : [companyId];
     const siteFilter = siteId ? "AND site_id = ?" : "";
@@ -1818,6 +2871,7 @@ async function startServer() {
       )
       .all(...args);
 
+    const logArgs = canViewAllLogs ? args : [...args, req.user!.id];
     const logs = db
       .prepare(
         `SELECT pl.*, c.name as checkpoint_name, c.code as checkpoint_code, u.full_name as guard_name, s.name as site_name
@@ -1826,9 +2880,10 @@ async function startServer() {
          JOIN users u ON u.id = pl.user_id
          JOIN sites s ON s.id = pl.site_id
          WHERE pl.company_id = ? ${siteId ? "AND pl.site_id = ?" : ""}
+               ${canViewAllLogs ? "" : "AND pl.user_id = ?"}
          ORDER BY pl.id DESC LIMIT 100`,
       )
-      .all(...args);
+      .all(...logArgs);
 
     void siteFilter;
     res.json({ checkpoints, routes, logs });
@@ -1837,7 +2892,8 @@ async function startServer() {
   app.post(
     "/api/checkpoints",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    // Pembuatan barcode/QR checkpoint hanya untuk peran dengan izin kelola patroli.
+    requirePermission("patrols.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { siteId, code, name, radiusM, sequenceOrder } = req.body || {};
@@ -1881,11 +2937,12 @@ async function startServer() {
     },
   );
 
-  app.post("/api/patrols/sync", requireAuth, (req: AuthenticatedRequest, res) => {
-    if (req.user!.role === "client") {
-      return res.status(403).json({ error: "Klien hanya memiliki akses baca." });
-    }
-    const companyId = resolveCompanyScope(req);
+  app.post(
+    "/api/patrols/sync",
+    requireAuth,
+    requirePermission("patrols.self"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
     const items = Array.isArray(req.body?.logs) ? req.body.logs : [req.body];
     const results: Array<{ idempotencyKey: string; status: string; inserted: boolean }> = [];
 
@@ -1994,8 +3051,11 @@ async function startServer() {
   });
 
   // ==================== INCIDENTS ====================
-  app.get("/api/incidents", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/incidents", requireAuth, requirePermission("incidents.report", "incidents.view_all", "incidents.manage"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAllIncidents =
+      permissions["incidents.view_all"] === true || permissions["incidents.manage"] === true;
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const args = siteId ? [companyId, siteId] : [companyId];
     const rows = db
@@ -2006,17 +3066,25 @@ async function startServer() {
          LEFT JOIN users a ON a.id = i.assigned_to
          JOIN sites s ON s.id = i.site_id
          WHERE i.company_id = ? ${siteId ? "AND i.site_id = ?" : ""}
+               ${
+                 canViewAllIncidents
+                   ? ""
+                   : "AND (i.reporter_id = ? OR i.assigned_to = ?)"
+               }
          ORDER BY i.id DESC`,
       )
-      .all(...args);
+      .all(
+        ...(canViewAllIncidents ? args : [...args, req.user!.id, req.user!.id]),
+      );
     res.json({ incidents: rows });
   });
 
-  app.post("/api/incidents", requireAuth, (req: AuthenticatedRequest, res) => {
-    if (req.user!.role === "client") {
-      return res.status(403).json({ error: "Klien tidak dapat membuat laporan insiden baru." });
-    }
-    const companyId = resolveCompanyScope(req);
+  app.post(
+    "/api/incidents",
+    requireAuth,
+    requirePermission("incidents.report"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
     const { siteId, title, category, severity, chronology, witnesses, photos } = req.body || {};
     const location = readDeviceLocation(req.body);
     if (!title || !category || !chronology) {
@@ -2024,6 +3092,12 @@ async function startServer() {
     }
     if (!location) {
       return res.status(400).json({ error: "Laporan insiden wajib menyertakan GPS perangkat." });
+    }
+    const validPhotos = Array.isArray(photos)
+      ? photos.filter((url: unknown) => typeof url === "string" && /^\/uploads\/[A-Za-z0-9._-]+$/.test(url))
+      : [];
+    if (validPhotos.length === 0) {
+      return res.status(400).json({ error: "Foto bukti lapangan wajib dilampirkan sebelum laporan dikirim." });
     }
     const sid = Number(siteId) || req.user!.site_id || 1;
 
@@ -2046,7 +3120,7 @@ async function startServer() {
         location.lat,
         location.lng,
         location.accuracyM,
-        JSON.stringify(Array.isArray(photos) ? photos : []),
+        JSON.stringify(validPhotos),
       );
 
     logAudit(
@@ -2069,8 +3143,11 @@ async function startServer() {
     res.status(201).json({ id: result.lastInsertRowid });
   });
 
-  app.get("/api/incidents/:id", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/incidents/:id", requireAuth, requirePermission("incidents.report", "incidents.view_all", "incidents.manage"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAllIncidents =
+      permissions["incidents.view_all"] === true || permissions["incidents.manage"] === true;
     const row = db
       .prepare(
         `SELECT i.*, u.full_name as reporter_name, a.full_name as assignee_name, s.name as site_name
@@ -2078,9 +3155,14 @@ async function startServer() {
          JOIN users u ON u.id = i.reporter_id
          LEFT JOIN users a ON a.id = i.assigned_to
          JOIN sites s ON s.id = i.site_id
-         WHERE i.id = ? AND i.company_id = ?`,
+         WHERE i.id = ? AND i.company_id = ?
+               ${canViewAllIncidents ? "" : "AND (i.reporter_id = ? OR i.assigned_to = ?)"}`,
       )
-      .get(Number(req.params.id), companyId);
+      .get(
+        ...(canViewAllIncidents
+          ? [Number(req.params.id), companyId]
+          : [Number(req.params.id), companyId, req.user!.id, req.user!.id]),
+      );
     if (!row) return res.status(404).json({ error: "Insiden tidak ditemukan." });
     res.json({ incident: row });
   });
@@ -2088,7 +3170,7 @@ async function startServer() {
   app.patch(
     "/api/incidents/:id",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("incidents.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { status, assignedTo } = req.body || {};
@@ -2113,14 +3195,29 @@ async function startServer() {
     },
   );
 
-  app.post("/api/incidents/:id/comments", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.post("/api/incidents/:id/comments", requireAuth, requirePermission("incidents.report", "incidents.view_all", "incidents.manage"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const { text } = req.body || {};
     if (!text) return res.status(400).json({ error: "Komentar tidak boleh kosong." });
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAllIncidents =
+      permissions["incidents.view_all"] === true || permissions["incidents.manage"] === true;
     const row = db
-      .prepare(`SELECT comments_json FROM incidents WHERE id = ? AND company_id = ?`)
-      .get(Number(req.params.id), companyId) as { comments_json: string } | undefined;
+      .prepare(
+        `SELECT comments_json, reporter_id, assigned_to FROM incidents
+          WHERE id = ? AND company_id = ?`,
+      )
+      .get(Number(req.params.id), companyId) as
+      | { comments_json: string; reporter_id: number; assigned_to: number | null }
+      | undefined;
     if (!row) return res.status(404).json({ error: "Insiden tidak ditemukan." });
+    if (
+      !canViewAllIncidents &&
+      row.reporter_id !== req.user!.id &&
+      row.assigned_to !== req.user!.id
+    ) {
+      return res.status(403).json({ error: "Anda tidak memiliki akses ke insiden ini." });
+    }
     const comments = JSON.parse(row.comments_json || "[]");
     comments.push({
       author: req.user!.full_name,
@@ -2139,19 +3236,23 @@ async function startServer() {
   app.get(
     "/api/approvals/summary",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("approval.view"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const siteId = req.query.siteId ? Number(req.query.siteId) : null;
       const siteArgs = siteId ? [companyId, siteId] : [companyId];
       const readCount = (row: { count?: number } | undefined) => Number(row?.count || 0);
 
-      // Supervisor hanya perlu melihat kasbon yang belum ia setujui.
-      // Admin/HRD melihat kasbon pending + yang sudah di-ACC atasan.
-      const kasbonStatuses =
-        req.user!.role === "supervisor"
-          ? ["pending"]
-          : ["pending", "supervisor_approved"];
+      // Approver final melihat kasbon pending + yang sudah di-ACC atasan.
+      // Approver tahap pertama hanya melihat pengajuan yang belum ia setujui.
+      const approverPermissions = getEffectivePermissions(
+        permissionCompanyId(req),
+        req.user!.role,
+      );
+      const isFinalKasbonApprover = approverPermissions["kasbon.approve_final"] === true;
+      const kasbonStatuses = isFinalKasbonApprover
+        ? ["pending", "supervisor_approved"]
+        : ["pending"];
       const kasbonPlaceholders = kasbonStatuses.map(() => "?").join(", ");
       const kasbon = readCount(
         db
@@ -2212,7 +3313,7 @@ async function startServer() {
   );
 
   // ==================== CHAT ====================
-  app.get("/api/chat/rooms", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/chat/rooms", requireAuth, requirePermission("chat.use", "chat.moderate"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const userId = req.user?.id ?? 0;
     const rooms = db
@@ -2228,7 +3329,7 @@ async function startServer() {
     res.json({ rooms });
   });
 
-  app.get("/api/chat/rooms/:id/messages", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/chat/rooms/:id/messages", requireAuth, requirePermission("chat.use", "chat.moderate"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const room = db
       .prepare(`SELECT id FROM chat_rooms WHERE id = ? AND company_id = ?`)
@@ -2244,7 +3345,7 @@ async function startServer() {
     res.json({ messages });
   });
 
-  app.post("/api/chat/rooms/:id/messages", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.post("/api/chat/rooms/:id/messages", requireAuth, requirePermission("chat.use"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const roomId = Number(req.params.id);
     const room = db
@@ -2284,8 +3385,19 @@ async function startServer() {
   app.patch(
     "/api/chat/messages/:id/moderate",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("chat.moderate"),
     (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const message = db
+        .prepare(
+          `SELECT m.id FROM chat_messages m
+            JOIN chat_rooms r ON r.id = m.room_id
+            WHERE m.id = ? AND r.company_id = ?`,
+        )
+        .get(Number(req.params.id), companyId);
+      if (!message) {
+        return res.status(404).json({ error: "Pesan chat tidak ditemukan." });
+      }
       db.prepare(
         `UPDATE chat_messages SET is_moderated = 1, body = '[Pesan dimoderasi oleh Supervisor sesuai kebijakan]' WHERE id = ?`,
       ).run(Number(req.params.id));
@@ -2294,7 +3406,7 @@ async function startServer() {
   );
 
   // ==================== SHIFTS & ROSTER ====================
-  app.get("/api/shifts", requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get("/api/shifts", requireAuth, requirePermission("shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const shifts = db
       .prepare(`SELECT * FROM shifts WHERE company_id = ?`)
@@ -2332,7 +3444,7 @@ async function startServer() {
   app.post(
     "/api/shifts/rosters",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("shifts.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { siteId, userId, shiftId, rosterDate } = req.body || {};
@@ -2369,8 +3481,12 @@ async function startServer() {
     },
   );
 
-  app.post("/api/shifts/swaps", requireAuth, (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+  app.post(
+    "/api/shifts/swaps",
+    requireAuth,
+    requirePermission("shifts.swap"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
     const { targetUserId, rosterId, reason } = req.body || {};
     if (!targetUserId || !rosterId || !reason) {
       return res.status(400).json({ error: "Lengkapi target petugas, jadwal, dan alasan." });
@@ -2391,7 +3507,7 @@ async function startServer() {
   app.patch(
     "/api/shifts/swaps/:id",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("shifts.approve"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { status } = req.body || {};
@@ -2433,9 +3549,16 @@ async function startServer() {
   app.get(
     "/api/payroll",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor", "guard"),
+    requirePermission("payroll.self", "payroll.view_all", "payroll.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
+      const permissions = getEffectivePermissions(
+        permissionCompanyId(req),
+        req.user!.role,
+      );
+      const canViewAllSlips =
+        permissions["payroll.view_all"] === true || permissions["payroll.manage"] === true;
+      const canViewAllKasbon = permissions["kasbon.view_all"] === true;
       const periods = db
         .prepare(`SELECT * FROM payroll_periods WHERE company_id = ? ORDER BY period_month DESC`)
         .all(companyId);
@@ -2450,9 +3573,9 @@ async function startServer() {
               .prepare(
                 `SELECT ps.*, u.full_name, u.nik, u.ptkp_status, u.role
                  FROM payroll_slips ps JOIN users u ON u.id = ps.user_id
-                 WHERE ps.payroll_period_id = ? ${req.user!.role === "guard" ? "AND ps.user_id = ?" : ""}`,
+                 WHERE ps.payroll_period_id = ? ${canViewAllSlips ? "" : "AND ps.user_id = ?"}`,
               )
-              .all(...(req.user!.role === "guard" ? [periodId, req.user!.id] : [periodId])) as Array<
+              .all(...(canViewAllSlips ? [periodId] : [periodId, req.user!.id])) as Array<
               Record<string, unknown>
             >
           ).map((r) => ({ ...r, nik: maskNik(String(r.nik || "")) }))
@@ -2468,10 +3591,10 @@ async function startServer() {
         .prepare(
           `SELECT ca.*, u.full_name, u.role
            FROM cash_advances ca JOIN users u ON u.id = ca.user_id
-           WHERE ca.company_id = ? ${req.user!.role === "guard" ? "AND ca.user_id = ?" : ""}
+           WHERE ca.company_id = ? ${canViewAllKasbon ? "" : "AND ca.user_id = ?"}
            ORDER BY ca.id DESC`,
         )
-        .all(...(req.user!.role === "guard" ? [companyId, req.user!.id] : [companyId]));
+        .all(...(canViewAllKasbon ? [companyId] : [companyId, req.user!.id]));
 
       res.json({ periods, slips, bpjsConfigs, terConfigs, kasbons });
     },
@@ -2480,7 +3603,7 @@ async function startServer() {
   app.post(
     "/api/payroll/process",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("payroll.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const periodMonth = String(req.body?.periodMonth || "2026-11");
@@ -2620,7 +3743,7 @@ async function startServer() {
   app.post(
     "/api/payroll/periods/:id/lock",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("payroll.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const periodId = Number(req.params.id);
@@ -2671,7 +3794,7 @@ async function startServer() {
   app.put(
     "/api/payroll/bpjs/:id",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("payroll.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { employeeRate, companyRate, wageCap } = req.body || {};
@@ -2699,7 +3822,7 @@ async function startServer() {
   app.put(
     "/api/payroll/ter/:id",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("payroll.manage"),
     (req: AuthenticatedRequest, res) => {
       const { ratePercent } = req.body || {};
       db.prepare(`UPDATE tax_ter_configs SET rate_percent = ? WHERE id = ?`).run(
@@ -2718,58 +3841,88 @@ async function startServer() {
     },
   );
 
-  app.get("/api/kasbon", requireAuth, (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
-    const rows = db.prepare(
-      `SELECT ca.*, u.full_name, u.base_salary
-       FROM cash_advances ca JOIN users u ON u.id = ca.user_id
-       WHERE ca.company_id = ? ${req.user!.role === "guard" ? "AND ca.user_id = ?" : ""}
-       ORDER BY ca.created_at DESC, ca.id DESC`,
-    ).all(...(req.user!.role === "guard" ? [companyId, req.user!.id] : [companyId])) as Array<Record<string, unknown>>;
-    const own = db.prepare("SELECT base_salary FROM users WHERE id = ?").get(req.user!.id) as { base_salary?: number } | undefined;
-    const activeStatuses = ["pending", "supervisor_approved", "approved"];
-    const used = rows.filter((row) => row.user_id === req.user!.id && activeStatuses.includes(String(row.status)))
-      .reduce((sum, row) => sum + Number(row.remaining_balance || row.amount || 0), 0);
-    res.json({ kasbons: rows, baseSalary: Number(own?.base_salary || 0), usedThisMonth: used });
-  });
+  app.get(
+    "/api/kasbon",
+    requireAuth,
+    requirePermission("kasbon.self", "kasbon.view_all", "kasbon.approve", "kasbon.approve_final"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const permissions = getEffectivePermissions(
+        permissionCompanyId(req),
+        req.user!.role,
+      );
+      const canViewAll =
+        permissions["kasbon.view_all"] === true ||
+        permissions["kasbon.approve"] === true ||
+        permissions["kasbon.approve_final"] === true;
+      const rows = db
+        .prepare(
+          `SELECT ca.*, u.full_name, u.base_salary
+           FROM cash_advances ca JOIN users u ON u.id = ca.user_id
+           WHERE ca.company_id = ? ${canViewAll ? "" : "AND ca.user_id = ?"}
+           ORDER BY ca.created_at DESC, ca.id DESC`,
+        )
+        .all(...(canViewAll ? [companyId] : [companyId, req.user!.id])) as Array<
+        Record<string, unknown>
+      >;
+      const own = db.prepare("SELECT base_salary FROM users WHERE id = ?").get(req.user!.id) as { base_salary?: number } | undefined;
+      const activeStatuses = ["pending", "supervisor_approved", "approved"];
+      const used = rows.filter((row) => row.user_id === req.user!.id && activeStatuses.includes(String(row.status)))
+        .reduce((sum, row) => sum + Number(row.remaining_balance || row.amount || 0), 0);
+      res.json({ kasbons: rows, baseSalary: Number(own?.base_salary || 0), usedThisMonth: used });
+    },
+  );
 
-  app.post("/api/kasbon", requireAuth, (req: AuthenticatedRequest, res) => {
-    if (req.user!.role === "client") {
-      return res.status(403).json({ error: "Akses ditolak." });
-    }
-    const companyId = resolveCompanyScope(req);
-    const { amount, installments, reason } = req.body || {};
-    const amt = Number(amount);
-    const inst = Number(installments) || 1;
-    if (!amt || amt <= 0 || amt > 10000000) {
-      return res.status(400).json({ error: "Nominal kasbon harus antara Rp 1 s/d limit Rp 10.000.000." });
-    }
-    const result = db
-      .prepare(
-        `INSERT INTO cash_advances (company_id, user_id, amount, installments, remaining_balance, reason, status)
-         VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-      )
-      .run(companyId, req.user!.id, amt, inst, amt, String(reason || "Keperluan mendesak"));
-    broadcastToCompany(companyId, "approval:new", {
-      type: "kasbon",
-      id: result.lastInsertRowid,
-    });
-    res.status(201).json({ id: result.lastInsertRowid });
-  });
+  app.post(
+    "/api/kasbon",
+    requireAuth,
+    requirePermission("kasbon.self"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const { amount, installments, reason } = req.body || {};
+      const amt = Number(amount);
+      const inst = Number(installments) || 1;
+      if (!amt || amt <= 0 || amt > 10000000) {
+        return res.status(400).json({ error: "Nominal kasbon harus antara Rp 1 s/d limit Rp 10.000.000." });
+      }
+      const result = db
+        .prepare(
+          `INSERT INTO cash_advances (company_id, user_id, amount, installments, remaining_balance, reason, status)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
+        )
+        .run(companyId, req.user!.id, amt, inst, amt, String(reason || "Keperluan mendesak"));
+      broadcastToCompany(companyId, "approval:new", {
+        type: "kasbon",
+        id: result.lastInsertRowid,
+      });
+      res.status(201).json({ id: result.lastInsertRowid });
+    },
+  );
 
   app.patch(
     "/api/kasbon/:id",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("kasbon.approve", "kasbon.approve_final"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { status, approvedAmount, approvedInstallments, note } = req.body || {};
       if (!["supervisor_approved", "approved", "rejected"].includes(status)) {
         return res.status(400).json({ error: "Status kasbon tidak valid." });
       }
-      if (status === "approved" && req.user!.role === "supervisor") {
+      const approverPermissions = getEffectivePermissions(
+        permissionCompanyId(req),
+        req.user!.role,
+      );
+      const canFinalApprove = approverPermissions["kasbon.approve_final"] === true;
+      const canStageApprove = approverPermissions["kasbon.approve"] === true;
+      if (status === "approved" && !canFinalApprove) {
         return res.status(403).json({
-          error: "Persetujuan final kasbon hanya dapat dilakukan oleh HRD / Admin Perusahaan.",
+          error: "Persetujuan final kasbon hanya dapat dilakukan oleh peran dengan izin approval final.",
+        });
+      }
+      if (status !== "approved" && !canStageApprove && !canFinalApprove) {
+        return res.status(403).json({
+          error: "Peran Anda tidak memiliki izin menyetujui kasbon.",
         });
       }
       const id = Number(req.params.id);
@@ -2835,12 +3988,12 @@ async function startServer() {
   );
 
   // ==================== PAYROLL V2 (SPEC) ====================
-  app.get("/api/payroll/v2/settings", requireAuth, requireRole("super_admin", "company_admin"), (req, res) => {
+  app.get("/api/payroll/v2/settings", requireAuth, requirePermission("payroll.manage"), (req, res) => {
     const row = db.prepare("SELECT * FROM payroll_settings ORDER BY id ASC LIMIT 1").get();
     res.json(row || {});
   });
 
-  app.put("/api/payroll/v2/settings", requireAuth, requireRole("super_admin", "company_admin"), (req, res) => {
+  app.put("/api/payroll/v2/settings", requireAuth, requirePermission("payroll.manage"), (req, res) => {
     const {
       hari_kerja_standar,
       tarif_lembur_default,
@@ -2869,7 +4022,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.get("/api/payroll/v2/master-gaji", requireAuth, requireRole("super_admin", "company_admin", "supervisor"), (req, res) => {
+  app.get("/api/payroll/v2/master-gaji", requireAuth, requirePermission("payroll.manage", "payroll.view_all"), (req, res) => {
     const companyId = resolveCompanyScope(req);
     const rows = db
       .prepare(
@@ -2882,8 +4035,15 @@ async function startServer() {
     res.json(rows);
   });
 
-  app.put("/api/payroll/v2/master-gaji/:userId", requireAuth, requireRole("super_admin", "company_admin"), (req, res) => {
+  app.put("/api/payroll/v2/master-gaji/:userId", requireAuth, requirePermission("payroll.manage"), (req, res) => {
+    const companyId = resolveCompanyScope(req);
     const { jabatan, gaji_pokok, tarif_lembur_per_jam, ikut_bpjs } = req.body || {};
+    const targetUser = db
+      .prepare(`SELECT id FROM users WHERE id = ? AND company_id = ?`)
+      .get(Number(req.params.userId), companyId);
+    if (!targetUser) {
+      return res.status(404).json({ error: "Karyawan tidak ditemukan di perusahaan ini." });
+    }
     const gaji = Number(gaji_pokok) || 0;
     const ikut = ikut_bpjs ? 1 : 0;
     const potongan = ikut ? Math.round(gaji * 0.04) : 0;
@@ -2895,7 +4055,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.post("/api/payroll/v2/periods", requireAuth, requireRole("super_admin", "company_admin"), (req, res) => {
+  app.post("/api/payroll/v2/periods", requireAuth, requirePermission("payroll.manage"), (req, res) => {
     const companyId = resolveCompanyScope(req);
     const { bulan, tahun, site_lokasi } = req.body || {};
     const settings = db.prepare("SELECT * FROM payroll_settings ORDER BY id ASC LIMIT 1").get() as any;
@@ -2905,8 +4065,8 @@ async function startServer() {
     const prog3 = Number(settings?.progresif_tier_3) || 0;
 
     const periodResult = db
-      .prepare(`INSERT INTO payroll_periode (bulan, tahun, site_lokasi, status) VALUES (?, ?, ?, 'DRAFT')`)
-      .run(String(bulan), Number(tahun), String(site_lokasi || ""));
+      .prepare(`INSERT INTO payroll_periode (company_id, bulan, tahun, site_lokasi, status) VALUES (?, ?, ?, ?, 'DRAFT')`)
+      .run(companyId, String(bulan), Number(tahun), String(site_lokasi || ""));
     const periodId = periodResult.lastInsertRowid;
 
     let users = db
@@ -3001,29 +4161,50 @@ async function startServer() {
     res.status(201).json({ id: periodId });
   });
 
-  app.get("/api/payroll/v2/periods", requireAuth, requireRole("super_admin", "company_admin", "supervisor"), (req, res) => {
-    const rows = db.prepare("SELECT * FROM payroll_periode ORDER BY tahun DESC, bulan DESC").all();
+  app.get("/api/payroll/v2/periods", requireAuth, requirePermission("payroll.self", "payroll.view_all", "payroll.manage"), (req, res) => {
+    const companyId = resolveCompanyScope(req);
+    const rows = db
+      .prepare("SELECT * FROM payroll_periode WHERE company_id = ? ORDER BY tahun DESC, bulan DESC")
+      .all(companyId);
     res.json(rows);
   });
 
-  app.get("/api/payroll/v2/periods/:id/details", requireAuth, requireRole("super_admin", "company_admin", "supervisor", "guard"), (req, res) => {
-    const period = db.prepare("SELECT * FROM payroll_periode WHERE id = ?").get(Number(req.params.id));
+  app.get("/api/payroll/v2/periods/:id/details", requireAuth, requirePermission("payroll.self", "payroll.view_all", "payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAllSlips =
+      permissions["payroll.view_all"] === true || permissions["payroll.manage"] === true;
+    const period = db
+      .prepare("SELECT * FROM payroll_periode WHERE id = ? AND company_id = ?")
+      .get(Number(req.params.id), companyId);
+    if (!period) {
+      return res.status(404).json({ error: "Periode payroll tidak ditemukan." });
+    }
     const details = db
       .prepare(
         `SELECT pd.*, u.full_name, mg.jabatan, mg.gaji_pokok, mg.ikut_bpjs
          FROM payroll_detail pd
          JOIN users u ON u.id = pd.user_id
          LEFT JOIN master_gaji_karyawan mg ON mg.user_id = pd.user_id
-         WHERE pd.payroll_id = ?`,
+         WHERE pd.payroll_id = ? AND u.company_id = ? ${canViewAllSlips ? "" : "AND pd.user_id = ?"}`,
       )
-      .all(Number(req.params.id));
+      .all(
+        ...(canViewAllSlips
+          ? [Number(req.params.id), companyId]
+          : [Number(req.params.id), companyId, req.user!.id]),
+      );
     res.json({ period, details });
   });
 
-  app.put("/api/payroll/v2/details/:id", requireAuth, requireRole("super_admin", "company_admin"), (req, res) => {
+  app.put("/api/payroll/v2/details/:id", requireAuth, requirePermission("payroll.manage"), (req, res) => {
+    const companyId = resolveCompanyScope(req);
     const { tunjangan_progresif, potongan_kasbon } = req.body || {};
     const row = db.prepare("SELECT * FROM payroll_detail WHERE id = ?").get(Number(req.params.id)) as any;
     if (!row) return res.status(404).json({ error: "Detail tidak ditemukan." });
+    const ownerRow = db
+      .prepare(`SELECT id FROM users WHERE id = ? AND company_id = ?`)
+      .get(row.user_id, companyId);
+    if (!ownerRow) return res.status(404).json({ error: "Detail tidak ditemukan di perusahaan ini." });
     const mg = db.prepare("SELECT * FROM master_gaji_karyawan WHERE user_id = ?").get(row.user_id) as any;
     const batas = mg ? Math.round(mg.gaji_pokok * 0.4) : 0;
     const tunj = tunjangan_progresif !== undefined ? Number(tunjangan_progresif) : row.tunjangan_progresif;
@@ -3038,8 +4219,15 @@ async function startServer() {
     res.json({ ok: true, warning: kasbon > batas ? "Kasbon melebihi 40% gaji pokok." : null });
   });
 
-  app.post("/api/payroll/v2/periods/:id/finalize", requireAuth, requireRole("super_admin", "company_admin"), (req, res) => {
+  app.post("/api/payroll/v2/periods/:id/finalize", requireAuth, requirePermission("payroll.manage"), (req, res) => {
+    const companyId = resolveCompanyScope(req);
     const periodId = Number(req.params.id);
+    const period = db
+      .prepare("SELECT id FROM payroll_periode WHERE id = ? AND company_id = ?")
+      .get(periodId, companyId);
+    if (!period) {
+      return res.status(404).json({ error: "Periode payroll tidak ditemukan." });
+    }
     db.transaction(() => {
       db.prepare("UPDATE payroll_periode SET status = 'FINAL' WHERE id = ?").run(periodId);
       // Kurangi saldo kasbon sesuai potongan yang masuk payroll.
@@ -3065,11 +4253,175 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // ==================== PAYROLL EXCEL TEMPLATE & IMPORT ====================
+  // Unduh template Excel payroll (isi manual nilai gaji karyawan per periode).
+  app.get(
+    "/api/payroll/v2/template-excel",
+    requireAuth,
+    requirePermission("payroll.manage"),
+    (req, res) => {
+      const header = [
+        "email",
+        "nama",
+        "jabatan",
+        "gaji_pokok",
+        "tarif_lembur_per_jam",
+        "ikut_bpjs",
+        "tunjangan",
+        "kasbon",
+      ];
+      const example: Array<string | number> = ["", "", "Anggota", 5250000, 25000, 1, 0, 0];
+      const ws = XLSX.utils.aoa_to_sheet([header, example]);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Payroll");
+      const out = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="payroll_template_${new Date().toISOString().slice(0, 10)}.xlsx"`,
+      );
+      res.send(out);
+    },
+  );
+
+  // Import nilai payroll karyawan dari file Excel (.xlsx). Baris dengan
+  // kolom `email` dipetakan ke akun karyawan di perusahaan aktif, lalu nilai
+  // master gaji & tunjangan/kasbon di-upsert ke periode payroll.
+  app.post(
+    "/api/payroll/v2/import-excel",
+    requireAuth,
+    requirePermission("payroll.manage"),
+    uploadExcel.single("file"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const file = req.file as Express.Multer.File | undefined;
+      const bulan = String(req.body?.bulan || "").trim();
+      const tahun = String(req.body?.tahun || "").trim();
+      const siteLokasi = String(req.body?.site_lokasi || "").trim();
+      if (!file) {
+        return res.status(400).json({ error: "File Excel wajib diisi." });
+      }
+      if (!bulan || !tahun) {
+        return res.status(400).json({ error: "Periode (bulan & tahun) wajib diisi." });
+      }
+
+      const buf = fs.readFileSync(path.resolve(UPLOAD_DIR, file.filename));
+      const workbook = XLSX.read(buf, { type: "buffer" }) as XLSX.WorkBook;
+      const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+      const grid = (XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+        header: 1,
+        defval: "",
+      }) ?? []) as Array<Array<string | number>>;
+
+      // Cari baris header (kolom pertama bernama "email").
+      let headerRowIndex = -1;
+      let columns: Record<string, number> = {};
+      for (let i = 0; i < grid.length; i += 1) {
+        const cells = (grid[i] || []).map((c) => String(c ?? "").trim().toLowerCase());
+        const found: Record<string, number> = {};
+        cells.forEach((cell, idx) => {
+          if (cell) found[cell] = idx;
+        });
+        if (found["email"]) {
+          headerRowIndex = i;
+          columns = found;
+          break;
+        }
+      }
+      if (headerRowIndex < 0) {
+        return res.status(400).json({ error: "Header kolom 'email' tidak ditemukan di file Excel." });
+      }
+
+      const col = (key: string) => columns[key] ?? -1;
+      const ciEmail = col("email");
+      const ciJabatan = col("jabatan");
+      const ciGaji = col("gaji_pokok");
+      const ciTarif = col("tarif_lembur_per_jam");
+      const ciIkut = col("ikut_bpjs");
+      const ciTunj = col("tunjangan");
+      const ciKasbon = col("kasbon");
+
+      const period = (db.prepare(
+        "SELECT * FROM payroll_periode WHERE company_id = ? AND bulan = ? AND tahun = ?",
+      ).get(companyId, String(bulan), Number(tahun)) || {}) as any;
+      let periodId = period?.id;
+      if (!periodId) {
+        const insertResult = db
+          .prepare(
+            `INSERT INTO payroll_periode (company_id, bulan, tahun, site_lokasi, status) VALUES (?, ?, ?, ?, 'DRAFT')`,
+          )
+          .run(companyId, String(bulan), Number(tahun), siteLokasi);
+        periodId = Number(insertResult.lastInsertRowid);
+      }
+
+      const updated: Array<{ email: string; user_id: number }> = [];
+      const skipped: Array<{ email: string; reason: string }> = [];
+      const dataRows = grid.slice(headerRowIndex + 1);
+      for (const row of dataRows) {
+        const email = String(row[ciEmail] ?? "").trim();
+        if (!email) continue;
+        const user = db
+          .prepare("SELECT * FROM users WHERE LOWER(email) = LOWER(?) AND company_id = ?")
+          .get(email, companyId) as any;
+        if (!user) {
+          skipped.push({ email, reason: "email_tidak_ada" });
+          continue;
+        }
+        const jabatanRaw = String(row[ciJabatan ?? -1] ?? "").trim();
+        const jabatan = jabatanRaw === "Danru" ? "Danru" : "Anggota";
+        const toNum = (value: unknown) => Number(String(value ?? "").replace(/[^\d]/g, "")) || 0;
+        const gajiPokok = toNum(row[ciGaji ?? -1]);
+        const tarif = toNum(row[ciTarif ?? -1]);
+        const ikut = ["1", "ya", "y", "true", "iya", "iya"].includes(
+          String(row[ciIkut ?? -1] ?? "").trim().toLowerCase(),
+        );
+        const tunjangan = toNum(row[ciTunj ?? -1]);
+        const kasbon = toNum(row[ciKasbon ?? -1]);
+
+        db.prepare(
+          `INSERT INTO master_gaji_karyawan (user_id, jabatan, gaji_pokok, tarif_lembur_per_jam, ikut_bpjs, potongan_bpjs_tetap)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             jabatan = excluded.jabatan,
+             gaji_pokok = excluded.gaji_pokok,
+             tarif_lembur_per_jam = excluded.tarif_lembur_per_jam,
+             ikut_bpjs = excluded.ikut_bpjs,
+             potongan_bpjs_tetap = excluded.potongan_bpjs_tetap`,
+        ).run(user.id, jabatan, gajiPokok, tarif, ikut ? 1 : 0, ikut ? Math.round(gajiPokok * 0.04) : 0);
+
+        const detail = db
+          .prepare(
+            `SELECT pd.* FROM payroll_detail pd
+              JOIN payroll_periode pp ON pp.id = pd.payroll_id
+             WHERE pp.company_id = ? AND pd.payroll_id = ? AND pd.user_id = ?`,
+          )
+          .get(companyId, periodId, user.id) as any;
+        if (!detail) {
+          skipped.push({ email, reason: "detail_belum_dihasilkan" });
+          continue;
+        }
+        const potonganBpjs = ikut ? Math.round(gajiPokok * 0.04) : 0;
+        const totalThp = detail.gaji_absen + detail.nominal_lembur + tunjangan - (potonganBpjs + kasbon);
+        db.prepare(
+          `UPDATE payroll_detail
+           SET tunjangan_progresif = ?, potongan_bpjs = ?, potongan_kasbon = ?, total_thp = ?
+           WHERE id = ?`,
+        ).run(tunjangan, potonganBpjs, kasbon, totalThp, detail.id);
+        updated.push({ email, user_id: user.id });
+      }
+
+      res.json({ ok: true, file: file.originalname, periodId, bulan, tahun, updated, skipped });
+    },
+  );
+
   // ==================== ADMIN, RBAC, DEVICE BINDING & POSTGRES EXPORT ====================
   app.get(
     "/api/admin/overview",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("users.manage", "settings.view", "settings.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const users = (
@@ -3099,14 +4451,19 @@ async function startServer() {
         .prepare(`SELECT * FROM audit_logs WHERE company_id = ? ORDER BY id DESC LIMIT 50`)
         .all(companyId);
 
-      res.json({ users, sites, auditLogs });
+      // Nama jabatan yang dapat disesuaikan per perusahaan (ditampilkan di UI).
+      const roleLabels = Object.fromEntries(
+        getEffectiveRoleSettings(companyId).map((item) => [item.role, item.displayName]),
+      );
+
+      res.json({ users, sites, auditLogs, roleLabels });
     },
   );
 
   app.post(
     "/api/admin/users",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("users.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { siteId, nik, fullName, email, phone, role, ptkpStatus, baseSalary, password } =
@@ -3114,8 +4471,14 @@ async function startServer() {
       if (!nik || !fullName || !email || !password || String(password).length < 8) {
         return res.status(400).json({ error: "Lengkapi data pengguna dan sandi minimal 8 karakter." });
       }
-      if (!["company_admin", "supervisor", "guard", "client"].includes(role)) {
+      if (!["owner", "company_admin", "supervisor", "guard", "client"].includes(role)) {
         return res.status(400).json({ error: "Role tidak valid." });
+      }
+      // Hanya Super Admin yang boleh mengangkat akun Owner perusahaan.
+      if (role === "owner" && req.user!.role !== "super_admin") {
+        return res
+          .status(403)
+          .json({ error: "Hanya Super Admin yang dapat membuat akun Owner." });
       }
       const result = db
         .prepare(
@@ -3149,7 +4512,7 @@ async function startServer() {
   app.patch(
     "/api/admin/users/:id",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("users.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const userId = Number(req.params.id);
@@ -3170,7 +4533,7 @@ async function startServer() {
       if (!nik || !fullName || !email || !role) {
         return res.status(400).json({ error: "Lengkapi nama, NIK, email, dan role." });
       }
-      if (!["company_admin", "supervisor", "guard", "client"].includes(role)) {
+      if (!["owner", "company_admin", "supervisor", "guard", "client"].includes(role)) {
         return res.status(400).json({ error: "Role tidak valid." });
       }
       if (
@@ -3191,6 +4554,15 @@ async function startServer() {
       if (target.role === "super_admin") {
         return res.status(403).json({ error: "Super Admin tidak dapat diubah lewat menu ini." });
       }
+      if (req.user!.role !== "super_admin") {
+        const isSelf = target.id === req.user!.id;
+        if (target.role === "owner" && !isSelf) {
+          return res.status(403).json({ error: "Hanya Super Admin yang dapat mengubah akun Owner." });
+        }
+        if (role === "owner" && !(isSelf && target.role === "owner")) {
+          return res.status(403).json({ error: "Hanya Super Admin yang dapat mengangkat akun Owner." });
+        }
+      }
       if (target.id === req.user!.id && (role !== target.role || isActive === false || isActive === 0 || isActive === "0")) {
         return res
           .status(400)
@@ -3202,7 +4574,7 @@ async function startServer() {
         .get(String(email).trim().toLowerCase(), userId);
       if (duplicate) return res.status(409).json({ error: "Email sudah dipakai akun lain." });
 
-      const finalSiteId = role === "company_admin" ? null : siteId ? Number(siteId) : null;
+      const finalSiteId = role === "company_admin" || role === "owner" ? null : siteId ? Number(siteId) : null;
       if (finalSiteId !== null) {
         if (!Number.isInteger(finalSiteId) || finalSiteId <= 0) {
           return res.status(400).json({ error: "Site tidak valid." });
@@ -3252,7 +4624,7 @@ async function startServer() {
   app.delete(
     "/api/admin/users/:id",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("users.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const userId = Number(req.params.id);
@@ -3265,6 +4637,9 @@ async function startServer() {
       }
       if (target.role === "super_admin") {
         return res.status(403).json({ error: "Super Admin tidak dapat dihapus lewat menu ini." });
+      }
+      if (target.role === "owner" && req.user!.role !== "super_admin") {
+        return res.status(403).json({ error: "Hanya Super Admin yang dapat menghapus akun Owner." });
       }
 
       db.transaction(() => {
@@ -3311,7 +4686,7 @@ async function startServer() {
   app.patch(
     "/api/admin/users/:id/approve",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("users.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { approvalStatus } = req.body || {};
@@ -3336,7 +4711,7 @@ async function startServer() {
   app.post(
     "/api/admin/users/:id/reset-device",
     requireAuth,
-    requireRole("super_admin", "company_admin", "supervisor"),
+    requirePermission("users.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const userId = Number(req.params.id);
@@ -3356,7 +4731,7 @@ async function startServer() {
   app.post(
     "/api/admin/sites",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("settings.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const { code, name, address, timezone, geofenceRadiusM } = req.body || {};
@@ -3401,7 +4776,7 @@ async function startServer() {
   app.patch(
     "/api/admin/sites/:id/location",
     requireAuth,
-    requireRole("super_admin", "company_admin"),
+    requirePermission("settings.manage"),
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
       const location = readDeviceLocation(req.body);
@@ -3432,7 +4807,7 @@ async function startServer() {
     },
   );
 
-  app.get("/api/architecture/postgres-schema", requireAuth, (_req, res) => {
+  app.get("/api/architecture/postgres-schema", requireAuth, requirePermission("settings.view", "settings.manage", "rbac.manage"), (_req, res) => {
     res.json({
       sql: POSTGRES_POSTGIS_SCHEMA_SQL,
       endpoints: REST_ENDPOINTS_SPEC,

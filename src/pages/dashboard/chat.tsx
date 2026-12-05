@@ -19,7 +19,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { formatTimestampTz } from "@/lib/format";
-import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { useWs } from "@/lib/ws-context";
 import { Capacitor } from "@capacitor/core";
 
@@ -50,7 +50,7 @@ interface ChatMessage {
 }
 
 export default function ChatPage() {
-  const { user, selectedCompanyId, timezone } = useAuth();
+  const { user, selectedCompanyId, timezone, can } = useAuth();
   const { lastEvent } = useWs();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -126,7 +126,7 @@ export default function ChatPage() {
     }
   };
 
-  const canModerate = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const canModerate = Boolean(user && can("chat.moderate"));
   const activeRoom = roomsData?.rooms.find((room) => room.id === activeRoomId);
 
   const { data: monitoringData } = useQuery({
@@ -198,7 +198,7 @@ export default function ChatPage() {
         return;
       }
       // Jika tidak ada room terpilih, kembali ke dashboard
-      navigate("/dashboard");
+      navigate(MENU_HOME_PATH);
       event.preventDefault();
     };
 
@@ -331,7 +331,7 @@ export default function ChatPage() {
             type="button"
             className="lp-chat-back"
             aria-label="Kembali"
-            onClick={() => navigate("/dashboard")}
+            onClick={() => navigate(MENU_HOME_PATH)}
           >
             <ArrowLeft aria-hidden="true" />
           </button>

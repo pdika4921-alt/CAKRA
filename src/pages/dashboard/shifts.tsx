@@ -20,7 +20,7 @@ import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 
 interface ShiftsResponse {
   shifts: Array<{
@@ -61,7 +61,7 @@ interface ShiftsResponse {
 }
 
 export default function ShiftsPage() {
-  const { user, sites, selectedCompanyId } = useAuth();
+  const { user, sites, selectedCompanyId, can } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -129,10 +129,10 @@ export default function ShiftsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["shifts"] }),
   });
 
-  const canManage = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const canManage = Boolean(user && can("shifts.manage"));
 
   const androidHeaderActions: AndroidActionItem[] =
-    user?.role !== "client"
+    can("shifts.swap")
       ? [
           ...(canManage
             ? [
@@ -185,7 +185,7 @@ export default function ShiftsPage() {
             type="button"
             className="lp-shift-back"
             aria-label="Kembali ke beranda"
-            onClick={() => navigate("/dashboard")}
+            onClick={() => navigate(MENU_HOME_PATH)}
           >
             <ArrowLeft aria-hidden="true" />
           </button>
@@ -201,7 +201,7 @@ export default function ShiftsPage() {
               <Plus aria-hidden="true" /> + Buat Roster
             </button>
           ) : <span />}
-          {user?.role !== "client" ? (
+          {can("shifts.swap") ? (
             <button type="button" className="lp-shift-btn-outline" onClick={() => setSwapOpen(true)}>
               <ArrowLeftRight aria-hidden="true" /> Tukar Shift
             </button>
@@ -321,7 +321,7 @@ export default function ShiftsPage() {
             </p>
           </div>
 
-          {user?.role !== "client" && (
+          {can("shifts.swap") && (
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" onClick={() => setSwapOpen(true)}>
                 <ArrowLeftRight className="h-4 w-4" />

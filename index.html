@@ -2,7 +2,7 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#F4EFE6" />
     <title>Cakra Guard — Sistem Manajemen Operasional Pengamanan</title>
     <meta
@@ -31,9 +31,30 @@
       #initial-splash { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: #f4efe6; color: #1f3a5f; opacity: 1; transition: opacity .32s ease; }      #initial-splash.is-hidden { opacity: 0; pointer-events: none; }
       #initial-splash > div { display: flex; max-width: 340px; padding: 24px; flex-direction: column; align-items: center; gap: 18px; text-align: center; font: 600 16px/1.45 Arial, sans-serif; }
       #initial-splash img { width: min(48vw, 240px); height: auto; object-fit: contain; }
+      /* APK: splash putih agar serasi dengan tema terang (login/dashboard). */
+      html.is-native #initial-splash {
+        color: #1c1414;
+        background: #ffffff;
+      }
+      html.is-native #initial-splash img {
+        padding: 8px;
+        border-radius: 0;
+        background: transparent;
+        border: 0;
+      }
+      /* APK: dasar halaman juga putih agar tidak ada kilatan krem. */
+      html.is-native body { background: #ffffff; color: #1c1414; }
     </style>
     <script>
       (function () {
+        // Deteksi WebView APK (Capacitor) agar splash memakai tema terang.
+        try {
+          var ua = navigator.userAgent || "";
+          var isNative =
+            location.protocol === "capacitor:" ||
+            (/Android/i.test(ua) && /; wv\)/i.test(ua));
+          if (isNative) document.documentElement.classList.add("is-native");
+        } catch (_) {}
         var valid = { kecil: 0.9, normal: 1, besar: 1.18, 'sangat-besar': 1.32 };
         var scale = null;
         try {

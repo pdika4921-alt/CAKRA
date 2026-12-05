@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
-import { ArrowLeft, MapPin, Plus, Printer, RefreshCw, WifiOff } from "lucide-react";
+import { ArrowLeft, MapPin, Plus, Printer, RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { AndroidActions, type AndroidActionItem } from "@/components/dashboard/android-controls";
 import {
   AndroidCompactCard,
@@ -18,6 +18,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
+import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import {
   formatDeviceLocation,
@@ -25,7 +26,7 @@ import {
   type DeviceLocation,
 } from "@/lib/device-location";
 import { formatTimestampTz } from "@/lib/format";
-import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 
 interface PatrolResponse {
   checkpoints: Array<{
@@ -62,9 +63,13 @@ interface PatrolResponse {
   }>;
 }
 
+  // Penyimpanan lokal antrean scan offline (bertahan setelah restart APK).
+  const OFFLINE_QUEUE_KEY = "lp-patrol-offline-queue";
+
 export default function PatrolsPage() {
   const navigate = useNavigate();
-  const { user, sites, selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { user, sites, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const qc = useQueryClient();
 
   const [qrImages, setQrImages] = useState<Record<number, string>>({});
@@ -89,8 +94,29 @@ export default function PatrolsPage() {
       lng: number;
       accuracyM: number | null;
       qrPayload: string;
+      photoUrl?: string | null;
     }>
   >([]);
+
+  // Mode offline patrol: saat aktif (atau perangkat offline), hasil scan
+  // disimpan ke antrean lokal lalu tersinkron ke server saat online kembali.
+  const [offlineMode, setOfflineMode] = useState(false);
+  const [isOnlineNow, setIsOnlineNow] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : Boolean(navigator.onLine),
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnlineNow(true);
+    const handleOffline = () => setIsOnlineNow(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  const patrolOffline = offlineMode || !isOnlineNow;
 
   // APK-only report state
   const [reportStatus, setReportStatus] = useState<"safe" | "attention" | "incident">("safe");
@@ -194,6 +220,26 @@ export default function PatrolsPage() {
     },
   });
 
+  // Simpan antrean offline ke penyimpanan lokal supaya scan saat offline
+  // (atau mode offline) bertahan setelah restart aplikasi.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(offlineQueue));
+    } catch {
+      // abaikan bila storage lokal tidak tersedia
+    }
+  }, [offlineQueue]);
+
+  // Offline-first: bila tidak sedang offline, antrean scan lokal
+  // (jika ada) dikirim otomatis ke server.
+  useEffect(() => {
+    if (patrolOffline) return;
+    if (offlineQueue.length === 0) return;
+    if (syncOfflineMutation.isPending) return;
+    void syncOfflineMutation.mutate(offlineQueue);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patrolOffline, offlineQueue.length, isOnlineNow]);
+
   const queueOfflineScan = async () => {
     const cp = data?.checkpoints[0];
     if (!cp) return;
@@ -219,7 +265,17 @@ export default function PatrolsPage() {
     }
   };
 
-  const canManage = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const canCreateBarcode = Boolean(user && can("patrols.manage"));
+  const barcodeShortcutOpenedRef = useRef(false);
+
+  // Pintasan dari Beranda admin: /dashboard/patrols?barcode=1 langsung
+  // membuka form pembuatan barcode/QR checkpoint (sekali per kunjungan).
+  useEffect(() => {
+    if (!canCreateBarcode || searchParams.get("barcode") !== "1") return;
+    if (barcodeShortcutOpenedRef.current) return;
+    barcodeShortcutOpenedRef.current = true;
+    setNewCpOpen(true);
+  }, [canCreateBarcode, searchParams]);
 
   // QR live scanning for APK
   useEffect(() => {
@@ -318,19 +374,32 @@ export default function PatrolsPage() {
           ? "GPS tidak valid"
           : androidLabel(status);
 
+  const androidOfflineAction: AndroidActionItem = {
+    id: "toggle-offline",
+    label: patrolOffline ? "Mode Offline: ON" : "Mode Offline: OFF",
+    icon: patrolOffline ? <WifiOff className="h-4 w-4" /> : <Wifi className="h-4 w-4" />,
+    tone: patrolOffline ? "primary" : "secondary",
+    onClick: () => setOfflineMode((v) => !v),
+  };
+
   const androidHeaderActions: AndroidActionItem[] = [
-    {
-      id: "print-qr",
-      label: "Cetak QR",
-      icon: <Printer className="h-4 w-4" />,
-      tone: "secondary",
-      onClick: () => setPrintQrModal(true),
-    },
-    ...(canManage
+    androidOfflineAction,
+    ...(canCreateBarcode
+      ? [
+          {
+            id: "print-qr",
+            label: "Cetak QR",
+            icon: <Printer className="h-4 w-4" />,
+            tone: "secondary" as const,
+            onClick: () => setPrintQrModal(true),
+          },
+        ]
+      : []),
+    ...(canCreateBarcode
       ? [
           {
             id: "add-checkpoint",
-            label: "Tambah CP",
+            label: "Buat Barcode",
             icon: <Plus className="h-4 w-4" />,
             tone: "primary" as const,
             onClick: () => setNewCpOpen(true),
@@ -375,9 +444,44 @@ export default function PatrolsPage() {
         );
         return;
       }
+      if (!reportPhoto) {
+        setLocationError("Foto lapangan wajib diambil sebelum laporan patroli dikirim.");
+        return;
+      }
       setSubmitting(true);
       setLocationError(null);
       try {
+        if (patrolOffline) {
+          const location = await getCurrentDeviceLocation();
+          const key = `offline-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+          const notes =
+            reportStatus === "safe"
+              ? `Aman. ${reportNotes}`.trim()
+              : reportStatus === "attention"
+                ? `Perhatian. ${reportNotes}`.trim()
+                : `Insiden. ${reportNotes}`.trim();
+          setOfflineQueue((prev) => [
+            ...prev,
+            {
+              checkpointId: cp.id,
+              checkpointName: cp.name,
+              idempotencyKey: key,
+              notes,
+              scannedAt: new Date().toISOString().replace("T", " ").slice(0, 19),
+              lat: location.lat,
+              lng: location.lng,
+              accuracyM: location.accuracyM,
+              qrPayload: detectedQrPayload,
+              photoUrl: reportPhoto,
+            },
+          ]);
+          setDetectedCp(null);
+          setDetectedQrPayload(null);
+          setReportNotes("");
+          setReportPhoto(null);
+          qc.invalidateQueries({ queryKey: ["patrols"] });
+          return;
+        }
         const location = await getCurrentDeviceLocation();
         const key = `patrol-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
         const response = await apiFetch<{
@@ -433,7 +537,7 @@ export default function PatrolsPage() {
             type="button"
             className="lp-patrol-back"
             aria-label="Kembali"
-            onClick={() => navigate("/dashboard")}
+            onClick={() => navigate(MENU_HOME_PATH)}
           >
             <ArrowLeft aria-hidden="true" />
           </button>
@@ -526,7 +630,7 @@ export default function PatrolsPage() {
             onClick={() => photoInputRef.current?.click()}
             disabled={photoUploading}
           >
-            {photoUploading ? "Mengunggah..." : reportPhoto ? "Foto lapang terlampir" : "+ Tambah Foto Lapang"}
+            {photoUploading ? "Mengunggah..." : reportPhoto ? "Foto lapang terlampir" : "+ Ambil Foto Lapang (Wajib)"}
           </button>
           <input
             ref={photoInputRef}
@@ -544,7 +648,7 @@ export default function PatrolsPage() {
           {reportPhoto && (
             <div style={{ position: "relative", width: 80, height: 80, marginTop: 4 }}>
               <img
-                src={reportPhoto}
+                src={mediaUrl(reportPhoto)}
                 alt="Foto lapang"
                 style={{ width: 80, height: 80, objectFit: "cover", borderRadius: 8 }}
               />
@@ -570,10 +674,15 @@ export default function PatrolsPage() {
           type="button"
           className="lp-patrol-submit"
           onClick={() => void handleSubmit()}
-          disabled={submitting || !detectedCp}
+          disabled={submitting || photoUploading || !detectedCp || !reportPhoto}
         >
           {submitting ? "Mengirim..." : "Kirim Laporan Patroli"}
         </button>
+        {!reportPhoto ? (
+          <p className="lp-patrol-photo-help" role="note">
+            Tombol kirim aktif setelah QR checkpoint terpindai dan foto lapangan diambil.
+          </p>
+        ) : null}
 
         <p className="lp-tactical-footer">Cakra Guard™</p>
       </div>
@@ -600,22 +709,34 @@ export default function PatrolsPage() {
             </p>
           </div>
           <div className="no-print flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setPrintQrModal(true)}>
-              <Printer className="h-4 w-4" />
-              <span>Cetak QR PDF</span>
+            <Button variant="outline" size="sm" onClick={() => setOfflineMode((v) => !v)}>
+              {patrolOffline ? <WifiOff className="h-4 w-4" /> : <Wifi className="h-4 w-4" />}
+              <span>{patrolOffline ? "Mode Offline: ON" : "Mode Offline: OFF"}</span>
             </Button>
-            {canManage && (
+            {canCreateBarcode && (
+              <Button variant="outline" size="sm" onClick={() => setPrintQrModal(true)}>
+                <Printer className="h-4 w-4" />
+                <span>Cetak QR PDF</span>
+              </Button>
+            )}
+            {canCreateBarcode && (
               <Button size="sm" onClick={() => setNewCpOpen(true)}>
                 <Plus className="h-4 w-4" />
-                <span>Tambah Checkpoint</span>
+                <span>Buat Barcode</span>
               </Button>
             )}
           </div>
         </div>
       )}
 
+      {patrolOffline ? (
+        <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-navy-soft)] p-3 text-sm text-[var(--lp-navy)]" role="status">
+          Mode offline aktif — hasil scan disimpan ke antrean lokal dan tersinkron saat online.
+        </div>
+      ) : null}
+
       {/* Antrean offline */}
-      {user?.role !== "client" &&
+      {can("patrols.self") &&
         (IS_ANDROID_BUILD ? (
           <AndroidCompactCard
             title="Antrean offline"
@@ -922,7 +1043,7 @@ export default function PatrolsPage() {
       <Dialog
         open={newCpOpen}
         onOpenChange={setNewCpOpen}
-        title={IS_ANDROID_BUILD ? "Tambah CP" : "Tambah Master Checkpoint QR"}
+        title={IS_ANDROID_BUILD ? "Buat Barcode" : "Buat Barcode / QR Checkpoint"}
       >
         <div className="space-y-3 text-sm">
           <div>
@@ -1010,7 +1131,7 @@ export default function PatrolsPage() {
               onClick={() => createCpMutation.mutate()}
               disabled={!cpCode || !cpName || !cpLocation || createCpMutation.isPending}
             >
-              Generate QR & Simpan
+              Buat Barcode &amp; Simpan
             </Button>
           </div>
         </div>

@@ -5,36 +5,77 @@ import {
   setActiveApiBase,
 } from "./api-base";
 
-// Sesi Bearer token disimpan di sessionStorage: bertahan selama tab/browser
-// masih terbuka (refresh halaman tidak memutus sesi), tetapi otomatis
-// hilang saat tab ditutup sehingga tidak dipertahankan antar sesi.
-// localStorage sengaja TIDAK dipakai agar token tidak selamanya menempel
-// di perangkat bersama.
+// Sesi Bearer token disimpan di sessionStorage untuk web agar tidak menempel
+// permanen di perangkat bersama. Di APK, token disimpan di localStorage agar
+// sesi bertahan saat aplikasi ditutup (cold start) dan dapat diperpanjang
+// dengan refresh token. Untuk keamanan maksimum di perangkat, gunakan
+// penyimpanan terenkripsi platform; wrapper ini menjadi fallback yang aman
+// untuk WebView.
+const IS_NATIVE_BUILD = import.meta.env.MODE === "android";
 const TOKEN_KEY = "aplikasi-patroli.session";
+const REFRESH_KEY = "aplikasi-patroli.refresh";
+
+function authStorage(): Storage | null {
+  try {
+    return IS_NATIVE_BUILD ? window.localStorage : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
 
 function readStoredToken(): string | null {
   try {
-    return window.sessionStorage.getItem(TOKEN_KEY);
+    return authStorage()?.getItem(TOKEN_KEY) ?? null;
   } catch {
-    // sessionStorage tidak tersedia (mode privasi ketat / storage penuh)
+    // storage tidak tersedia (mode privasi ketat / storage penuh)
     return null;
   }
 }
 
 let memoryToken: string | null = readStoredToken();
+let memoryRefreshToken: string | null = (() => {
+  try {
+    return authStorage()?.getItem(REFRESH_KEY) ?? null;
+  } catch {
+    return null;
+  }
+})();
 
 export function setAuthToken(token: string | null) {
   memoryToken = token;
   try {
     if (token) {
-      window.sessionStorage.setItem(TOKEN_KEY, token);
+      authStorage()?.setItem(TOKEN_KEY, token);
     } else {
-      window.sessionStorage.removeItem(TOKEN_KEY);
+      authStorage()?.removeItem(TOKEN_KEY);
     }
   } catch {
     // abaikan: token tetap hidup di memori untuk sesi ini
   }
 }
+
+export function setRefreshToken(token: string | null) {
+  memoryRefreshToken = token;
+  try {
+    if (token) {
+      authStorage()?.setItem(REFRESH_KEY, token);
+    } else {
+      authStorage()?.removeItem(REFRESH_KEY);
+    }
+  } catch {
+    // abaikan
+  }
+}
+
+export function getRefreshToken(): string | null {
+  return memoryRefreshToken;
+}
+
+export function clearAuthTokens() {
+  setAuthToken(null);
+  setRefreshToken(null);
+}
+
 
 export function getAuthToken(): string | null {
   return memoryToken;
@@ -48,9 +89,70 @@ export class ApiError extends Error {
   }
 }
 
+// Endpoint yang tidak boleh memicu refresh otomatis (agar tidak rekursif
+// atau menutupi pesan kesalahan kredensial/OTP yang sebenarnya).
+const NO_REFRESH_PATHS = [
+  "/api/auth/request-otp",
+  "/api/auth/verify-otp",
+  "/api/auth/refresh",
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/logout",
+];
+
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (!memoryRefreshToken) return null;
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const result = await apiFetch<{ token: string }>(
+          "/api/auth/refresh",
+          {
+            method: "POST",
+            body: JSON.stringify({ refreshToken: memoryRefreshToken }),
+          },
+          { skipRefresh: true },
+        );
+        setAuthToken(result.token);
+        return result.token;
+      } catch {
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+}
+
+export async function apiDownloadBlob(url: string, options: RequestInit = {}): Promise<Blob> {
+  const candidates = getApiBaseCandidates();
+  let lastError: unknown = null;
+  for (const base of candidates) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const attempt = await fetch(apiUrl(url, base), {
+        ...options,
+        signal: options.signal ?? controller.signal,
+      });
+      if (attempt.ok) return await attempt.blob();
+      lastError = new ApiError(attempt.status, "Unduh file gagal.");
+    } catch (error) {
+      lastError = error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Unduh file gagal.");
+}
+
 export async function apiFetch<T = unknown>(
   url: string,
   options: RequestInit = {},
+  internal: { skipRefresh?: boolean } = {},
 ): Promise<T> {
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -125,6 +227,22 @@ export async function apiFetch<T = unknown>(
   }
 
   if (!res.ok) {
+    const canRefresh =
+      res.status === 401 &&
+      !internal.skipRefresh &&
+      Boolean(memoryRefreshToken) &&
+      !NO_REFRESH_PATHS.some((path) => url.startsWith(path));
+    if (canRefresh) {
+      const fresh = await refreshAccessToken();
+      if (fresh) {
+        return apiFetch<T>(url, options, { skipRefresh: true });
+      }
+      // Refresh token ditolak: bersihkan sesi dan minta aplikasi kembali ke login.
+      clearAuthTokens();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("auth:expired"));
+      }
+    }
     throw new ApiError(
       res.status,
       String(data.error || `Permintaan gagal (${res.status})`),

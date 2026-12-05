@@ -75,17 +75,21 @@ function isCapacitorNativePlatform(): boolean {
  *
  * @param data - string atau Blob dari options.
  */
-function dataToBase64(data: FileData): string {
+async function dataToBase64(data: FileData): Promise<string> {
   if (typeof data === "string") {
-    return btoa(data);
+    // String teks (CSV/HTML) perlu di-encode UTF-8 agar karakter Indonesia
+    // tidak rusak.
+    return btoa(unescape(encodeURIComponent(data)));
   }
-  // data adalah Blob -> baca array buffer lalu ke base64.
-  // Gunakan FileReader synchronously for simplicity.
-  const reader = new FileReader();
-  reader.readAsDataURL(data);
-  // Return nilai synchronously; caller (saveAndShareFile) harus await.
-  // @ts-ignore — type narrowing dalam langkah sebelumnya sudah memastikan tipe sesuai.
-  return reader.result;
+  // Blob dibaca sebagai array buffer, lalu dikonversi ke base64 murni
+  // (tanpa prefix "data:application/pdf;base64," yang ditolak Filesystem).
+  const bytes = new Uint8Array(await data.arrayBuffer());
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
 }
 
 /**
@@ -156,25 +160,38 @@ export async function saveAndShareFile(options: {
     } catch {
       // Android 10+ dapat memblokir folder publik tanpa izin khusus.
       // Folder External milik aplikasi tetap persisten dan bisa dibagikan.
-      const external = await Filesystem.writeFile({
-        path: `CakraGuard/${filename}`,
+      try {
+        const external = await Filesystem.writeFile({
+          path: `CakraGuard/${filename}`,
+          data: base64,
+          directory: Directory.External,
+          recursive: true,
+        });
+        uri = external.uri;
+        location = `folder file Cakra Guard (${filename})`;
+        persisted = true;
+      } catch {
+        // Kedua folder publik gagal: gunakan cache di bawah.
+      }
+    }
+
+    // Salinan di cache dipakai untuk dialog share Android (URI file publik
+    // pada sebagian perangkat tidak bisa dibuka aplikasi lain).
+    try {
+      const cached = await Filesystem.writeFile({
+        path: filename,
         data: base64,
-        directory: Directory.External,
+        directory: Directory.Cache,
         recursive: true,
       });
-      uri = external.uri;
-      location = `folder file Cakra Guard (${filename})`;
-      persisted = true;
+      // URI share selalu dari cache agar aplikasi PDF bisa membukanya.
+      uri = cached.uri;
+      if (!persisted) {
+        location = `penyimpanan sementara aplikasi (${filename})`;
+      }
+    } catch {
+      // Cache gagal; tetap gunakan URI yang sudah ada.
     }
-    // Fallback cache jika kedua folder gagal.
-    const cached = await Filesystem.writeFile({
-      path: filename,
-      data: base64,
-      directory: Directory.Cache,
-      recursive: true,
-    });
-    uri = cached.uri;
-    location = `penyimpanan sementara aplikasi (${filename})`;
 
     let shared = false;
     try {

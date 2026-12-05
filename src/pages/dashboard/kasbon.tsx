@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
+import { MENU_HOME_PATH } from "@/lib/platform";
 import { useAuth } from "@/lib/auth-context";
 import { formatRupiah } from "@/lib/format";
 
@@ -41,7 +42,7 @@ const statusMeta: Record<string, { label: string; tone: string }> = {
 
 export default function KasbonPage() {
   const navigate = useNavigate();
-  const { selectedCompanyId, user } = useAuth();
+  const { selectedCompanyId, user, can } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
@@ -88,8 +89,8 @@ export default function KasbonPage() {
     },
   });
 
-  const canApproveKasbon = ["super_admin", "company_admin", "supervisor"].includes(
-    user?.role || "",
+  const canApproveKasbon = Boolean(
+    can("kasbon.approve") || can("kasbon.approve_final"),
   );
   const rows = data?.kasbons || [];
   const submit = () => {
@@ -102,7 +103,7 @@ export default function KasbonPage() {
         <button
           type="button"
           className="lp-kasbon-back"
-          onClick={() => navigate("/dashboard")}
+          onClick={() => navigate(MENU_HOME_PATH)}
           aria-label="Kembali"
         >
           <ArrowLeft />

@@ -1,0 +1,469 @@
+/* ============================================================
+   Halaman Peta (APK) — peta layar penuh, elemen melayang tanpa
+   latar putih. Warna dari token di map-theme.css.
+   ============================================================ */
+
+.lp-map-home {
+  background: transparent;
+}
+
+/* ---------- Header atas ---------- */
+
+.map-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: calc(var(--map-safe-top) + 10px) var(--map-gutter) 0;
+  /* Area kosong header tetap meneruskan sentuhan ke peta. */
+  pointer-events: none;
+}
+
+.map-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.map-greeting {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.map-greeting-eyebrow {
+  margin: 0;
+  font-family: var(--lp-font-body);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: var(--map-maroon);
+}
+
+.map-greeting-name {
+  margin: 1px 0 6px;
+  overflow: hidden;
+  font-family: var(--lp-font-display);
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--map-name-maroon);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.map-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--map-pink-tint);
+  border: 1px solid var(--map-pink-border);
+  color: var(--map-maroon);
+  font-family: var(--lp-font-body);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-pill-badge-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.map-pill-badge-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.map-pill-badge-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.map-weather {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--map-pink-tint);
+  border: 1px solid var(--map-pink-border);
+  color: var(--map-maroon);
+}
+
+.map-weather svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---------- Baris filter (InfoChip) ---------- */
+
+.map-filter-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.map-info-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: var(--map-tap);
+  padding: 4px 9px 4px 5px;
+  border-radius: var(--map-chip-radius);
+  border: 1px solid transparent;
+  font-family: var(--lp-font-body);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease;
+}
+
+.map-info-chip:active {
+  transform: scale(0.98);
+}
+
+.map-info-chip:focus-visible {
+  outline: 2px solid var(--map-maroon);
+  outline-offset: 2px;
+}
+
+.map-info-chip.is-pink {
+  background: var(--map-pink-tint);
+  border-color: var(--map-pink-border);
+}
+
+.map-info-chip.is-blue {
+  background: var(--map-blue-tint);
+  border-color: var(--map-blue-border);
+}
+
+.map-info-chip-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--map-icon-bubble);
+}
+
+.map-info-chip-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.map-info-chip-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.map-info-chip-label {
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.map-info-chip-value {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.map-info-chip-caret {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.map-info-chip.is-pink .map-info-chip-icon,
+.map-info-chip.is-pink .map-info-chip-label,
+.map-info-chip.is-pink .map-info-chip-caret {
+  color: var(--map-maroon);
+}
+
+.map-info-chip.is-pink .map-info-chip-value {
+  color: var(--map-maroon-deep);
+}
+
+.map-info-chip.is-blue .map-info-chip-icon,
+.map-info-chip.is-blue .map-info-chip-label,
+.map-info-chip.is-blue .map-info-chip-caret {
+  color: var(--map-blue-text);
+}
+
+.map-info-chip.is-blue .map-info-chip-value {
+  color: var(--map-blue-dark);
+}
+
+/* ---------- Bottom sheet pilihan Site / Perusahaan ---------- */
+
+.map-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-picker-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--map-tap);
+  padding: 10px 14px;
+  border-radius: var(--map-chip-radius);
+  background: transparent;
+  border: 1px solid var(--map-pink-border);
+  color: var(--map-maroon-deep);
+  font-family: var(--lp-font-body);
+  font-size: 14px;
+  font-weight: 600;
+  /* Nama lengkap ditampilkan utuh di sini (boleh beberapa baris). */
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.map-picker-option.is-active {
+  background: var(--map-pink-tint);
+  color: var(--map-maroon);
+  font-weight: 800;
+}
+
+.map-picker-option svg {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+body[data-map-picker="open"] .lp-android-tabbar {
+  display: none !important;
+}
+
+/* ---------- Card "Personel Hari Ini": isi melayang di atas peta ---------- */
+
+.lp-map-home .lp-map-sheet {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.lp-map-home .lp-map-sheet-head {
+  align-items: center;
+}
+
+.lp-map-home .lp-map-sheet-link,
+.lp-map-home .lp-map-stat {
+  pointer-events: auto;
+}
+
+.lp-map-home .lp-map-sheet-eyebrow {
+  color: var(--map-maroon);
+}
+
+.lp-map-home .lp-map-sheet-title {
+  color: var(--map-maroon-deep);
+}
+
+/* Tombol pil tetap pastel solid (bukan transparan). */
+.lp-map-home .lp-map-sheet-link {
+  min-height: var(--map-tap);
+  color: var(--map-maroon);
+  background: var(--map-pink-tint);
+  border-color: var(--map-pink-border);
+}
+
+/* ---------- Menu bawah di halaman Peta: tanpa latar putih ---------- */
+
+.lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle {
+  background: var(--map-pink-tint);
+  border-color: var(--map-pink-border);
+}
+
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle svg {
+  color: var(--map-maroon);
+}
+
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-circle {
+  background: var(--map-maroon);
+  border-color: var(--map-maroon);
+}
+
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-circle svg {
+  color: #fff !important;
+}
+
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-label {
+  color: var(--map-maroon-deep);
+  font-weight: 700;
+  text-shadow:
+    -1px -1px 0 var(--map-halo-color),
+    1px -1px 0 var(--map-halo-color),
+    -1px 1px 0 var(--map-halo-color),
+    1px 1px 0 var(--map-halo-color),
+    0 0 4px var(--map-halo-color);
+}
+
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-label {
+  color: var(--map-maroon);
+}
+
+/* ---------- Layar sempit (320–360px) ---------- */
+
+@media (max-width: 360px) {
+  .map-greeting-name {
+    font-size: 24px;
+  }
+
+  .map-info-chip {
+    gap: 5px;
+    padding-right: 6px;
+  }
+
+  .map-info-chip-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .map-info-chip-value {
+    font-size: 12px;
+  }
+}
+
+/* ============================================================
+   Revisi: kartu di atas peta berwarna merah agar tidak menyaru
+   dengan peta. Ditulis terakhir sehingga menimpa gaya pastel.
+   ============================================================ */
+
+/* Pil tanggal & lingkaran ikon cuaca */
+.map-pill-badge,
+.map-weather {
+  background: var(--map-card-red);
+  border-color: var(--map-card-red-border);
+  color: var(--map-on-red);
+  box-shadow: var(--map-card-shadow);
+}
+
+/* Kotak filter Site & Perusahaan */
+.map-info-chip.is-pink,
+.map-info-chip.is-blue {
+  background: var(--map-card-red);
+  border-color: var(--map-card-red-border);
+  box-shadow: var(--map-card-shadow);
+}
+
+.map-info-chip.is-blue {
+  background: var(--map-card-red-deep);
+}
+
+.map-info-chip .map-info-chip-icon {
+  background: var(--map-on-red-bubble);
+}
+
+.map-info-chip.is-pink .map-info-chip-icon,
+.map-info-chip.is-pink .map-info-chip-caret,
+.map-info-chip.is-pink .map-info-chip-value,
+.map-info-chip.is-blue .map-info-chip-icon,
+.map-info-chip.is-blue .map-info-chip-caret,
+.map-info-chip.is-blue .map-info-chip-value {
+  color: var(--map-on-red);
+}
+
+.map-info-chip.is-pink .map-info-chip-label,
+.map-info-chip.is-blue .map-info-chip-label {
+  color: var(--map-on-red-soft);
+}
+
+.map-info-chip:focus-visible {
+  outline-color: var(--map-on-red);
+}
+
+/* Card "Personel Hari Ini" menjadi kartu merah */
+.lp-map-home .lp-map-sheet {
+  padding: 12px;
+  border-radius: 20px;
+  background: linear-gradient(150deg, var(--map-card-red), var(--map-card-red-deep));
+  border: 1px solid var(--map-card-red-border);
+  box-shadow: var(--map-card-shadow);
+  pointer-events: auto;
+}
+
+.lp-map-home .lp-map-sheet-eyebrow {
+  color: var(--map-on-red-soft);
+  text-shadow: none;
+}
+
+.lp-map-home .lp-map-sheet-title {
+  color: var(--map-on-red);
+  text-shadow: none;
+}
+
+/* Tombol pil di dalam kartu merah: putih dengan teks merah */
+.lp-map-home .lp-map-sheet-link {
+  color: var(--map-card-red-deep);
+  background: var(--map-on-red);
+  border-color: var(--map-on-red);
+}
+
+/* Sembunyikan menu bawah selama daftar personel terbuka */
+body[data-map-personnel="open"] .lp-android-tabbar {
+  display: none !important;
+}
+
+/* ============================================================
+   Aktivitas Tim (APK): bar judul seperti sub-halaman lain,
+   diberi jarak dari status bar.
+   ============================================================ */
+.lp-android-dashboard .lp-team-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 0 24px;
+}
+
+.lp-android-dashboard .lp-team-topbar {
+  padding-top: calc(12px + var(--map-safe-top));
+  padding-bottom: 12px;
+  /* Tutup padding atas konten agar bar menempel rapi di bagian atas. */
+  margin-top: -12px;
+}
+
+.lp-android-dashboard .lp-team-topbar .lp-attendance-back {
+  width: var(--map-tap);
+  height: var(--map-tap);
+}

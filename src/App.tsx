@@ -8,8 +8,7 @@ import {
 } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
-import { IS_ANDROID_BUILD, IS_NATIVE_APP } from "@/lib/platform";
-import { AndroidLocationGate } from "@/components/android-location-gate";
+import { IS_ANDROID_BUILD, IS_NATIVE_APP, MENU_HOME_PATH } from "@/lib/platform";
 import { WsProvider } from "@/lib/ws-context";
 import { applyDisplayScale, readDisplayScale } from "@/lib/display-prefs";
 
@@ -26,13 +25,15 @@ if (IS_ANDROID_BUILD && typeof document !== "undefined") {
 // Setiap halaman di-load terpisah (lazy) agar bundle awal tidak memuat
 // seluruh aplikasi sekaligus — modul berat seperti recharts/leaflet/motion
 // hanya diunduh saat rutenya dibuka.
-// Beranda sengaja tidak dimuat sama sekali di build APK.
+// Landing page tidak dimuat di build APK; APK langsung ke Login.
 const LandingPage = IS_ANDROID_BUILD
   ? null
   : React.lazy(() => import("@/pages/landing"));
 const LoginPage = React.lazy(() => import("@/pages/login"));
 const DashboardLayout = React.lazy(() => import("@/pages/dashboard/layout"));
 const OverviewPage = React.lazy(() => import("@/pages/dashboard/overview"));
+const AndroidMapHomePage = React.lazy(() => import("@/pages/dashboard/android-map-home"));
+const AndroidBerandaPage = React.lazy(() => import("@/pages/dashboard/android-beranda"));
 const OperationalSummaryPage = React.lazy(() => import("@/pages/dashboard/operational-summary"));
 const MonitoringPage = React.lazy(() => import("@/pages/dashboard/monitoring"));
 const AttendancePage = React.lazy(() => import("@/pages/dashboard/attendance"));
@@ -77,22 +78,60 @@ function RouteFallback() {
   );
 }
 
+function AuthGate() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#0d0808] text-sm text-[#c9b1b1]">
+      <div className="flex flex-col items-center gap-3">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#3a2222] border-t-[#8b0000]" />
+        Memulihkan sesi…
+      </div>
+    </div>
+  );
+}
+
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, isBootstrapping } = useAuth();
+  if (isBootstrapping) return <AuthGate />;
   if (!user) {
     return <Navigate to="/login" replace />;
   }
   return <>{children}</>;
 }
 
+/** Jaga rute agar tidak dapat diakses langsung tanpa izin yang sesuai. */
+function RequirePermission({
+  permissions,
+  children,
+}: {
+  permissions: string[];
+  children: React.ReactNode;
+}) {
+  const { user, isBootstrapping, can } = useAuth();
+  if (isBootstrapping) return <AuthGate />;
+  if (!user) return <Navigate to="/login" replace />;
+  const allowed = permissions.some((permission) => can(permission));
+  // Tanpa izin: kembali ke menu utama (Beranda di APK), bukan ke Peta.
+  if (!allowed) return <Navigate to={MENU_HOME_PATH} replace />;
+  return <>{children}</>;
+}
+
+/** Titik masuk APK: selalu tampilkan menu login saat aplikasi dibuka. */
+function NativeEntry() {
+  return <Navigate to="/login" replace />;
+}
+
 export default function App() {
   React.useEffect(() => {
     const splash = document.getElementById("initial-splash");
     if (!splash) return;
-    const timer = window.setTimeout(() => {
-      splash.classList.add("is-hidden");
-      window.setTimeout(() => splash.remove(), 320);
-    }, 2200);
+    // APK tidak perlu splash panjang: langsung menuju menu login.
+    const timer = window.setTimeout(
+      () => {
+        splash.classList.add("is-hidden");
+        window.setTimeout(() => splash.remove(), 320);
+      },
+      isNativeApp ? 0 : 2200,
+    );
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -126,7 +165,7 @@ export default function App() {
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 {isNativeApp ? (
-                  <Route path="/" element={<Navigate to="/login" replace />} />
+                  <Route path="/" element={<NativeEntry />} />
                 ) : (
                   LandingPage && <Route path="/" element={<LandingPage />} />
                 )}
@@ -141,21 +180,25 @@ export default function App() {
                     </RequireAuth>
                   }
                 >
-                  <Route index element={<OverviewPage />} />
+                  <Route
+                    index
+                    element={IS_ANDROID_BUILD ? <AndroidMapHomePage /> : <OverviewPage />}
+                  />
+                  <Route path="beranda" element={<AndroidBerandaPage />} />
                   <Route path="summary" element={<OperationalSummaryPage />} />
-                  <Route path="monitoring" element={<MonitoringPage />} />
-                  <Route path="attendance" element={<AttendancePage />} />
-                  <Route path="patrols" element={<PatrolsPage />} />
-                  <Route path="incidents" element={<IncidentsPage />} />
-                  <Route path="approval" element={<ApprovalPage />} />
+                  <Route path="monitoring" element={<RequirePermission permissions={["monitoring.view"]}><MonitoringPage /></RequirePermission>} />
+                  <Route path="attendance" element={<RequirePermission permissions={["attendance.self", "attendance.view_all", "attendance.approve"]}><AttendancePage /></RequirePermission>} />
+                  <Route path="patrols" element={<RequirePermission permissions={["patrols.self", "patrols.view_all", "patrols.manage"]}><PatrolsPage /></RequirePermission>} />
+                  <Route path="incidents" element={<RequirePermission permissions={["incidents.report", "incidents.view_all", "incidents.manage"]}><IncidentsPage /></RequirePermission>} />
+                  <Route path="approval" element={<RequirePermission permissions={["approval.view"]}><ApprovalPage /></RequirePermission>} />
                   <Route path="reports" element={<ReportsPage />} />
-                  <Route path="chat" element={<ChatPage />} />
-                  <Route path="shifts" element={<ShiftsPage />} />
-                  <Route path="payroll" element={<PayrollV2Page />} />
-                  <Route path="kasbon" element={<KasbonPage />} />
+                  <Route path="chat" element={<RequirePermission permissions={["chat.use"]}><ChatPage /></RequirePermission>} />
+                  <Route path="shifts" element={<RequirePermission permissions={["shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"]}><ShiftsPage /></RequirePermission>} />
+                  <Route path="payroll" element={<RequirePermission permissions={["payroll.self", "payroll.view_all", "payroll.manage"]}><PayrollV2Page /></RequirePermission>} />
+                  <Route path="kasbon" element={<RequirePermission permissions={["kasbon.self", "kasbon.view_all", "kasbon.approve", "kasbon.approve_final"]}><KasbonPage /></RequirePermission>} />
                   <Route path="profile" element={<ProfilePage />} />
-                  <Route path="settings" element={<SettingsPage />} />
-                <Route path="team" element={<TeamMapPage />} />
+                  <Route path="settings" element={<RequirePermission permissions={["users.manage", "settings.view", "settings.manage", "rbac.manage"]}><SettingsPage /></RequirePermission>} />
+                <Route path="team" element={<RequirePermission permissions={["monitoring.view"]}><TeamMapPage /></RequirePermission>} />
                 </Route>
                 <Route
                   path="*"
@@ -171,9 +214,7 @@ export default function App() {
     </QueryClientProvider>
   );
 
-  return IS_ANDROID_BUILD ? (
-    <AndroidLocationGate>{app}</AndroidLocationGate>
-  ) : (
-    app
-  );
+  // APK langsung menuju Login. Izin lokasi diminta Android saat fitur yang
+  // membutuhkannya dipakai (peta, absensi, patroli, SOS).
+  return app;
 }

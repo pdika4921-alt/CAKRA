@@ -77,7 +77,7 @@ interface PayrollResponse {
 }
 
 export default function PayrollPage() {
-  const { user, selectedCompanyId } = useAuth();
+  const { user, selectedCompanyId, can } = useAuth();
   const qc = useQueryClient();
 
   const [periodMonth, setPeriodMonth] = useState("2026-11");
@@ -148,8 +148,10 @@ export default function PayrollPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll"] }),
   });
 
-  const isHrAdmin = user && ["super_admin", "company_admin"].includes(user.role);
-  const canSupervise = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const isHrAdmin = Boolean(user && can("payroll.manage"));
+  const canSupervise = Boolean(
+    user && (can("payroll.view_all") || can("payroll.manage")),
+  );
 
   const androidHeaderActions: AndroidActionItem[] = [
     ...(isHrAdmin

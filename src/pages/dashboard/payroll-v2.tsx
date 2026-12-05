@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
-import { apiFetch } from "@/lib/api";
+import { apiDownloadBlob, apiFetch, getAuthToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { downloadCsv, downloadPdf } from "@/lib/file-export";
 import { formatRupiah } from "@/lib/format";
@@ -18,7 +18,7 @@ import {
   payrollSlipFilename,
   type PayrollSlipData,
 } from "@/lib/payroll-slip";
-import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 
 function formatThousands(raw: string): string {
   const digits = String(raw ?? "").replace(/[^\d]/g, "");
@@ -125,6 +125,9 @@ export default function PayrollV2Page() {
   const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [masterOpen, setMasterOpen] = useState(false);
+  const [payrollImportFile, setPayrollImportFile] = useState<File | null>(null);
+  const payrollImportInputRef = useRef<HTMLInputElement>(null);
+  const [payrollImportBusy, setPayrollImportBusy] = useState(false);
 
   const {
     data: settingsRaw,
@@ -178,6 +181,26 @@ export default function PayrollV2Page() {
   const currentPeriodLabel = period
     ? `${period.bulan} ${period.tahun}${period.site_lokasi ? ` - ${period.site_lokasi}` : ""}`
     : `${bulan}/${tahun}`;
+
+  const downloadPayrollTemplate = async () => {
+    try {
+      const token = getAuthToken();
+      const blob = await apiDownloadBlob(`/api/payroll/v2/template-excel?companyId=${selectedCompanyId || ""}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `payroll_template_${bulan}_${tahun}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setDownloadState({ tone: "success", message: "Template Excel payroll berhasil diunduh. Isi data karyawan lalu unggah kembali." });
+    } catch (error) {
+      setDownloadState({ tone: "error", message: `Gagal mengunduh template Excel: ${error instanceof Error ? error.message : "terjadi kesalahan"}` });
+    }
+  };
 
   const exportSlip = async (detail: PayrollDetail, format: "pdf" | "csv") => {
     setDownloadingSlip(format);
@@ -319,6 +342,33 @@ export default function PayrollV2Page() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll-v2-master-gaji", selectedCompanyId] }),
   });
 
+  const importPayrollExcelMutation = useMutation({
+    mutationFn: async (vars: { file: File; bulan: string; tahun: string; site_lokasi?: string }) => {
+      const formData = new FormData();
+      formData.append("file", vars.file);
+      formData.append("bulan", vars.bulan);
+      formData.append("tahun", vars.tahun);
+      if (vars.site_lokasi) formData.append("site_lokasi", vars.site_lokasi);
+      return apiFetch<{
+        ok: boolean;
+        file?: string;
+        periodId?: number;
+        updated?: Array<{ email: string; user_id: number }>;
+        skipped?: Array<{ email: string; reason: string }>;
+      }>("/api/payroll/v2/import-excel", { method: "POST", body: formData });
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["payroll-v2-periods"] });
+      if (res.periodId) qc.invalidateQueries({ queryKey: ["payroll-v2-details", res.periodId] });
+      qc.invalidateQueries({ queryKey: ["payroll-v2-master-gaji", selectedCompanyId] });
+      setPayrollImportFile(null);
+      const skipped = res.skipped && res.skipped.length ? ` (${res.skipped.length} baris dilewati: ${res.skipped.map((s) => s.email).join(", ")})` : "";
+      setDownloadState({ tone: "success", message: `Berhasil mengimpor ${res.updated?.length ?? 0} baris payroll dari ${res.file ?? "file Excel"}${skipped}.` });
+    },
+    onError: (error) =>
+      setDownloadState({ tone: "error", message: `Gagal mengimpor file Excel: ${error instanceof Error ? error.message : "terjadi kesalahan"}` }),
+  });
+
   const totals = useMemo(() => {
     let thp = 0;
     let lembur = 0;
@@ -360,7 +410,7 @@ export default function PayrollV2Page() {
             type="button"
             className="lp-payroll-back"
             aria-label="Kembali"
-            onClick={() => navigate("/dashboard")}
+            onClick={() => navigate(MENU_HOME_PATH)}
           >
             <ArrowLeft aria-hidden="true" />
           </button>
@@ -741,6 +791,24 @@ export default function PayrollV2Page() {
               ))}
             </Select>
           </div>
+          <Button variant="outline" size="sm" onClick={() => void downloadPayrollTemplate()}>
+            <Download className="h-4 w-4" />
+            Unduh Template Excel
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => payrollImportInputRef.current?.click()} disabled={payrollImportBusy}>
+            <Download className="h-4 w-4" />
+            Impor dari Excel
+          </Button>
+          <input
+            ref={payrollImportInputRef}
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0] ?? null;
+              setPayrollImportFile(f);
+            }}
+          />
           <Button size="sm" onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>
             {generateMutation.isPending ? "Menarik..." : "Tarik Data Absensi"}
           </Button>

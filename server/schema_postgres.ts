@@ -52,7 +52,7 @@ CREATE TABLE users (
   email VARCHAR(160) UNIQUE NOT NULL,
   phone VARCHAR(32),
   password_hash TEXT,
-  role VARCHAR(32) NOT NULL CHECK (role IN ('super_admin', 'company_admin', 'supervisor', 'guard', 'client')),
+  role VARCHAR(32) NOT NULL CHECK (role IN ('super_admin', 'owner', 'company_admin', 'supervisor', 'guard', 'client')),
   ptkp_status VARCHAR(10) NOT NULL DEFAULT 'TK/0',
   base_salary NUMERIC(14,2) NOT NULL DEFAULT 0,
   fixed_allowance NUMERIC(14,2) NOT NULL DEFAULT 0,
@@ -69,6 +69,20 @@ CREATE TABLE users (
 );
 CREATE INDEX idx_users_company_role ON users(company_id, role) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX idx_users_nik_hash ON users(company_id, nik_hash) WHERE deleted_at IS NULL;
+
+-- RBAC per perusahaan: nama jabatan fleksibel + checklist izin.
+-- company_id = 0 menyimpan template global (dipakai Super Admin).
+CREATE TABLE role_settings (
+  id BIGSERIAL PRIMARY KEY,
+  company_id BIGINT NOT NULL DEFAULT 0,
+  role VARCHAR(32) NOT NULL,
+  display_name VARCHAR(80),
+  permissions_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_by_name VARCHAR(150),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(company_id, role)
+);
+CREATE INDEX idx_role_settings_company ON role_settings(company_id, role);
 
 CREATE TABLE user_devices (
   id BIGSERIAL PRIMARY KEY,

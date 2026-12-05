@@ -1,5 +1,13 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { apiFetch, getAuthToken, setAuthToken } from "./api";
+import { DEFAULT_ROLE_PERMISSIONS, type RoleKey } from "./rbac";
+import {
+  apiFetch,
+  clearAuthTokens,
+  getAuthToken,
+  getRefreshToken,
+  setAuthToken,
+  setRefreshToken,
+} from "./api";
 import type { IndonesiaTimezone } from "./format";
 
 export type AppTheme = "dark" | "light" | "auto";
@@ -11,7 +19,10 @@ export interface CurrentUser {
   nik: string;
   full_name: string;
   email: string;
-  role: "super_admin" | "company_admin" | "supervisor" | "guard" | "client";
+  role: "super_admin" | "owner" | "company_admin" | "supervisor" | "guard" | "client";
+  role_label?: string;
+  role_display_name?: string;
+  permissions?: Record<string, boolean>;
 }
 
 export interface CompanyItem {
@@ -46,15 +57,18 @@ interface AuthContextValue {
   theme: AppTheme;
   setTheme: (t: AppTheme) => void;
   isDarkEffective: boolean;
-  loginWithToken: (token: string) => Promise<void>;
+  isBootstrapping: boolean;
+  loginWithToken: (token: string, refreshToken?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  can: (permission: string) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
+  const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [sites, setSites] = useState<SiteItem[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | null>(null);
@@ -96,18 +110,80 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Pulihkan sesi dari sessionStorage saat aplikasi dibuka / tab di-refresh
+  // Pulihkan sesi dari storage saat aplikasi dibuka / tab di-refresh.
+  // Jika access token sudah kedaluwarsa tetapi refresh token masih ada,
+  // minta token baru dulu agar pengguna APK tidak perlu login ulang.
   useEffect(() => {
-    if (getAuthToken()) {
-      refreshProfile().catch(() => {
-        // token kedaluwarsa/ tidak valid — biarkan RequireAuth mengarahkan ke login
-      });
-    }
+    let cancelled = false;
+    const bootstrap = async () => {
+      try {
+        const hasAccess = Boolean(getAuthToken());
+        const hasRefresh = Boolean(getRefreshToken());
+        if (!hasAccess && !hasRefresh) return;
+
+        if (hasAccess) {
+          try {
+            await refreshProfile();
+            return;
+          } catch {
+            // lanjut ke percobaan refresh di bawah
+          }
+        }
+
+        if (!hasRefresh) {
+          clearAuthTokens();
+          return;
+        }
+        try {
+          const result = await apiFetch<{ token: string }>("/api/auth/refresh", {
+            method: "POST",
+            body: JSON.stringify({ refreshToken: getRefreshToken() }),
+          });
+          if (cancelled) return;
+          setAuthToken(result.token);
+          await refreshProfile();
+        } catch {
+          if (!cancelled) clearAuthTokens();
+        }
+      } finally {
+        if (!cancelled) setIsBootstrapping(false);
+      }
+    };
+    void bootstrap();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const loginWithToken = async (token: string) => {
+  // apiFetch memancarkan event ini saat refresh token ditolak. Sesi lokal
+  // dibersihkan dan RequireAuth otomatis mengarahkan pengguna ke Login.
+  useEffect(() => {
+    const handleExpired = () => {
+      clearAuthTokens();
+      setUser(null);
+      setCompanies([]);
+      setSites([]);
+      setSelectedCompanyId(null);
+      setSelectedSiteId(null);
+    };
+    window.addEventListener("auth:expired", handleExpired);
+    return () => window.removeEventListener("auth:expired", handleExpired);
+  }, []);
+
+  const loginWithToken = async (token: string, refreshToken?: string) => {
     setAuthToken(token);
+    setRefreshToken(refreshToken ?? null);
     await refreshProfile();
+  };
+
+  // Bila server tidak mengirim peta izin (versi lama), pakai izin bawaan peran
+  // agar menu tidak terus dialihkan.
+  const can = (permission: string) => {
+    if (!user) return false;
+    if (user.permissions) return user.permissions[permission] === true;
+    const role = user.role as RoleKey;
+    return DEFAULT_ROLE_PERMISSIONS[role]?.[permission] === true;
   };
 
   const logout = async () => {
@@ -118,7 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    setAuthToken(null);
+    clearAuthTokens();
     setUser(null);
     setCompanies([]);
     setSites([]);
@@ -141,9 +217,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         theme,
         setTheme,
         isDarkEffective,
+        isBootstrapping,
         loginWithToken,
         logout,
         refreshProfile,
+        can,
       }}
     >
       {children}

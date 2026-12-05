@@ -1,0 +1,349 @@
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  ArrowRight,
+  Bell,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardList,
+  FileText,
+  HandCoins,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Map as MapIcon,
+  MessageSquare,
+  QrCode,
+  Settings,
+  Siren,
+  UserCheck,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { findMyAttendance } from "@/lib/format";
+import { useApprovalSummary } from "@/lib/use-approval-summary";
+
+interface OverviewResponse {
+  kpis: {
+    guardCount: number;
+    onlineGuards: number;
+    patrolCompliancePct: number;
+    activeSos: number;
+  };
+}
+
+interface AttendanceResponse {
+  logs: Array<{
+    id: number;
+    user_id: number;
+    attendance_date: string;
+    check_in_at: string;
+    check_out_at?: string | null;
+  }>;
+}
+
+interface BerandaMenuItem {
+  to: string;
+  label: string;
+  hint: string;
+  Icon: typeof MapIcon;
+  image?: string;
+  roles: string[];
+  accent?: "sos";
+}
+
+const ALL_ROLES = ["super_admin", "owner", "company_admin", "supervisor", "guard", "client"];
+
+/** Izin yang membuka tiap kartu menu di Beranda (salah satu cukup). */
+const MENU_PERMISSIONS: Record<string, string[]> = {
+  "/dashboard/approval": ["approval.view"],
+  "/dashboard/chat": ["chat.use"],
+  "/dashboard/incidents": ["incidents.report", "incidents.view_all", "incidents.manage"],
+  "/dashboard/shifts": ["shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"],
+  "/dashboard/payroll": ["payroll.self", "payroll.view_all", "payroll.manage"],
+  "/dashboard/kasbon": ["kasbon.self", "kasbon.view_all", "kasbon.approve", "kasbon.approve_final"],
+  "/dashboard/reports": ["reports.view"],
+  "/dashboard/summary": ["dashboard.view"],
+  "/dashboard/team": ["monitoring.view"],
+  "/dashboard/patrols": ["patrols.manage"],
+  "/dashboard/settings": ["users.manage", "settings.view", "settings.manage", "rbac.manage"],
+};
+
+export default function AndroidBerandaPage() {
+  const navigate = useNavigate();
+  const { user, sites, selectedCompanyId, selectedSiteId, can } = useAuth();
+  const approval = useApprovalSummary();
+
+  const overviewQuery = useQuery({
+    queryKey: ["android-beranda-overview", selectedCompanyId, selectedSiteId],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (selectedSiteId) params.set("siteId", String(selectedSiteId));
+      return apiFetch<OverviewResponse>(`/api/dashboard/overview?${params.toString()}`);
+    },
+    refetchInterval: 30_000,
+  });
+
+  const attendanceQuery = useQuery({
+    queryKey: ["android-beranda-attendance", selectedCompanyId, selectedSiteId],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedSiteId) params.set("siteId", String(selectedSiteId));
+      return apiFetch<AttendanceResponse>(`/api/attendance?${params.toString()}`);
+    },
+  });
+
+  const myAttendance = useMemo(
+    () => findMyAttendance(attendanceQuery.data?.logs, user?.id),
+    [attendanceQuery.data, user?.id],
+  );
+  const todayLog = myAttendance.log ?? null;
+
+  const canCheckIn = !myAttendance.hasActiveSession && !myAttendance.hasCheckedOutToday;
+  const canCheckOut = myAttendance.hasActiveSession;
+
+  const firstName = user?.full_name?.trim().split(/\s+/)[0] || "Petugas";
+  const role = user?.role ?? "guard";
+
+  const menus: BerandaMenuItem[] = [
+    {
+      to: "/dashboard/approval",
+      label: "Approval",
+      hint: "Persetujuan pengajuan",
+      Icon: UserCheck,
+      roles: ["super_admin", "owner", "company_admin", "supervisor"],
+    },
+    {
+      to: "/dashboard/chat",
+      label: "Chat",
+      hint: "Komunikasi tim",
+      Icon: MessageSquare,
+      image: "/gambar/ICONMENU/ikon_chat.png",
+      roles: ALL_ROLES,
+    },
+    {
+      to: "/dashboard/incidents",
+      label: "Laporan Insiden",
+      hint: "Catat kejadian",
+      Icon: ClipboardList,
+      image: "/gambar/ICONMENU/ikon_laporan_insiden.png",
+      roles: ALL_ROLES,
+    },
+    {
+      to: "/dashboard/shifts",
+      label: "Jadwal Shift",
+      hint: "Roster & jadwal",
+      Icon: CalendarClock,
+      image: "/gambar/ICONMENU/ikon_jadwal_shift.png",
+      roles: ["super_admin", "owner", "company_admin", "supervisor", "client"],
+    },
+    {
+      to: "/dashboard/payroll",
+      label: "Payroll",
+      hint: "Penggajian",
+      Icon: Wallet,
+      image: "/gambar/ICONMENU/ikon_payroll.png",
+      roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
+    },
+    {
+      to: "/dashboard/kasbon",
+      label: "Kasbon",
+      hint: "Pinjaman karyawan",
+      Icon: HandCoins,
+      image: "/gambar/ICONMENU/ikon_payroll.png",
+      roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
+    },
+    {
+      to: "/dashboard/reports",
+      label: "Laporan",
+      hint: "Rekap & ekspor",
+      Icon: FileText,
+      roles: ALL_ROLES,
+    },
+    {
+      to: "/dashboard/summary",
+      label: "Statistik",
+      hint: "Ringkasan operasional",
+      Icon: LayoutDashboard,
+      roles: ALL_ROLES,
+    },
+    {
+      to: "/dashboard/team",
+      label: "Aktivitas Tim",
+      hint: "Peta personel",
+      Icon: Users,
+      roles: ALL_ROLES,
+    },
+    {
+      to: "/dashboard/patrols?barcode=1",
+      label: "Buat Barcode",
+      hint: "QR checkpoint patroli",
+      Icon: QrCode,
+      roles: ["super_admin", "owner", "company_admin"],
+    },
+    {
+      to: "/dashboard/settings",
+      label: "Pengaturan",
+      hint: "Preferensi akun",
+      Icon: Settings,
+      image: "/gambar/ICONMENU/ikon_pengaturan.png",
+      roles: ["super_admin", "owner", "company_admin", "supervisor"],
+    },
+  ].filter((item) => {
+    // Izin yang sama dengan penjaga rute di App.tsx, sehingga menu yang
+    // tampil selalu bisa dibuka (tidak dialihkan kembali ke Peta).
+    const key = item.to.split("?")[0];
+    const required = MENU_PERMISSIONS[key];
+    if (!required) return item.roles.includes(role);
+    return required.some((permission) => can(permission));
+  });
+  const canPatrol = ["patrols.self", "patrols.view_all", "patrols.manage"].some((p) => can(p));
+
+  const online = overviewQuery.data
+    ? `${overviewQuery.data.kpis.onlineGuards}/${overviewQuery.data.kpis.guardCount}`
+    : "–/–";
+  const compliance = overviewQuery.data
+    ? `${overviewQuery.data.kpis.patrolCompliancePct}%`
+    : "–";
+
+  return (
+    <div className="lp-beranda">
+      <header className="lp-beranda-head">
+        <div>
+          <p className="lp-beranda-eyebrow">Beranda</p>
+          <h1 className="lp-beranda-title">Halo, {firstName}</h1>
+          <p className="lp-beranda-sub">Semua menu operasional ada di sini.</p>
+        </div>
+        <span className="lp-beranda-avatar" aria-hidden="true">
+          {firstName.slice(0, 1).toUpperCase()}
+        </span>
+      </header>
+
+      <section className="lp-beranda-notice" aria-label="Pengumuman">
+        <span className="lp-beranda-notice-icon" aria-hidden="true">
+          <Bell />
+        </span>
+        <div>
+          <strong>Apel Sore · 16.00 WIB</strong>
+          <p>Online {online} · Kepatuhan patroli {compliance}</p>
+        </div>
+      </section>
+
+      <section className="lp-beranda-sos-row" aria-label="Aksi darurat dan peta">
+        <button
+          type="button"
+          className="lp-beranda-sos"
+          onClick={() => navigate("/dashboard/monitoring")}
+        >
+          <span className="lp-beranda-sos-icon" aria-hidden="true">
+            <Siren />
+          </span>
+          <span>
+            <strong>SOS</strong>
+            <small>Buka peta darurat</small>
+          </span>
+          <ArrowRight aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="lp-beranda-map"
+          onClick={() => navigate("/dashboard")}
+        >
+          <MapIcon aria-hidden="true" />
+          <span>Peta</span>
+        </button>
+      </section>
+
+      <section className="lp-beranda-attendance" aria-label="Absensi masuk dan keluar">
+        <div className="lp-beranda-attendance-head">
+          <div>
+            <p className="lp-beranda-eyebrow">Absensi</p>
+            <h2>Masuk / Keluar</h2>
+          </div>
+          <button type="button" onClick={() => navigate("/dashboard/attendance")}>
+            Riwayat <ArrowRight aria-hidden="true" />
+          </button>
+        </div>
+        <div className="lp-beranda-attendance-grid">
+          <button
+            type="button"
+            className="lp-beranda-attendance-btn is-in"
+            disabled={!canCheckIn}
+            onClick={() => navigate("/dashboard/attendance?absen=in")}
+          >
+            <LogIn aria-hidden="true" />
+            <span>
+              <strong>Absen Masuk</strong>
+              <small>{canCheckIn ? "Siap absen" : "Sudah absen masuk"}</small>
+            </span>
+            {canCheckIn ? <CheckCircle2 aria-hidden="true" /> : null}
+          </button>
+          <button
+            type="button"
+            className="lp-beranda-attendance-btn is-out"
+            disabled={!canCheckOut}
+            onClick={() => navigate("/dashboard/attendance?absen=out")}
+          >
+            <LogOut aria-hidden="true" />
+            <span>
+              <strong>Absen Keluar</strong>
+              <small>{canCheckOut ? "Siap absen pulang" : "Belum absen masuk"}</small>
+            </span>
+            {canCheckOut ? <CheckCircle2 aria-hidden="true" /> : null}
+          </button>
+        </div>
+        <p className="lp-beranda-attendance-note">
+          {attendanceQuery.isLoading
+            ? "Memeriksa status absensi…"
+            : todayLog?.check_out_at
+              ? "Absensi hari ini sudah lengkap. Terima kasih."
+              : todayLog
+                ? "Anda sudah absen masuk. Jangan lupa absen keluar saat shift selesai."
+                : "Belum ada absensi hari ini. Mulai dengan Absen Masuk."}
+        </p>
+      </section>
+
+      <section className="lp-beranda-section" aria-label="Menu aplikasi">
+        <h2 className="lp-beranda-section-title">Menu Aplikasi</h2>
+        <div className="lp-beranda-grid">
+          {canPatrol ? (
+          <Link to="/dashboard/patrols" className="lp-beranda-card lp-beranda-card--wide">
+            <span className="lp-beranda-card-icon" aria-hidden="true">
+              <QrCode />
+            </span>
+            <span className="lp-beranda-card-copy">
+              <strong>Buat Laporan Patroli</strong>
+              <small>Scan checkpoint dan kirim laporan</small>
+            </span>
+            <ArrowRight aria-hidden="true" />
+          </Link>
+          ) : null}
+          {menus.map((item) => {
+            const Icon = item.Icon;
+            const pending = item.to === "/dashboard/approval" ? approval.summary.total : 0;
+            return (
+              <Link key={item.to} to={item.to} className="lp-beranda-card">
+                <span className="lp-beranda-card-icon" aria-hidden="true">
+                  {item.image ? <img src={item.image} alt="" /> : <Icon />}
+                </span>
+                <span className="lp-beranda-card-copy">
+                  <strong>{item.label}</strong>
+                  <small>{item.hint}</small>
+                </span>
+                {pending > 0 ? (
+                  <span className="lp-beranda-badge" aria-label={`${pending} menunggu`}>
+                    {pending}
+                  </span>
+                ) : null}
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}

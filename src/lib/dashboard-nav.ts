@@ -13,7 +13,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export const ALL_ROLES = ["super_admin", "company_admin", "supervisor", "guard", "client"];
+export const ALL_ROLES = [
+  "super_admin",
+  "owner",
+  "company_admin",
+  "supervisor",
+  "guard",
+  "client",
+];
 
 /** Flag sesi APK: ringkasan Dashboard dibuka setelah kartu Dashboard diketuk. */
 export const ANDROID_DASHBOARD_OPEN_KEY = "lp-android-dashboard-open";
@@ -25,10 +32,17 @@ export interface DashboardNavItem {
   androidLabel: string;
   icon: LucideIcon;
   exact?: boolean;
+  /** Daftar izin yang membuka menu ini (salah satu cukup). */
+  permissions: string[];
+  /** Cadangan bila data izin belum termuat (mis. sesi lama). */
   roles: string[];
 }
 
-/** Daftar menu dashboard dipakai sidebar web, drawer seluler, dan grid APK. */
+/**
+ * Daftar menu dashboard dipakai sidebar web, drawer seluler, dan grid APK.
+ * Visibilitas utama mengikuti checklist izin dari Super Admin; daftar `roles`
+ * hanya menjadi cadangan ketika izin belum tersedia.
+ */
 export const NAV_ITEMS: DashboardNavItem[] = [
   {
     to: "/dashboard",
@@ -37,6 +51,7 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     androidLabel: "Dashboard",
     icon: LayoutDashboard,
     exact: true,
+    permissions: ["dashboard.view"],
     roles: ALL_ROLES,
   },
   {
@@ -45,6 +60,7 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Peta & SOS",
     androidLabel: "Peta & SOS",
     icon: MapIcon,
+    permissions: ["monitoring.view"],
     roles: ALL_ROLES,
   },
   {
@@ -53,6 +69,7 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Absensi",
     androidLabel: "Absensi",
     icon: ClipboardCheck,
+    permissions: ["attendance.self", "attendance.view_all", "attendance.approve"],
     roles: ALL_ROLES,
   },
   {
@@ -61,6 +78,7 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Patroli",
     androidLabel: "Patroli",
     icon: QrCode,
+    permissions: ["patrols.self", "patrols.view_all", "patrols.manage"],
     roles: ALL_ROLES,
   },
   {
@@ -69,7 +87,8 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Approval",
     androidLabel: "Approval",
     icon: UserCheck,
-    roles: ["super_admin", "company_admin", "supervisor"],
+    permissions: ["approval.view"],
+    roles: ["super_admin", "owner", "company_admin", "supervisor"],
   },
   {
     to: "/dashboard/incidents",
@@ -77,6 +96,7 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Insiden",
     androidLabel: "Insiden",
     icon: ShieldAlert,
+    permissions: ["incidents.report", "incidents.view_all", "incidents.manage"],
     roles: ALL_ROLES,
   },
   {
@@ -85,6 +105,7 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Chat",
     androidLabel: "Chat",
     icon: MessageSquare,
+    permissions: ["chat.use"],
     roles: ALL_ROLES,
   },
   {
@@ -93,7 +114,8 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Jadwal shift",
     androidLabel: "Jadwal shift",
     icon: CalendarClock,
-    roles: ["super_admin", "company_admin", "supervisor", "client"],
+    permissions: ["shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"],
+    roles: ["super_admin", "owner", "company_admin", "supervisor", "client"],
   },
   {
     to: "/dashboard/payroll",
@@ -101,7 +123,8 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Payroll",
     androidLabel: "Payroll",
     icon: Wallet,
-    roles: ["super_admin", "company_admin", "supervisor", "guard"],
+    permissions: ["payroll.self", "payroll.view_all", "payroll.manage"],
+    roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
   },
   {
     to: "/dashboard/kasbon",
@@ -109,7 +132,8 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Kasbon",
     androidLabel: "Kasbon",
     icon: HandCoins,
-    roles: ["super_admin", "company_admin", "supervisor", "guard"],
+    permissions: ["kasbon.self", "kasbon.view_all", "kasbon.approve", "kasbon.approve_final"],
+    roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
   },
   {
     to: "/dashboard/settings",
@@ -117,6 +141,20 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     mobileLabel: "Pengaturan",
     androidLabel: "Pengaturan",
     icon: Settings,
-    roles: ["super_admin", "company_admin", "supervisor"],
+    permissions: ["users.manage", "settings.view", "settings.manage", "rbac.manage"],
+    roles: ["super_admin", "owner", "company_admin", "supervisor"],
   },
 ];
+
+/** Cek apakah pengguna boleh melihat sebuah menu. */
+export function canSeeNavItem(
+  item: DashboardNavItem,
+  role: string,
+  permissions?: Record<string, boolean> | null,
+): boolean {
+  if (permissions) {
+    if (item.to === "/dashboard") return permissions["dashboard.view"] !== false;
+    return item.permissions.some((permission) => permissions[permission] === true);
+  }
+  return item.roles.includes(role);
+}

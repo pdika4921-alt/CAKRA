@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Database, Download, MapPin, Pencil, Plus, RefreshCw, Smartphone, Trash2, UserCheck, X } from "lucide-react";
+import { Check, Database, Download, MapPin, Pencil, Play, Plus, RefreshCw, Siren, Smartphone, Trash2, UserCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -26,6 +26,15 @@ import {
 } from "@/lib/device-location";
 import { formatTimestampTz, ROLE_LABELS } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import RbacSettingsPanel from "@/pages/dashboard/rbac-settings";
+import {
+  DEFAULT_SOS_ALARM_SETTINGS,
+  normalizeSosAlarmSettings,
+  previewSosAlarmTone,
+  SOS_ALARM_TONES,
+  useSosAlarmSettingsQuery,
+  type SosAlarmSettings,
+} from "@/lib/use-sos-alarm";
 import {
   applyDisplayScale,
   DISPLAY_SCALES,
@@ -87,13 +96,17 @@ interface AdminOverviewResponse {
     details: string;
     created_at: string;
   }>;
+  roleLabels?: Record<string, string>;
 }
 
 export default function SettingsPage() {
-  const { user, selectedCompanyId, timezone, refreshProfile } = useAuth();
+  const { user, selectedCompanyId, timezone, refreshProfile, can } = useAuth();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<"users" | "sites" | "audit" | "postgres">("users");
+  const canManageRbac = can("rbac.manage");
+  const [tab, setTab] = useState<
+    "users" | "sites" | "audit" | "alarm" | "postgres" | "rbac"
+  >("users");
   const [newUserOpen, setNewUserOpen] = useState(false);
   const [uName, setUName] = useState("");
   const [uNik, setUNik] = useState("");
@@ -104,6 +117,47 @@ export default function SettingsPage() {
   const [editingUser, setEditingUser] = useState<EditUserForm | null>(null);
   const [actionError, setActionError] = useState("");
   const [displayScale, setDisplayScale] = useState<DisplayScaleId>(() => readDisplayScale());
+
+  // Nada dering alarm SOS: hanya super admin yang boleh mengubah.
+  const isSuperAdmin = user?.role === "super_admin";
+  const {
+    settings: alarmSettings,
+    setSettings: setAlarmSettings,
+    loading: alarmLoading,
+    error: alarmLoadError,
+  } = useSosAlarmSettingsQuery();
+  const [alarmForm, setAlarmForm] = useState<SosAlarmSettings>(DEFAULT_SOS_ALARM_SETTINGS);
+  const [alarmBusy, setAlarmBusy] = useState(false);
+  const [alarmError, setAlarmError] = useState("");
+  const [alarmSaved, setAlarmSaved] = useState(false);
+
+  useEffect(() => {
+    setAlarmForm(alarmSettings);
+  }, [alarmSettings]);
+
+  const saveAlarmSettings = async () => {
+    if (!isSuperAdmin) return;
+    setAlarmBusy(true);
+    setAlarmError("");
+    setAlarmSaved(false);
+    try {
+      const updated = await apiFetch<unknown>("/api/sos/alarm-settings", {
+        method: "PUT",
+        body: JSON.stringify(alarmForm),
+      });
+      const normalized = normalizeSosAlarmSettings(updated);
+      setAlarmSettings(normalized);
+      setAlarmForm(normalized);
+      setAlarmSaved(true);
+      qc.invalidateQueries({ queryKey: ["sos-alarm-settings"] });
+    } catch (error) {
+      setAlarmError(
+        error instanceof Error ? error.message : "Gagal menyimpan nada dering alarm.",
+      );
+    } finally {
+      setAlarmBusy(false);
+    }
+  };
 
   const changeDisplayScale = (id: DisplayScaleId) => {
     setDisplayScale(id);
@@ -192,6 +246,9 @@ export default function SettingsPage() {
       ),
   });
 
+  const roleLabelFor = (role: string) =>
+    data?.roleLabels?.[role] || ROLE_LABELS[role] || role;
+
   const { data: pgSchema } = useQuery({
     queryKey: ["postgres-schema"],
     enabled: tab === "postgres",
@@ -231,7 +288,7 @@ export default function SettingsPage() {
         method: "POST",
         body: JSON.stringify({
           companyId: selectedCompanyId,
-          siteId: uRole === "company_admin" ? null : Number(uSiteId),
+          siteId: uRole === "company_admin" || uRole === "owner" ? null : Number(uSiteId),
           nik: uNik,
           fullName: uName,
           email: uEmail,
@@ -257,7 +314,7 @@ export default function SettingsPage() {
         method: "PATCH",
         body: JSON.stringify({
           companyId: selectedCompanyId,
-          siteId: form.role === "company_admin" ? null : Number(form.siteId) || null,
+          siteId: form.role === "company_admin" || form.role === "owner" ? null : Number(form.siteId) || null,
           nik: form.nik,
           fullName: form.fullName,
           email: form.email,
@@ -337,7 +394,13 @@ export default function SettingsPage() {
     URL.revokeObjectURL(url);
   };
 
-  const isAdmin = user && ["super_admin", "company_admin"].includes(user.role);
+  const isAdmin = Boolean(user && can("users.manage"));
+  const canManageUser = (target: AdminUser) =>
+    Boolean(
+      isAdmin &&
+        target.role !== "super_admin" &&
+        (target.role !== "owner" || user?.role === "super_admin"),
+    );
   const copy = (short: string, long: string) => (IS_ANDROID_BUILD ? short : long);
 
   return (
@@ -353,7 +416,7 @@ export default function SettingsPage() {
       {IS_ANDROID_BUILD ? (
         <AndroidPageHeader
           title="Pengaturan"
-          description="Akun, site & audit."
+          description="Akun, site, audit & alarm."
           actions={
             <AndroidToggleRow
               compact
@@ -362,6 +425,12 @@ export default function SettingsPage() {
                 { id: "users", label: "Akun", active: tab === "users" },
                 { id: "sites", label: "Site", active: tab === "sites" },
                 { id: "audit", label: "Audit", active: tab === "audit" },
+                ...(isSuperAdmin
+                  ? [{ id: "alarm", label: "Alarm", active: tab === "alarm" }]
+                  : []),
+                ...(canManageRbac
+                  ? [{ id: "rbac", label: "Peran", active: tab === "rbac" }]
+                  : []),
                 { id: "postgres", label: "Skema", active: tab === "postgres" },
               ]}
               onToggle={(id) => setTab(id as typeof tab)}
@@ -385,6 +454,12 @@ export default function SettingsPage() {
               { id: "users", label: "Pengguna & Device" },
               { id: "sites", label: "Site & Geofence" },
               { id: "audit", label: "Audit Log" },
+              ...(isSuperAdmin
+                ? [{ id: "alarm", label: "Nada Alarm SOS" }]
+                : []),
+              ...(canManageRbac
+                ? [{ id: "rbac", label: "Peran & Hak Akses" }]
+                : []),
               { id: "postgres", label: "Skema PostgreSQL/PostGIS" },
             ].map((t) => (
               <button
@@ -513,7 +588,7 @@ export default function SettingsPage() {
                         },
                       ]
                     : []),
-                  ...(isAdmin && u.role !== "super_admin"
+                  ...(canManageUser(u)
                     ? [
                         {
                           id: `edit-${u.id}`,
@@ -526,7 +601,7 @@ export default function SettingsPage() {
                         },
                       ]
                     : []),
-                  ...(isAdmin && u.role !== "super_admin" && u.id !== user?.id
+                  ...(canManageUser(u) && u.id !== user?.id
                     ? [
                         {
                           id: `delete-${u.id}`,
@@ -550,7 +625,7 @@ export default function SettingsPage() {
                     key={u.id}
                     title={u.full_name}
                     meta={`${u.email} · ${u.site_name || "Semua Site"}`}
-                    summary={`${ROLE_LABELS[u.role] || u.role} · ${
+                    summary={`${roleLabelFor(u.role)} · ${
                       u.device_model || "Belum terikat"
                     }`}
                     status={
@@ -617,7 +692,7 @@ export default function SettingsPage() {
                       </div>
                     </td>
                     <td className="py-2.5 pr-3">
-                      <div>{ROLE_LABELS[u.role] || u.role}</div>
+                      <div>{roleLabelFor(u.role)}</div>
                       <div className="text-sm text-[var(--lp-ink-soft)]">{u.site_name || "Semua Site"}</div>
                     </td>
                     <td className="py-2.5 pr-3 font-mono text-sm">
@@ -679,7 +754,7 @@ export default function SettingsPage() {
                           <span>{copy("Reset", "Reset Device")}</span>
                         </Button>
                       )}
-                      {isAdmin && u.role !== "super_admin" && (
+                      {canManageUser(u) && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -691,7 +766,7 @@ export default function SettingsPage() {
                           <span>Edit</span>
                         </Button>
                       )}
-                      {isAdmin && u.role !== "super_admin" && u.id !== user?.id && (
+                      {canManageUser(u) && u.id !== user?.id && (
                         <Button
                           size="sm"
                           variant="destructive"
@@ -815,6 +890,203 @@ export default function SettingsPage() {
         </Card>
       )}
 
+      {tab === "rbac" && canManageRbac && <RbacSettingsPanel />}
+
+      {tab === "alarm" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Siren className="h-4 w-4 text-[var(--lp-safe-ink)]" />
+              <span>{copy("Nada Alarm SOS", "Nada Dering Alarm SOS")}</span>
+            </CardTitle>
+            <CardDescription>
+              {copy(
+                "Atur bunyi alarm SOS.",
+                "Pilih dan uji nada dering yang berbunyi di perangkat saat SOS masuk. Hanya super admin yang dapat menyimpan perubahan.",
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            {alarmLoadError ? (
+              <p className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-surface)] px-3 py-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
+                {alarmLoadError}
+              </p>
+            ) : null}
+
+            {!isSuperAdmin ? (
+              <p className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] px-3 py-2 text-sm text-[var(--lp-ink-soft)]">
+                Hanya super admin yang dapat mengubah nada dering alarm. Anda tetap dapat
+                mendengarkan contoh nada di bawah.
+              </p>
+            ) : null}
+
+            <div>
+              <p className="mb-2 font-medium">Jenis nada</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {SOS_ALARM_TONES.map((tone) => {
+                  const active = alarmForm.tone === tone.id;
+                  return (
+                    <button
+                      key={tone.id}
+                      type="button"
+                      disabled={!isSuperAdmin}
+                      onClick={() => setAlarmForm((prev) => ({ ...prev, tone: tone.id }))}
+                      className={`cursor-pointer rounded-lg border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                        active
+                          ? "border-[var(--lp-navy)] bg-[var(--lp-navy)] text-[var(--lp-surface)]"
+                          : "border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]"
+                      }`}
+                      aria-pressed={active}
+                    >
+                      <span className="block text-[13px] font-semibold">{tone.label}</span>
+                      <span
+                        className={`block text-[11px] ${
+                          active ? "text-white/80" : "text-[var(--lp-ink-soft)]"
+                        }`}
+                      >
+                        {tone.description}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block font-medium">Frekuensi utama (Hz)</span>
+                <Input
+                  type="number"
+                  min={200}
+                  max={4000}
+                  step={10}
+                  value={String(alarmForm.frequencyHz)}
+                  disabled={!isSuperAdmin}
+                  onChange={(e) =>
+                    setAlarmForm((prev) => ({ ...prev, frequencyHz: Number(e.target.value) }))
+                  }
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block font-medium">Frekuensi akhir (Hz)</span>
+                <Input
+                  type="number"
+                  min={200}
+                  max={4000}
+                  step={10}
+                  value={String(alarmForm.sweepHz)}
+                  disabled={!isSuperAdmin}
+                  onChange={(e) =>
+                    setAlarmForm((prev) => ({ ...prev, sweepHz: Number(e.target.value) }))
+                  }
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block font-medium">Durasi bunyi (ms)</span>
+                <Input
+                  type="number"
+                  min={80}
+                  max={2000}
+                  step={20}
+                  value={String(alarmForm.durationMs)}
+                  disabled={!isSuperAdmin}
+                  onChange={(e) =>
+                    setAlarmForm((prev) => ({ ...prev, durationMs: Number(e.target.value) }))
+                  }
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block font-medium">Jeda antar bunyi (ms)</span>
+                <Input
+                  type="number"
+                  min={0}
+                  max={2000}
+                  step={10}
+                  value={String(alarmForm.gapMs)}
+                  disabled={!isSuperAdmin}
+                  onChange={(e) =>
+                    setAlarmForm((prev) => ({ ...prev, gapMs: Number(e.target.value) }))
+                  }
+                />
+              </label>
+            </div>
+
+            <label className="block">
+              <span className="mb-1 block font-medium">
+                Volume ({Math.round(alarmForm.volume * 100)}%)
+              </span>
+              <input
+                type="range"
+                min={5}
+                max={100}
+                step={1}
+                value={Math.round(alarmForm.volume * 100)}
+                disabled={!isSuperAdmin}
+                onChange={(e) =>
+                  setAlarmForm((prev) => ({ ...prev, volume: Number(e.target.value) / 100 }))
+                }
+                className="w-full accent-[var(--lp-navy)]"
+              />
+            </label>
+
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={alarmForm.vibration}
+                disabled={!isSuperAdmin}
+                onChange={(e) =>
+                  setAlarmForm((prev) => ({ ...prev, vibration: e.target.checked }))
+                }
+                className="accent-[var(--lp-navy)]"
+              />
+              <span>Getarkan perangkat setiap bunyi alarm</span>
+            </label>
+
+            {alarmError ? (
+              <p className="text-sm text-[var(--lp-alert-ink)]" role="alert">
+                {alarmError}
+              </p>
+            ) : null}
+            {alarmSaved ? (
+              <p className="text-sm text-[var(--lp-safe-ink)]" role="status">
+                Nada dering alarm tersimpan.
+              </p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void previewSosAlarmTone(normalizeSosAlarmSettings(alarmForm))}
+              >
+                <Play className="h-4 w-4" />
+                <span>Coba Nada</span>
+              </Button>
+              {isSuperAdmin ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void saveAlarmSettings()}
+                  disabled={alarmBusy || alarmLoading}
+                >
+                  <Check className="h-4 w-4" />
+                  <span>{alarmBusy ? "Menyimpan…" : "Simpan Nada Alarm"}</span>
+                </Button>
+              ) : null}
+              {alarmSettings.updatedBy ? (
+                <span className="text-[11px] text-[var(--lp-ink-soft)]">
+                  Terakhir diubah: {alarmSettings.updatedBy}
+                  {alarmSettings.updatedAt
+                    ? ` · ${formatTimestampTz(alarmSettings.updatedAt, timezone)}`
+                    : ""}
+                </span>
+              ) : null}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {tab === "postgres" && (
         <div className="space-y-4">
           <Card>
@@ -905,10 +1177,11 @@ export default function SettingsPage() {
             <div>
               <label className="mb-1 block font-medium">{copy("Role", "Role RBAC")}</label>
               <Select value={uRole} onChange={(e) => setURole(e.target.value)}>
-                <option value="guard">Petugas / Satpam</option>
-                <option value="supervisor">Supervisor / Danru</option>
-                <option value="company_admin">Admin Perusahaan</option>
-                <option value="client">Klien (Read-Only)</option>
+                <option value="guard">{roleLabelFor("guard")}</option>
+                <option value="supervisor">{roleLabelFor("supervisor")}</option>
+                <option value="company_admin">{roleLabelFor("company_admin")}</option>
+                {isSuperAdmin ? <option value="owner">{roleLabelFor("owner")}</option> : null}
+                <option value="client">{roleLabelFor("client")}</option>
               </Select>
             </div>
             <div>
@@ -993,14 +1266,15 @@ export default function SettingsPage() {
                   onChange={(e) => {
                     const role = e.target.value;
                     setEditingUser((prev) =>
-                      prev ? { ...prev, role, siteId: role === "company_admin" ? "" : prev.siteId } : prev,
+                      prev ? { ...prev, role, siteId: role === "company_admin" || role === "owner" ? "" : prev.siteId } : prev,
                     );
                   }}
                 >
-                  <option value="guard">Petugas / Satpam</option>
-                  <option value="supervisor">Supervisor / Danru</option>
-                  <option value="company_admin">Admin Perusahaan</option>
-                  <option value="client">Klien (Read-Only)</option>
+                  <option value="guard">{roleLabelFor("guard")}</option>
+                  <option value="supervisor">{roleLabelFor("supervisor")}</option>
+                  <option value="company_admin">{roleLabelFor("company_admin")}</option>
+                  {isSuperAdmin ? <option value="owner">{roleLabelFor("owner")}</option> : null}
+                  <option value="client">{roleLabelFor("client")}</option>
                 </Select>
               </div>
             </div>
@@ -1008,8 +1282,8 @@ export default function SettingsPage() {
               <div>
                 <label className="mb-1 block font-medium">{copy("Site", "Site Penugasan")}</label>
                 <Select
-                  value={editingUser.role === "company_admin" ? "" : editingUser.siteId}
-                  disabled={editingUser.role === "company_admin"}
+                  value={editingUser.role === "company_admin" || editingUser.role === "owner" ? "" : editingUser.siteId}
+                  disabled={editingUser.role === "company_admin" || editingUser.role === "owner"}
                   onChange={(e) => setEditField("siteId", e.target.value)}
                 >
                   <option value="">Tanpa site</option>

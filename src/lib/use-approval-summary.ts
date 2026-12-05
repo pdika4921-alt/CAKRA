@@ -23,10 +23,8 @@ export const EMPTY_APPROVAL_SUMMARY: ApprovalSummary = {
 
 /** Jumlah pengajuan yang menunggu tindakan (dipakai badge & notifikasi). */
 export function useApprovalSummary() {
-  const { user, selectedCompanyId, selectedSiteId } = useAuth();
-  const isApprover = Boolean(
-    user && ["super_admin", "company_admin", "supervisor"].includes(user.role),
-  );
+  const { user, selectedCompanyId, selectedSiteId, can } = useAuth();
+  const isApprover = Boolean(user && can("approval.view"));
 
   const params = new URLSearchParams();
   if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));

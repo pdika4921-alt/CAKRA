@@ -1,0 +1,78 @@
+/* ============================================================
+   Design tokens halaman Peta (APK).
+   Semua warna halaman Peta diambil dari variabel di sini;
+   jangan menulis kode warna langsung di komponen atau CSS lain.
+   ============================================================ */
+:root {
+  /* Maroon */
+  --map-maroon: #7b0d0d;
+  --map-name-maroon: #961212;
+  --map-maroon-deep: #4a0808;
+
+  /* Pink (Site, tanggal, ikon cuaca) */
+  --map-pink-tint: #fbeaea;
+  --map-pink-border: #e9bebe;
+
+  /* Biru (Perusahaan) */
+  --map-blue-tint: #e8f0fb;
+  --map-blue-border: #bfd3ee;
+  --map-blue-text: #1f4f8f;
+  --map-blue-dark: #10305a;
+
+  /* Kartu merah yang melayang di atas peta (agar tidak menyaru) */
+  --map-card-red: #a51414;
+  --map-card-red-deep: #7b0d0d;
+  --map-card-red-border: #c63a3a;
+  --map-on-red: #ffffff;
+  --map-on-red-soft: rgba(255, 255, 255, 0.85);
+  --map-on-red-bubble: rgba(255, 255, 255, 0.18);
+  --map-card-shadow: 0 6px 16px rgba(60, 6, 6, 0.28);
+
+  /* Merah doff (matte) untuk halaman Profil */
+  --pf-matte-1: #8e1c1c;
+  --pf-matte-2: #5e0f0f;
+  --pf-matte-3: #3d0909;
+  --pf-page-bg: #f8f3f2;
+  --pf-card-line: #efdcdc;
+  --pf-ink: #2a1414;
+  --pf-ink-soft: #7a6262;
+  --pf-success-ink: #166534;
+  --pf-success-bg: #e8f6ee;
+
+  /* Halo putih agar teks terbaca langsung di atas peta */
+  --map-halo-color: rgba(255, 255, 255, 0.9);
+  --map-icon-bubble: rgba(255, 255, 255, 0.7);
+
+  /* Ukuran */
+  --map-gutter: 14px;
+  --map-tap: 44px;
+  --map-chip-radius: 11px;
+
+  /* Inset sistem: env() bila WebView mendukung, variabel Capacitor bila ada. */
+  --map-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --map-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+}
+
+/* Halo/outline putih di sekeliling teks (setara stroke 2–3dp). */
+.map-halo {
+  text-shadow:
+    -1.5px -1.5px 0 var(--map-halo-color),
+    1.5px -1.5px 0 var(--map-halo-color),
+    -1.5px 1.5px 0 var(--map-halo-color),
+    1.5px 1.5px 0 var(--map-halo-color),
+    0 -2px 0 var(--map-halo-color),
+    0 2px 0 var(--map-halo-color),
+    -2px 0 0 var(--map-halo-color),
+    2px 0 0 var(--map-halo-color),
+    0 0 6px var(--map-halo-color);
+}
+
+/* Halo tipis untuk teks kecil (label menu, eyebrow). */
+.map-halo-thin {
+  text-shadow:
+    -1px -1px 0 var(--map-halo-color),
+    1px -1px 0 var(--map-halo-color),
+    -1px 1px 0 var(--map-halo-color),
+    1px 1px 0 var(--map-halo-color),
+    0 0 4px var(--map-halo-color);
+}

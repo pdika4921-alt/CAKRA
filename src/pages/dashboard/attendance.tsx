@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -34,9 +34,14 @@ import {
   getCurrentDeviceLocation,
   type DeviceLocation,
 } from "@/lib/device-location";
-import { formatTimestampTz, type IndonesiaTimezone } from "@/lib/format";
-import { IS_ANDROID_BUILD } from "@/lib/platform";
-import { validateFaceFrame } from "@/lib/face-scan";
+import {
+  findMyAttendance,
+  formatTimestampTz,
+  jakartaDateIso,
+  type IndonesiaTimezone,
+} from "@/lib/format";
+import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
+import { detectFacePresence, preloadFaceModels, validateFaceFrame } from "@/lib/face-scan";
 
 interface AttendanceResponse {
   logs: Array<{
@@ -49,6 +54,9 @@ interface AttendanceResponse {
     status: string;
     check_in_at: string;
     check_out_at?: string | null;
+    work_duration_minutes?: number | null;
+    minutes_late?: number | null;
+    early_leave_minutes?: number | null;
     distance_m: number;
     accuracy_m?: number | null;
     location_source?: string | null;
@@ -75,6 +83,7 @@ interface AttendanceResponse {
 }
 
 type AttendanceLog = AttendanceResponse["logs"][number];
+type FaceStatus = "idle" | "loading" | "detected" | "no-face" | "multiple" | "error";
 
 function AndroidAttendanceLog({
   row,
@@ -101,7 +110,19 @@ function AndroidAttendanceLog({
       status={<StatusText tone={statusTone}>{androidLabel(row.status)}</StatusText>}
       summary={
         <>
-          <span className="tabular-nums">{formatTimestampTz(row.check_in_at, timezone)}</span>
+          <span className="tabular-nums">
+            Masuk {formatTimestampTz(row.check_in_at, timezone)}
+            {row.check_out_at ? ` · Keluar ${formatTimestampTz(row.check_out_at, timezone)}` : ""}
+            {typeof row.work_duration_minutes === "number"
+              ? ` · ${Math.floor(row.work_duration_minutes / 60)}j ${row.work_duration_minutes % 60}m`
+              : ""}
+            {typeof row.minutes_late === "number" && row.minutes_late > 0
+              ? ` · telat ${row.minutes_late}m`
+              : ""}
+            {typeof row.early_leave_minutes === "number" && row.early_leave_minutes > 0
+              ? ` · pulang cepat ${row.early_leave_minutes}m`
+              : ""}
+          </span>
           <StatusText tone={row.is_geofence_valid ? "emerald" : "red"}>
             {row.distance_m}m · {row.is_geofence_valid ? "Dalam radius" : "Luar radius"}
           </StatusText>
@@ -169,7 +190,12 @@ function AndroidAttendanceLog({
 export default function AttendancePage() {
   const [logsOpen, setLogsOpen] = useState(false);
   const navigate = useNavigate();
-  const { user, sites, selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const [searchParams] = useSearchParams();
+  const absenParam = searchParams.get("absen");
+  const [absenIntent, setAbsenIntent] = useState<"in" | "out" | null>(
+    absenParam === "in" || absenParam === "out" ? absenParam : null,
+  );
+  const { user, sites, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const qc = useQueryClient();
 
   const [checkInOpen, setCheckInOpen] = useState(false);
@@ -193,6 +219,8 @@ export default function AttendancePage() {
   const [cameraActive, setCameraActive] = useState(false);
   const [frozenPreview, setFrozenPreview] = useState<string | null>(null);
   const [inlineBusy, setInlineBusy] = useState(false);
+  const [faceStatus, setFaceStatus] = useState<FaceStatus>("idle");
+  const faceDetectBusyRef = useRef(false);
 
   const [correctTarget, setCorrectTarget] = useState<AttendanceResponse["logs"][0] | null>(null);
   const [correctStatus, setCorrectStatus] = useState("hadir");
@@ -220,12 +248,24 @@ export default function AttendancePage() {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setCameraActive(false);
+    setFaceStatus("idle");
+  };
+
+  const closeFaceOverlay = () => {
+    stopCamera();
+    setFrozenPreview(null);
   };
 
   const startCamera = async () => {
     if (!IS_ANDROID_BUILD) return;
+    setFrozenPreview(null);
+    setCheckInError(null);
+    setFaceStatus("loading");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -238,15 +278,85 @@ export default function AttendancePage() {
       if (!siteId) setSiteId(String(selectedSiteId ?? sites[0]?.id ?? ""));
     } catch {
       setCameraActive(false);
+      setFaceStatus("error");
+      setCheckInError(
+        "Kamera Face ID tidak dapat dibuka. Aktifkan izin kamera untuk aplikasi ini, lalu coba lagi.",
+      );
     }
   };
 
-  const handleInlineCheckIn = async () => {
+  // Sembunyikan menu bawah (Peta, Beranda, Profil) selama kamera Face ID
+  // terbuka agar tidak menutupi tombol ambil foto / pratinjau.
+  useEffect(() => {
+    if (!IS_ANDROID_BUILD) return;
+    const open = cameraActive || Boolean(frozenPreview);
+    if (open) {
+      document.body.dataset.faceCamera = "open";
+    } else {
+      delete document.body.dataset.faceCamera;
+    }
+    return () => {
+      delete document.body.dataset.faceCamera;
+    };
+  }, [cameraActive, frozenPreview]);
+
+  // Pasang stream ke elemen video setelah overlay full screen dirender.
+  useEffect(() => {
+    if (!cameraActive || frozenPreview) return;
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    void video.play().catch(() => {});
+  }, [cameraActive, frozenPreview]);
+
+  // Deteksi wajah langsung pada frame kamera (overlay Face ID).
+  useEffect(() => {
+    if (!IS_ANDROID_BUILD || !cameraActive || frozenPreview) return;
+    let stopped = false;
+
+    const tick = async () => {
+      if (stopped || faceDetectBusyRef.current) return;
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || !video.videoWidth) return;
+      faceDetectBusyRef.current = true;
+      try {
+        const presence = await detectFacePresence(video);
+        if (stopped) return;
+        if (presence.count === 0) setFaceStatus("no-face");
+        else if (presence.count > 1) setFaceStatus("multiple");
+        else setFaceStatus("detected");
+      } catch {
+        if (!stopped) setFaceStatus("error");
+      } finally {
+        faceDetectBusyRef.current = false;
+      }
+    };
+
+    void tick();
+    const timer = window.setInterval(() => void tick(), 900);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [cameraActive, frozenPreview]);
+
+  const handleInlineCheckIn = async (modeOverride?: "in" | "out") => {
     if (inlineBusy) return;
     setInlineBusy(true);
     setCheckInError(null);
     setCheckInNotice(null);
     try {
+      const mode = modeOverride ?? absenIntent ?? (hasActiveSession ? "out" : "in");
+      if (faceStatus !== "detected") {
+        throw new Error(
+          faceStatus === "multiple"
+            ? "Terdeteksi lebih dari satu wajah. Pastikan hanya Anda di depan kamera."
+            : faceStatus === "error"
+              ? "Face ID belum siap. Tutup kamera lalu buka kembali."
+              : "Wajah belum terdeteksi. Posisikan wajah di dalam bingkai oval.",
+        );
+      }
       // ensure GPS
       let loc = deviceLocation;
       if (!loc) {
@@ -264,6 +374,11 @@ export default function AttendancePage() {
       const ctx = canvas.getContext("2d");
       ctx?.drawImage(video, 0, 0, w, h);
       const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+
+      // Hitung embedding wajah SEBELUM unggah & sebelum kamera dibekukan,
+      // agar kegagalan deteksi tidak meninggalkan foto yatim di server dan
+      // pengguna bisa langsung mencoba lagi dengan kamera yang masih aktif.
+      const embedding = mode === "in" ? await validateFaceFrame(canvas) : null;
       setFrozenPreview(dataUrl);
 
       // convert to blob
@@ -275,15 +390,37 @@ export default function AttendancePage() {
       if (!selfieUrlVal) throw new Error("Server tidak mengembalikan URL foto.");
 
       const site = siteId || String(selectedSiteId ?? sites[0]?.id ?? "");
-      const alreadyCheckedIn = hasActiveSession;
-      if (alreadyCheckedIn) {
-        // Absen Pulang / Selesai Shift
-        await apiFetch("/api/attendance/check-out", { method: "POST" });
-        setCheckInNotice("Check-out tercatat. Shift selesai.");
+
+      if (mode === "out") {
+        if (!hasActiveSession) {
+          throw new Error("Absen keluar hanya tersedia setelah absen masuk.");
+        }
+        await apiFetch("/api/attendance/check-out", {
+          method: "POST",
+          body: JSON.stringify({
+            lat: loc.lat,
+            lng: loc.lng,
+            accuracyM: loc.accuracyM,
+            selfieUrl: selfieUrlVal,
+          }),
+        });
+        setCheckInNotice(
+          "Absen pulang tercatat. Tracking lokasi dihentikan dan petugas keluar dari peta.",
+        );
         setFrozenPreview(dataUrl);
+        setAbsenIntent(null);
+        stopCamera();
+        window.dispatchEvent(new Event("attendance:changed"));
         qc.invalidateQueries({ queryKey: ["attendance"] });
         return;
       }
+
+      if (hasActiveSession || hasCheckedOutToday) {
+        throw new Error("Absen masuk sudah tercatat hari ini.");
+      }
+
+      if (!Number(site)) throw new Error("Site penugasan belum tersedia. Hubungi admin.");
+      // Embedding dicocokkan dengan biometrik terdaftar di server.
       const result = await apiFetch<{ distanceM: number; isGeofenceValid: boolean; warning: string | null }>(
         "/api/attendance/check-in",
         {
@@ -295,15 +432,23 @@ export default function AttendancePage() {
             accuracyM: loc.accuracyM,
             biometricConsent: locationConsent,
             selfieUrl: selfieUrlVal,
+            faceEmbedding: embedding,
           }),
         },
       );
       setCheckInNotice(result.warning || `Check-in tercatat (${result.distanceM}m dari pusat site).`);
       setFrozenPreview(dataUrl);
+      setAbsenIntent(null);
+      stopCamera();
+      // Sinkronkan hook tracking agar lokasi langsung dikirim selama shift.
+      window.dispatchEvent(new Event("attendance:changed"));
       qc.invalidateQueries({ queryKey: ["attendance"] });
     } catch (error) {
       setCheckInError(error instanceof Error ? error.message : "Gagal check-in");
       setFrozenPreview(null);
+      // Overlay kamera menutupi pesan error di halaman: tutup kamera supaya
+      // pesan terlihat, pengguna bisa membuka kembali untuk mencoba lagi.
+      stopCamera();
     } finally {
       setInlineBusy(false);
     }
@@ -313,6 +458,7 @@ export default function AttendancePage() {
     const file = event.target.files?.[0];
     if (!file) return;
     setSelfieError(null);
+    setFaceEmbedding(null);
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       setSelfieError("Gunakan foto berformat JPG, PNG, atau WEBP.");
       event.target.value = "";
@@ -326,6 +472,27 @@ export default function AttendancePage() {
 
     setSelfieUploading(true);
     try {
+      // Hitung embedding wajah dari foto untuk verifikasi server.
+      const imageUrl = URL.createObjectURL(file);
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("Gagal membaca foto."));
+          el.src = imageUrl;
+        });
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Canvas tidak tersedia.");
+        ctx.drawImage(img, 0, 0);
+        const embedding = await validateFaceFrame(canvas);
+        setFaceEmbedding(embedding);
+      } finally {
+        URL.revokeObjectURL(imageUrl);
+      }
+
       const formData = new FormData();
       formData.append("photos", file);
       const result = await apiFetch<{ urls: string[] }>("/api/uploads", {
@@ -337,8 +504,10 @@ export default function AttendancePage() {
       }
       setSelfieUrl(result.urls[0]);
     } catch (error) {
+      setSelfieUrl(null);
+      setFaceEmbedding(null);
       setSelfieError(
-        error instanceof Error ? error.message : "Gagal mengunggah foto wajah.",
+        error instanceof Error ? error.message : "Gagal memproses foto wajah.",
       );
     } finally {
       setSelfieUploading(false);
@@ -351,11 +520,15 @@ export default function AttendancePage() {
     setSelfieUrl(null);
     setSelfieError(null);
     setCheckInError(null);
+    setFaceEmbedding(null);
   };
 
   useEffect(() => {
     if (!IS_ANDROID_BUILD) return;
-    void startCamera();
+    // Kamera tidak lagi dibuka otomatis penuh saat halaman dimuat; pengguna
+    // menekan tombol Face ID agar tidak terkejut oleh overlay full screen.
+    if (!deviceLocation && !locationLoading) void captureLocation();
+    void preloadFaceModels();
     return () => stopCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -383,13 +556,23 @@ export default function AttendancePage() {
   // Log absensi MILIK USER INI untuk HARI INI. Endpoint /api/attendance
   // mengembalikan log semua user, jadi kita harus memfilternya sendiri agar
   // tombol "Absen Pulang" muncul untuk user yang sudah check-in.
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const myTodayLog = (data?.logs || []).find(
-    (log) => log.user_id === user?.id && log.attendance_date === todayStr,
-  );
-  // Sesi aktif = sudah check-in tapi belum check-out.
-  const hasActiveSession = Boolean(myTodayLog?.check_in_at && !myTodayLog?.check_out_at);
-  const hasCheckedOutToday = Boolean(myTodayLog?.check_in_at && myTodayLog?.check_out_at);
+  // Tanggal memakai WIB (bukan UTC) dan sesi shift malam kemarin ikut dihitung.
+  const todayStr = jakartaDateIso();
+  const {
+    log: myTodayLog,
+    hasActiveSession,
+    hasCheckedOutToday,
+  } = findMyAttendance(data?.logs, user?.id);
+
+  // Deep-link dari Beranda/Peta: /dashboard/attendance?absen=in|out.
+  // Hanya menandai niat absen; kamera tetap dibuka lewat tombol Face ID
+  // agar halaman tidak langsung memicu kamera penuh saat dimuat.
+  useEffect(() => {
+    if (!IS_ANDROID_BUILD) return;
+    if (absenParam !== "in" && absenParam !== "out") return;
+    setAbsenIntent(absenParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [absenParam]);
 
   const { data: shiftsData } = useQuery({
     queryKey: ["shifts-for-attendance", selectedCompanyId],
@@ -411,7 +594,7 @@ export default function AttendancePage() {
   const myTodayRoster = (shiftsData?.rosters || []).find(
     (r) =>
       r.user_id === user?.id &&
-      r.roster_date === new Date().toISOString().slice(0, 10),
+      r.roster_date === todayStr,
   );
 
   const checkInMutation = useMutation({
@@ -421,6 +604,9 @@ export default function AttendancePage() {
       }
       if (!selfieUrl) {
         return Promise.reject(new Error("Foto wajah belum diambil dari kamera."));
+      }
+      if (!faceEmbedding || faceEmbedding.length !== 128) {
+        return Promise.reject(new Error("Wajah belum terdeteksi pada foto. Ulangi pengambilan foto."));
       }
       return apiFetch<{
         distanceM: number;
@@ -435,6 +621,7 @@ export default function AttendancePage() {
           accuracyM: deviceLocation.accuracyM,
           biometricConsent: locationConsent,
           selfieUrl,
+          faceEmbedding,
         }),
       });
     },
@@ -513,7 +700,37 @@ export default function AttendancePage() {
     return { d: label, status: "Libur", tone: "red" };
   });
 
-  const canApprove = user && ["super_admin", "company_admin", "supervisor"].includes(user.role);
+  const canApprove = Boolean(user && can("attendance.approve"));
+
+  const faceMode = absenIntent ?? (hasActiveSession ? "out" : "in");
+  const faceActionLabel = faceMode === "out" ? "Absen Keluar" : "Absen Masuk";
+  const faceBlocked =
+    faceMode === "out" ? !hasActiveSession : hasActiveSession || hasCheckedOutToday;
+  const faceReady = faceStatus === "detected" && !inlineBusy && !faceBlocked;
+  const faceHint =
+    faceStatus === "loading"
+      ? "Menyiapkan Face ID…"
+      : faceStatus === "detected"
+        ? "Wajah terdeteksi — siap absen."
+        : faceStatus === "multiple"
+          ? "Lebih dari satu wajah terdeteksi. Pastikan hanya Anda di depan kamera."
+          : faceStatus === "error"
+            ? "Face ID tidak dapat dimuat. Periksa izin kamera lalu coba lagi."
+            : faceStatus === "no-face"
+              ? "Posisikan wajah di dalam bingkai oval dan hadap ke kamera."
+              : "Membuka kamera…";
+  const faceChipLabel =
+    faceStatus === "detected"
+      ? "Face ID Aktif"
+      : faceStatus === "loading"
+        ? "Memuat Face ID"
+        : faceStatus === "multiple"
+          ? "2+ Wajah"
+          : faceStatus === "error"
+            ? "Kamera Bermasalah"
+            : faceStatus === "no-face"
+              ? "Mencari Wajah"
+              : "Face ID";
 
   return (    <div className="space-y-6">
       {IS_ANDROID_BUILD ? (
@@ -524,7 +741,7 @@ export default function AttendancePage() {
               type="button"
               className="lp-attendance-back"
               aria-label="Kembali"
-              onClick={() => navigate("/dashboard")}
+              onClick={() => navigate(MENU_HOME_PATH)}
             >
               <ArrowLeft aria-hidden="true" />
             </button>
@@ -557,29 +774,133 @@ export default function AttendancePage() {
             </div>
           </div>
 
-          {/* Viewfinder kamera (live inline) */}
-          <div className="lp-attendance-camera">
-            {frozenPreview ? (
-              <img src={frozenPreview} alt="Foto terkunci" className="lp-attendance-frozen" />
-            ) : (
-              <video ref={videoRef} className="lp-attendance-video" autoPlay muted playsInline />
-            )}
-            <canvas ref={canvasRef} style={{ display: "none" }} />
-            <div className="lp-attendance-scan-frame">
-              <span className="lp-attendance-scan-corner tl" />
-              <span className="lp-attendance-scan-corner tr" />
-              <span className="lp-attendance-scan-corner bl" />
-              <span className="lp-attendance-scan-corner br" />
-            </div>
-            <span className="lp-attendance-verified">
-              {frozenPreview ? "Foto & GPS Terkunci ✓" : "Wajah Terverifikasi"}
-            </span>
-            {deviceLocation && (
-              <span className="lp-attendance-gps-overlay">
-                {deviceLocation.lat.toFixed(6)}, {deviceLocation.lng.toFixed(6)} · Akurasi ±{Math.round(deviceLocation.accuracyM ?? 0)}m
+          {/* Face ID: kamera absen full screen dengan deteksi wajah */}
+          <div className="lp-attendance-faceid">
+            <div className="lp-attendance-faceid-head">
+              <span className="lp-attendance-faceid-icon" aria-hidden="true">
+                <Camera />
               </span>
-            )}
+              <div>
+                <strong>Face ID Absensi</strong>
+                <small>Kamera full screen + deteksi wajah langsung</small>
+              </div>
+              <span className="lp-attendance-faceid-badge">AKTIF</span>
+            </div>
+            <p className="lp-attendance-faceid-note">
+              Kamera akan terbuka penuh. Posisikan wajah di dalam bingkai oval; tombol absen
+              aktif otomatis setelah wajah terdeteksi.
+            </p>
+            <button
+              type="button"
+              className="lp-attendance-faceid-btn"
+              onClick={() => void startCamera()}
+            >
+              <Camera aria-hidden="true" />
+              <span>Buka Kamera Face ID</span>
+            </button>
           </div>
+
+          {cameraActive || frozenPreview ? (
+            <div
+              className="lp-face-fullscreen"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Kamera Face ID absensi"
+            >
+              {frozenPreview ? (
+                <img
+                  src={frozenPreview}
+                  alt="Foto absensi terkunci"
+                  className="lp-face-fullscreen-media is-frozen"
+                />
+              ) : (
+                <video
+                  ref={videoRef}
+                  className="lp-face-fullscreen-media"
+                  autoPlay
+                  muted
+                  playsInline
+                />
+              )}
+              <canvas ref={canvasRef} style={{ display: "none" }} />
+              <div className="lp-face-overlay">
+                <div className="lp-face-top">
+                  <button
+                    type="button"
+                    className="lp-face-close"
+                    onClick={closeFaceOverlay}
+                    aria-label="Tutup kamera Face ID"
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                  <span className={`lp-face-chip is-${faceStatus}`}>
+                    <Camera aria-hidden="true" />
+                    {frozenPreview ? "Foto Terkunci" : faceChipLabel}
+                  </span>
+                </div>
+
+                <div className="lp-face-guide-wrap">
+                  {!frozenPreview ? (
+                    <div className={`lp-face-oval is-${faceStatus}`} aria-hidden="true" />
+                  ) : (
+                    <div className="lp-face-verified-mark" aria-hidden="true">
+                      <Check />
+                    </div>
+                  )}
+                  <p className={`lp-face-hint is-${frozenPreview ? "detected" : faceStatus}`}>
+                    {frozenPreview ? "Foto & GPS terkunci. Absensi berhasil diproses." : faceHint}
+                  </p>
+                  {frozenPreview && checkInNotice ? (
+                    <p className="lp-face-notice">{checkInNotice}</p>
+                  ) : null}
+                </div>
+
+                <div className="lp-face-bottom">
+                  <p className="lp-face-location">
+                    {deviceLocation
+                      ? `${deviceLocation.lat.toFixed(6)}, ${deviceLocation.lng.toFixed(6)} · ±${Math.round(deviceLocation.accuracyM ?? 0)}m`
+                      : "Mengambil lokasi GPS…"}
+                  </p>
+                  {frozenPreview ? (
+                    <div className="lp-face-actions">
+                      <button
+                        type="button"
+                        className="is-secondary"
+                        onClick={() => void startCamera()}
+                      >
+                        Ulangi
+                      </button>
+                      <button type="button" onClick={closeFaceOverlay}>
+                        Selesai
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="lp-face-shutter"
+                      disabled={!faceReady}
+                      onClick={() => void handleInlineCheckIn(faceMode)}
+                    >
+                      {inlineBusy
+                        ? "Memproses…"
+                        : faceBlocked
+                          ? faceMode === "out"
+                            ? "Belum Absen Masuk"
+                            : "Sudah Absen Hari Ini"
+                          : `Ambil & ${faceActionLabel}`}
+                    </button>
+                  )}
+                  {!frozenPreview && faceBlocked ? (
+                    <p className="lp-face-blocked">
+                      {faceMode === "out"
+                        ? "Absen keluar tersedia setelah absen masuk."
+                        : "Absensi masuk hari ini sudah tercatat."}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           {/* Consent UU PDP */}
           <label className="lp-attendance-consent">
@@ -600,9 +921,8 @@ export default function AttendancePage() {
                     hour: "2-digit",
                     minute: "2-digit",
                     timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
-                  }) + " " + timezone
-                : "06:54 WIB"}{" "}
-              (Tepat Waktu)
+                  }) + " " + timezone + (myTodayLog.status === "terlambat" ? " (Terlambat)" : " (Tepat Waktu)")
+                : "-"}
             </span>
             <span className="lp-attendance-badge">
               {hasCheckedOutToday
@@ -620,21 +940,49 @@ export default function AttendancePage() {
           {checkInNotice ? <p className="lp-attendance-notice" role="status">{checkInNotice}</p> : null}
           {checkInError ? <p className="lp-attendance-error" role="alert">{checkInError}</p> : null}
 
-          {/* Aksi */}
-          <button
-            type="button"
-            className="lp-attendance-btn-primary"
-            onClick={() => void handleInlineCheckIn()}
-            disabled={inlineBusy || hasCheckedOutToday}
-          >
-            {inlineBusy
-              ? "Memproses..."
-              : hasCheckedOutToday
-                ? "Absensi Selesai Hari Ini"
-                : hasActiveSession
-                  ? "Absen Pulang / Selesai Shift"
-                  : "Absen Masuk"}
-          </button>
+          {/* Aksi: absen masuk dan keluar dipisah */}
+          <div className="lp-attendance-dual">
+            <button
+              type="button"
+              className="lp-attendance-btn-in"
+              onClick={() => {
+                setAbsenIntent("in");
+                void startCamera();
+              }}
+              disabled={inlineBusy || hasActiveSession || hasCheckedOutToday}
+              aria-describedby="absen-masuk-hint"
+            >
+              <span className="lp-attendance-dual-title">
+                {inlineBusy && absenIntent === "in" ? "Memproses…" : "Absen Masuk"}
+              </span>
+              <span id="absen-masuk-hint" className="lp-attendance-dual-hint">
+                {hasActiveSession || hasCheckedOutToday
+                  ? "Sudah absen masuk hari ini"
+                  : "Aktif · verifikasi wajah"}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="lp-attendance-btn-out"
+              onClick={() => {
+                setAbsenIntent("out");
+                void startCamera();
+              }}
+              disabled={inlineBusy || !hasActiveSession}
+              aria-describedby="absen-keluar-hint"
+            >
+              <span className="lp-attendance-dual-title">
+                {inlineBusy && absenIntent === "out" ? "Memproses…" : "Absen Keluar"}
+              </span>
+              <span id="absen-keluar-hint" className="lp-attendance-dual-hint">
+                {hasCheckedOutToday
+                  ? "Absensi hari ini selesai"
+                  : hasActiveSession
+                    ? "Aktif · bisa di mana saja"
+                    : "Belum absen masuk"}
+              </span>
+            </button>
+          </div>
           <button
             type="button"
             className="lp-attendance-btn-secondary"
@@ -670,7 +1018,7 @@ export default function AttendancePage() {
               Absensi memakai koordinat GPS asli dan foto wajah dari kamera perangkat, berikut validasi radius site serta audit koreksi supervisor.
             </p>
           </div>
-        {user?.role !== "client" &&
+        {can("attendance.self") &&
           (IS_ANDROID_BUILD ? (
             <AndroidActions
               className="w-full"
@@ -876,7 +1224,7 @@ export default function AttendancePage() {
         description={
           IS_ANDROID_BUILD
             ? "GPS + foto wajah dari perangkat."
-            : "Koordinat dan foto wajah diambil langsung dari perangkat. Foto disimpan sebagai bukti, tanpa pencocokan biometrik."
+            : "Koordinat dan foto wajah diambil langsung dari perangkat. Wajah diverifikasi terhadap data biometrik yang terdaftar sebelum absensi dicatat."
         }
       >
         <div className="space-y-4 text-sm">
@@ -966,7 +1314,7 @@ export default function AttendancePage() {
               <p className="mt-2 text-[var(--lp-ink-soft)]">
                 {IS_ANDROID_BUILD
                   ? "Ambil foto wajah sebagai bukti kehadiran."
-                  : "Petugas mengambil foto wajahnya sendiri saat check-in. Foto hanya dipakai sebagai bukti kehadiran."}
+                  : "Petugas mengambil foto wajahnya sendiri saat check-in. Foto diverifikasi terhadap biometrik terdaftar."}
               </p>
             )}
             {selfieError && (

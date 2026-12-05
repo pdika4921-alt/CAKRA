@@ -3,10 +3,9 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  ChartColumn,
-  FileText,
-  House,
+  LayoutGrid,
   LogOut,
+  Map as MapIcon,
   Menu,
   User,
   X,
@@ -15,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS } from "@/lib/dashboard-nav";
+import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS, canSeeNavItem } from "@/lib/dashboard-nav";
 import { ROLE_LABELS, type IndonesiaTimezone } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { triggerSosFromDevice } from "@/lib/sos";
@@ -24,6 +23,7 @@ import {
   useApprovalAlerts,
   useApprovalSummary,
 } from "@/lib/use-approval-summary";
+import { useGuardTracking } from "@/lib/use-guard-tracking";
 import { useSosAlarmSound } from "@/lib/use-sos-alarm";
 import { useWs } from "@/lib/ws-context";
 
@@ -69,9 +69,8 @@ function formatHeaderClock(date: Date, tz: IndonesiaTimezone) {
 }
 
 const ANDROID_TABS = [
-  { to: "/dashboard", label: "Home", icon: House },
-  { to: "/dashboard/summary", label: "Dashboard", icon: ChartColumn },
-  { to: "/dashboard/reports", label: "Laporan", icon: FileText },
+  { to: "/dashboard", label: "Peta", icon: MapIcon },
+  { to: "/dashboard/beranda", label: "Beranda", icon: LayoutGrid },
   { to: "/dashboard/profile", label: "Profil", icon: User },
 ] as const;
 
@@ -87,13 +86,13 @@ export default function DashboardLayout() {
     timezone,
     setTimezone,
     logout,
+    can,
   } = useAuth();
   const {
     connected,
     lastEvent,
     activeSosBanner,
     sosAlarm,
-    dismissSosBanner,
     setSosAlarmStatus,
   } = useWs();
   const qc = useQueryClient();
@@ -109,12 +108,14 @@ export default function DashboardLayout() {
   const isApprovalPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/approval";
   const isShiftPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/shifts";
   const isDashboardPage = IS_ANDROID_BUILD && location.pathname === "/dashboard";
-  const isLightTabBackground = IS_ANDROID_BUILD && !isDashboardPage;
+  const isBerandaPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/beranda";
+  const isLightTabBackground = isBerandaPage;
   const isReportsPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/reports";
   const isSummaryPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/summary";
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sosLoading, setSosLoading] = useState(false);
   const [sosRespondLoading, setSosRespondLoading] = useState(false);
+  const [sosRespondError, setSosRespondError] = useState<string | null>(null);
   const [quickSosError, setQuickSosError] = useState<string | null>(null);
   const [androidNow, setAndroidNow] = useState(() => new Date());
 
@@ -124,10 +125,32 @@ export default function DashboardLayout() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const canRespondSos = ["super_admin", "company_admin", "supervisor"].includes(
-    user?.role ?? "",
+  const canRespondSos = can("sos.respond");
+  // Popup wajib respons hanya untuk peran yang berwenang merespon dan saat SOS
+  // masih aktif. Peran lain (mis. petugas) tetap melihat banner agar tidak
+  // terhalang saat harus melaporkan keadaan darurat lain.
+  const sosNeedsResponse = Boolean(
+    canRespondSos && activeSosBanner && activeSosBanner.status === "active",
   );
+  // Bersihkan pesan gagal saat SOS berganti atau sudah tidak aktif.
+  useEffect(() => {
+    setSosRespondError(null);
+  }, [activeSosBanner?.id, activeSosBanner?.status]);
+  // Kunci gulir latar selama popup wajib-respons tampil agar isi halaman di
+  // belakangnya tidak ikut bergeser.
+  useEffect(() => {
+    if (!sosNeedsResponse) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [sosNeedsResponse]);
   useSosAlarmSound(Boolean(sosAlarm && sosAlarm.status === "active"), sosAlarm?.id);
+  // Tracking lokasi hanya hidup selama sesi absensi aktif (setelah absen
+  // masuk sampai absen pulang). Hook ini dipasang di shell agar tetap
+  // berjalan meskipun pengguna berpindah halaman.
+  useGuardTracking();
   const approvalQuery = useApprovalSummary();
   useApprovalAlerts(
     approvalQuery.summary,
@@ -153,10 +176,11 @@ export default function DashboardLayout() {
   const drawerRef = useRef<HTMLElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
 
-  const visibleNavItems = NAV_ITEMS.filter(
-    (item) => !user || item.roles.includes(user.role),
+  const visibleNavItems = NAV_ITEMS.filter((item) =>
+    canSeeNavItem(item, user?.role ?? "", user?.permissions),
   );
-  const roleLabel = ROLE_LABELS[user?.role || ""] || user?.role || "Pengguna";
+  const roleLabel =
+    user?.role_label || user?.role_display_name || ROLE_LABELS[user?.role || ""] || user?.role || "Pengguna";
 
   const visibleSites = sites.filter(
     (s) => !selectedCompanyId || s.company_id === selectedCompanyId,
@@ -235,6 +259,7 @@ export default function DashboardLayout() {
   const handleRespondSos = async () => {
     if (!activeSosBanner || !canRespondSos) return;
     setSosRespondLoading(true);
+    setSosRespondError(null);
     try {
       await apiFetch(`/api/sos/${activeSosBanner.id}/status`, {
         method: "PATCH",
@@ -242,8 +267,14 @@ export default function DashboardLayout() {
       });
       setSosAlarmStatus(activeSosBanner.id, "acknowledged");
       navigate("/dashboard/monitoring");
-    } catch {
-      // Biarkan alarm tetap berbunyi bila respons gagal dikirim.
+    } catch (error) {
+      // Popup tetap terbuka dan alarm tetap berbunyi; tampilkan alasannya agar
+      // pengguna bisa mencoba lagi atau memeriksa koneksi.
+      setSosRespondError(
+        error instanceof Error
+          ? error.message
+          : "Respons SOS gagal dikirim. Periksa koneksi lalu coba lagi.",
+      );
     } finally {
       setSosRespondLoading(false);
     }
@@ -270,7 +301,7 @@ export default function DashboardLayout() {
     <div
       className={`lp-dashboard flex min-h-screen bg-[var(--lp-paper)] text-[var(--lp-ink)] ${
         IS_ANDROID_BUILD ? "lp-android-dashboard" : ""
-      }`}
+      } ${isBerandaPage ? "lp-android-beranda" : ""}`}
     >
       <a href="#konten-dashboard" className="lp-skip">
         Lewati ke konten dashboard
@@ -326,7 +357,7 @@ export default function DashboardLayout() {
               {user?.full_name}
             </p>
             <p className="truncate text-[var(--lp-ink-soft)]">
-              {ROLE_LABELS[user?.role || ""] || user?.role}
+              {roleLabel}
             </p>
           </div>
           <Button
@@ -422,7 +453,7 @@ export default function DashboardLayout() {
         <header
           className={`no-print sticky top-0 z-30 border-b border-[var(--lp-line)] bg-[var(--lp-surface)] px-4 py-3 lg:px-6 ${
             IS_ANDROID_BUILD ? "lp-android-header" : ""
-          } ${isSosMapPage || isChatPage || isAttendancePage || isPatrolPage || isPayrollPage || isKasbonPage || isIncidentPage || isApprovalPage || isShiftPage || isDashboardPage || isReportsPage || isSummaryPage || (IS_ANDROID_BUILD && location.pathname === "/dashboard/profile") ? "lp-android-header--hidden" : ""}`}
+          } ${isSosMapPage || isChatPage || isAttendancePage || isPatrolPage || isPayrollPage || isKasbonPage || isIncidentPage || isApprovalPage || isShiftPage || isDashboardPage || isBerandaPage || isReportsPage || isSummaryPage || (IS_ANDROID_BUILD && (location.pathname === "/dashboard/profile" || location.pathname === "/dashboard/team")) ? "lp-android-header--hidden" : ""}`}
         >
           {IS_ANDROID_BUILD ? (
             <div className="lp-android-header-row">
@@ -589,7 +620,7 @@ export default function DashboardLayout() {
                   <span>{connected ? "Tersambung" : "Menyambung"}</span>
                 </span>
 
-                {user?.role !== "client" && (
+                {can("sos.trigger") && (
                   <div className="flex flex-col items-end">
                     <Button
                       variant="destructive"
@@ -613,20 +644,76 @@ export default function DashboardLayout() {
           )}
         </header>
 
-        {IS_ANDROID_BUILD && (isDashboardPage || isSummaryPage) && (
+        {IS_ANDROID_BUILD && isSummaryPage && (
           <div className="lp-android-simple-head">
-            <h1>Dashboard</h1>
+            <h1>Statistik</h1>
           </div>
         )}
 
-        {/* Banner SOS aktif dari WebSocket */}
-        {activeSosBanner && (
+        {/* Popup SOS aktif dari WebSocket — wajib direspons untuk peran yang
+            berwenang. Tidak bisa ditutup dengan klik latar atau tombol silang:
+            satu-satunya jalan keluar adalah menekan tombol Respon. */}
+        {sosNeedsResponse && activeSosBanner ? (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="lp-sos-modal-title"
+            className={`no-print lp-sos-modal ${IS_ANDROID_BUILD ? "is-android" : ""}`}
+          >
+            <div className="lp-sos-modal-card">
+              <span className="lp-sos-modal-icon" aria-hidden="true">
+                <AlertTriangle />
+              </span>
+              <p className="lp-sos-modal-eyebrow">ALARM DARURAT</p>
+              <h2 id="lp-sos-modal-title" className="lp-sos-modal-title">
+                SOS Belum Direspon
+              </h2>
+              <p className="lp-sos-modal-meta">
+                {activeSosBanner.ticket_no ? `${activeSosBanner.ticket_no} · ` : ""}
+                Lv {activeSosBanner.escalation_level}
+              </p>
+              <dl className="lp-sos-modal-info">
+                <div>
+                  <dt>Petugas</dt>
+                  <dd>{activeSosBanner.guard_name}</dd>
+                </div>
+                <div>
+                  <dt>Lokasi</dt>
+                  <dd>{activeSosBanner.site_name}</dd>
+                </div>
+                {activeSosBanner.note ? (
+                  <div>
+                    <dt>Catatan</dt>
+                    <dd>{activeSosBanner.note}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              <p className="lp-sos-modal-hint">
+                Alarm akan terus berbunyi sampai Anda menekan tombol Respon.
+              </p>
+              {sosRespondError ? (
+                <p className="lp-sos-modal-error" role="alert">
+                  {sosRespondError}
+                </p>
+              ) : null}
+              <div className="lp-sos-modal-actions">
+                <button
+                  type="button"
+                  className="lp-sos-modal-primary"
+                  onClick={handleRespondSos}
+                  disabled={sosRespondLoading}
+                >
+                  <AlertTriangle aria-hidden="true" />
+                  <span>{sosRespondLoading ? "Merespon…" : "Respon"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : activeSosBanner ? (
           <div
             role="alert"
             className={`no-print flex flex-wrap items-center justify-between gap-3 border-b border-[var(--lp-alert)] bg-[var(--lp-alert)] text-[var(--lp-surface)] ${
-              IS_ANDROID_BUILD
-                ? "lp-android-sos-banner"
-                : "px-6 py-3 text-sm"
+              IS_ANDROID_BUILD ? "lp-android-sos-banner" : "px-6 py-3 text-sm"
             }`}
           >
             <div className="flex items-center gap-3">
@@ -641,55 +728,48 @@ export default function DashboardLayout() {
                 </strong>{" "}
                 — {activeSosBanner.guard_name} di {activeSosBanner.site_name}
                 {activeSosBanner.note ? ` · ${activeSosBanner.note}` : ""}
-                {activeSosBanner.status === "active" ? (
-                  <p className="mt-1 opacity-90">
-                    {IS_ANDROID_BUILD
-                      ? "Alarm berhenti setelah direspon."
-                      : "Bunyi alarm berhenti setelah SOS direspon."}
-                  </p>
-                ) : null}
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {canRespondSos && activeSosBanner.status === "active" && (
-                <Button
-                  size="sm"
-                  onClick={handleRespondSos}
-                  disabled={sosRespondLoading}
-                >
-                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {sosRespondLoading
-                      ? "Merespon..."
-                      : IS_ANDROID_BUILD
-                        ? "Respon"
-                        : "Respon SOS"}
-                  </span>
-                </Button>
-              )}
-              <Link to="/dashboard/monitoring">
-                <Button size="sm" variant="secondary">
-                  {IS_ANDROID_BUILD ? "Buka Peta" : "Tangani di peta live"}
-                </Button>
-              </Link>
-              <button
-                type="button"
-                onClick={dismissSosBanner}
-                className="cursor-pointer rounded p-1 hover:bg-[var(--lp-alert-ink)]"
-                aria-label="Tutup banner SOS"
+              {/* Tombol nyata (bukan <a><button>) agar selalu bisa diketuk.
+                  Jika sudah di peta SOS, tombol memfokuskan lokasi SOS
+                  alih-alih navigasi ke halaman yang sama (dulu tidak bereaksi). */}
+              <Button
+                size="sm"
+                variant="secondary"
+                className="lp-sos-banner-action"
+                onClick={() => {
+                  const id = activeSosBanner.id;
+                  if (location.pathname === "/dashboard/monitoring") {
+                    window.dispatchEvent(new CustomEvent("sos:focus", { detail: { id } }));
+                    return;
+                  }
+                  try {
+                    sessionStorage.setItem("lp-sos-focus", String(id));
+                  } catch {
+                    // Tanpa storage: peta tetap terbuka, hanya tanpa fokus otomatis.
+                  }
+                  navigate("/dashboard/monitoring");
+                }}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+                {location.pathname === "/dashboard/monitoring"
+                  ? "Lihat Lokasi SOS"
+                  : IS_ANDROID_BUILD
+                    ? "Buka Peta"
+                    : "Tangani di peta live"}
+              </Button>
             </div>
           </div>
-        )}
+        ) : null}
 
         <main
           key={location.pathname}
           id="konten-dashboard"
           tabIndex={-1}
           className={`flex-1 ${IS_ANDROID_BUILD ? "lp-android-main" : "p-4 lg:p-6"} ${
-            IS_ANDROID_BUILD && location.pathname === "/dashboard" ? "lp-android-main--home" : ""
+            IS_ANDROID_BUILD && location.pathname === "/dashboard" ? "lp-android-main--home lp-android-main--map" : ""
+          } ${
+            isBerandaPage ? "lp-android-main--beranda" : ""
           } ${
             IS_ANDROID_BUILD && (location.pathname === "/dashboard/monitoring" || location.pathname === "/dashboard/chat" || location.pathname === "/dashboard/attendance" || location.pathname === "/dashboard/patrols" || location.pathname === "/dashboard/payroll" || location.pathname === "/dashboard/kasbon" || location.pathname === "/dashboard/incidents")
               ? `lp-android-main--sos ${location.pathname === "/dashboard/attendance" || location.pathname === "/dashboard/incidents" || location.pathname === "/dashboard/patrols" || location.pathname === "/dashboard/payroll" || location.pathname === "/dashboard/kasbon" ? "lp-android-main--scroll" : ""}`
@@ -701,26 +781,37 @@ export default function DashboardLayout() {
 
         {IS_ANDROID_BUILD ? (
           <nav
-            className={`lp-android-tabbar ${isLightTabBackground ? "lp-android-tabbar--light" : ""}`}
+            className={`lp-android-tabbar ${isLightTabBackground ? "lp-android-tabbar--light" : ""} ${
+              location.pathname === "/dashboard" ? "lp-android-tabbar--map" : ""
+            }`}
             aria-label="Navigasi utama APK"
           >
             {ANDROID_TABS.map((tab) => {
               const Icon = tab.icon;
-              // Sub-menu dibuka dari menu Home, jadi tab Home tetap aktif.
+              const berandaSubpages = [
+                "beranda",
+                "attendance",
+                "patrols",
+                "incidents",
+                "approval",
+                "reports",
+                "chat",
+                "shifts",
+                "payroll",
+                "kasbon",
+                "settings",
+                "summary",
+                "team",
+              ];
               const active =
                 tab.to === "/dashboard"
                   ? location.pathname === "/dashboard" ||
-                    location.pathname === "/dashboard/monitoring" ||
-                    location.pathname === "/dashboard/chat" ||
-                    location.pathname === "/dashboard/attendance" ||
-                    location.pathname === "/dashboard/patrols" ||
-                    location.pathname === "/dashboard/incidents" ||
-                    location.pathname === "/dashboard/shifts" ||
-                    location.pathname === "/dashboard/payroll" ||
-                    location.pathname === "/dashboard/kasbon" ||
-                    location.pathname === "/dashboard/approval" ||
-                    location.pathname === "/dashboard/settings"
-                  : location.pathname === tab.to;
+                    location.pathname === "/dashboard/monitoring"
+                  : tab.to === "/dashboard/beranda"
+                    ? berandaSubpages.some((page) =>
+                        location.pathname.startsWith(`/dashboard/${page}`),
+                      )
+                    : location.pathname === tab.to;
               return (
                 <Link
                   key={tab.to}
@@ -733,7 +824,7 @@ export default function DashboardLayout() {
                     <Icon aria-hidden="true" />
                   </span>
                   <span className="lp-android-tab-label">{tab.label}</span>
-                  {tab.to === "/dashboard" && approvalQuery.summary.total > 0 ? (
+                  {tab.to === "/dashboard/beranda" && approvalQuery.summary.total > 0 ? (
                     <span
                       className="lp-android-tab-badge"
                       aria-label={`${approvalQuery.summary.total} approval menunggu`}
