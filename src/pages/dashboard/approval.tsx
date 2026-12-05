@@ -20,7 +20,8 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { MENU_HOME_PATH } from "@/lib/platform";
+import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import { formatTimestampTz } from "@/lib/format";
@@ -408,8 +409,21 @@ export default function ApprovalPage() {
   }
 
   return (
-    <div className="lp-approval-page space-y-4 p-3 pb-24">
-      {/* Header */}
+    <>
+      {IS_ANDROID_BUILD ? (
+        <AndroidTopBar
+          title="Approval / Persetujuan"
+          subtitle="Semua pengajuan tim dalam satu menu"
+          actions={
+            <span className="lp-topbar-pill" aria-label={`${totalPending} pengajuan menunggu`}>
+                <strong>{totalPending}</strong> menunggu
+              </span>
+          }
+        />
+      ) : null}
+    <div className={`lp-approval-page space-y-4 pb-24 ${IS_ANDROID_BUILD ? "" : "p-3"}`}>
+      {/* Header (web) */}
+      {!IS_ANDROID_BUILD ? (
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -428,6 +442,7 @@ export default function ApprovalPage() {
           <div className="text-[10px] font-medium text-[var(--lp-alert-ink)]">menunggu</div>
         </div>
       </div>
+      ) : null}
 
       {/* Kategori */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -1029,5 +1044,6 @@ export default function ApprovalPage() {
 
       <p className="pt-2 text-center text-xs text-[var(--lp-ink-soft)]">Cakra Guard™</p>
     </div>
+    </>
   );
 }

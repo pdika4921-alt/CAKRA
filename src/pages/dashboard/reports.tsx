@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth-context";
 import { downloadPdf } from "@/lib/file-export";
 import { formatRupiah, formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { createReportPdf, type ReportPdfSection } from "@/lib/report-pdf";
 
 interface AttendanceLog {
@@ -291,7 +292,26 @@ export default function ReportsPage() {
   };
 
   return <div className={IS_ANDROID_BUILD ? "lp-reports-shell pb-28" : "space-y-4 pb-28"}>
-    <div className="lp-reports-toolbar"><div><h1>{reportTitle}</h1><p>Rekapan {MODE_LABELS[mode].toLowerCase()} site</p></div><div className="lp-report-actions"><Button variant="outline" size="sm" onClick={() => void downloadReportPdf()} disabled={downloading !== null}><FileText /> {downloading === "pdf" ? "Menyiapkan..." : "Unduh / Cetak PDF"}</Button></div></div>
+    {IS_ANDROID_BUILD ? (
+      <AndroidTopBar
+        title={reportTitle}
+        subtitle={`Rekapan ${MODE_LABELS[mode].toLowerCase()} site`}
+        actions={
+          <button
+            type="button"
+            className="lp-topbar-action"
+            onClick={() => void downloadReportPdf()}
+            disabled={downloading !== null}
+            aria-label="Unduh atau cetak laporan PDF"
+          >
+            <FileText aria-hidden="true" />
+            <span>{downloading === "pdf" ? "Menyiapkan…" : "PDF"}</span>
+          </button>
+        }
+      />
+    ) : (
+      <div className="lp-reports-toolbar"><div><h1>{reportTitle}</h1><p>Rekapan {MODE_LABELS[mode].toLowerCase()} site</p></div><div className="lp-report-actions"><Button variant="outline" size="sm" onClick={() => void downloadReportPdf()} disabled={downloading !== null}><FileText /> {downloading === "pdf" ? "Menyiapkan..." : "Unduh / Cetak PDF"}</Button></div></div>
+    )}
     {downloadState ? <p className={`lp-download-note lp-download-note--${downloadState.tone}`} role="status">{downloadState.message}</p> : null}
     <section className="lp-report-type-toggle"><button className={reportType === "operational" ? "active" : ""} onClick={() => setReportType("operational")}>Operasional</button><button className={reportType === "payroll" ? "active" : ""} onClick={() => setReportType("payroll")}>Payroll &amp; Kasbon</button></section>
     <section className="lp-reports-controls"><div className="lp-reports-toggle"><button className={mode === "daily" ? "active" : ""} onClick={() => setMode("daily")}>Harian</button><button className={mode === "weekly" ? "active" : ""} onClick={() => setMode("weekly")}>Mingguan</button><button className={mode === "monthly" ? "active" : ""} onClick={() => setMode("monthly")}>Bulanan</button></div><Input type={mode === "monthly" ? "month" : "date"} value={mode === "monthly" ? selectedMonth : selectedDate} onChange={(e) => mode === "monthly" ? setSelectedMonth(e.target.value) : setSelectedDate(e.target.value)} /></section>

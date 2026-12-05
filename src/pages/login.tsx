@@ -479,12 +479,15 @@ export default function LoginPage() {
               aria-expanded={csOpen}
               onClick={() => setCsOpen((value) => !value)}
             >
-              <Headset aria-hidden="true" />
-              Contact CS
+              <span className="lp-login-cs-icon" aria-hidden="true">
+                <Headset />
+              </span>
+              Bantuan CS
             </button>
             {csOpen ? (
               <div className="lp-login-cs-note" role="status">
-                Untuk bantuan akses, hubungi admin perusahaan atau super admin Anda.
+                <strong>Butuh bantuan login?</strong>
+                Hubungi admin perusahaan atau super admin Anda untuk reset akses.
               </div>
             ) : null}
           </div>

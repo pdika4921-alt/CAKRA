@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Database, Download, MapPin, Pencil, Play, Plus, RefreshCw, Siren, Smartphone, Trash2, UserCheck, X } from "lucide-react";
+import { BellRing, Check, Database, Download, MapPin, Pencil, Play, Plus, RefreshCw, ScrollText, Settings as SettingsIcon, ShieldCheck, Siren, Smartphone, Trash2, UserCheck, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -14,7 +14,6 @@ import {
 } from "@/components/dashboard/android-compact";
 import {
   AndroidActions,
-  AndroidToggleRow,
   type AndroidActionItem,
 } from "@/components/dashboard/android-controls";
 import { apiFetch } from "@/lib/api";
@@ -26,6 +25,7 @@ import {
 } from "@/lib/device-location";
 import { formatTimestampTz, ROLE_LABELS } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import RbacSettingsPanel from "@/pages/dashboard/rbac-settings";
 import {
   DEFAULT_SOS_ALARM_SETTINGS,
@@ -403,8 +403,20 @@ export default function SettingsPage() {
     );
   const copy = (short: string, long: string) => (IS_ANDROID_BUILD ? short : long);
 
+  const androidTabs = [
+    { id: "users", label: "Akun", hint: "Pengguna & perangkat", Icon: Users },
+    { id: "sites", label: "Site", hint: "Lokasi & geofence", Icon: MapPin },
+    { id: "audit", label: "Audit", hint: "Riwayat aktivitas", Icon: ScrollText },
+    ...(isSuperAdmin ? [{ id: "alarm", label: "Alarm", hint: "Nada SOS", Icon: BellRing }] : []),
+    ...(canManageRbac ? [{ id: "rbac", label: "Peran", hint: "Hak akses", Icon: ShieldCheck }] : []),
+  ] as const;
+  const activeAndroidTab = androidTabs.find((t) => t.id === tab) ?? androidTabs[0];
+
   return (
-    <div className="space-y-6">
+    <div className={IS_ANDROID_BUILD ? "lp-settings-page space-y-4" : "space-y-6"}>
+      {IS_ANDROID_BUILD ? (
+        <AndroidTopBar title="Pengaturan" subtitle="Panel administrasi aplikasi" />
+      ) : null}
       {actionError && (
         <div
           role="alert"
@@ -414,29 +426,35 @@ export default function SettingsPage() {
         </div>
       )}
       {IS_ANDROID_BUILD ? (
-        <AndroidPageHeader
-          title="Pengaturan"
-          description="Akun, site, audit & alarm."
-          actions={
-            <AndroidToggleRow
-              compact
-              label="Tab pengaturan"
-              options={[
-                { id: "users", label: "Akun", active: tab === "users" },
-                { id: "sites", label: "Site", active: tab === "sites" },
-                { id: "audit", label: "Audit", active: tab === "audit" },
-                ...(isSuperAdmin
-                  ? [{ id: "alarm", label: "Alarm", active: tab === "alarm" }]
-                  : []),
-                ...(canManageRbac
-                  ? [{ id: "rbac", label: "Peran", active: tab === "rbac" }]
-                  : []),
-                { id: "postgres", label: "Skema", active: tab === "postgres" },
-              ]}
-              onToggle={(id) => setTab(id as typeof tab)}
-            />
-          }
-        />
+        <>
+          <section className="lp-set-hero" aria-label="Ringkasan pengaturan">
+            <span className="lp-set-hero-ring" aria-hidden="true" />
+            <span className="lp-set-hero-icon" aria-hidden="true">
+              <SettingsIcon />
+            </span>
+            <div className="lp-set-hero-copy">
+              <small>Panel Administrasi</small>
+              <strong>{activeAndroidTab.label === "Akun" ? "Pengguna & Perangkat" : activeAndroidTab.hint}</strong>
+              <span>{user?.full_name || "Administrator"}</span>
+            </div>
+          </section>
+          <nav className="lp-set-tabs" aria-label="Bagian pengaturan">
+            {androidTabs.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={`lp-set-tab ${tab === id ? "is-active" : ""}`}
+                aria-pressed={tab === id}
+                onClick={() => setTab(id as typeof tab)}
+              >
+                <span className="lp-set-tab-icon" aria-hidden="true">
+                  <Icon />
+                </span>
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        </>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>

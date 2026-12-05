@@ -7,6 +7,9 @@
 @import "./map-theme.css";
 @import "./map-home.css";
 @import "./profile.css";
+@import "./theme-pages.css";
+@import "./topbar.css";
+@import "./pages-apk.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

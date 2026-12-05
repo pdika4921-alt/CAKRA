@@ -3,7 +3,9 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
-import { ArrowLeft, MapPin, Plus, Printer, RefreshCw, Wifi, WifiOff } from "lucide-react";
+import { ArrowLeft, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, Wifi, WifiOff } from "lucide-react";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
+import { saveAndShareFile } from "@/lib/file-export";
 import { AndroidActions, type AndroidActionItem } from "@/components/dashboard/android-controls";
 import {
   AndroidCompactCard,
@@ -150,6 +152,8 @@ export default function PatrolsPage() {
 
   useEffect(() => {
     if (newCpOpen && !cpLocation && !cpLocationLoading) void captureCheckpointLocation();
+    if (newCpOpen) setCpSiteId(String(selectedSiteId ?? sites[0]?.id ?? 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newCpOpen]);
 
   const { data } = useQuery({
@@ -270,7 +274,12 @@ export default function PatrolsPage() {
 
   // Pintasan dari Beranda admin: /dashboard/patrols?barcode=1 langsung
   // membuka form pembuatan barcode/QR checkpoint (sekali per kunjungan).
+  // APK: menu "Buat Barcode" membuka halaman kelola barcode (bukan laporan patroli).
+  const barcodeMode = IS_ANDROID_BUILD && canCreateBarcode && searchParams.get("barcode") === "1";
+  const [sharingQrId, setSharingQrId] = useState<number | null>(null);
+
   useEffect(() => {
+    if (IS_ANDROID_BUILD) return;
     if (!canCreateBarcode || searchParams.get("barcode") !== "1") return;
     if (barcodeShortcutOpenedRef.current) return;
     barcodeShortcutOpenedRef.current = true;
@@ -279,7 +288,7 @@ export default function PatrolsPage() {
 
   // QR live scanning for APK
   useEffect(() => {
-    if (!IS_ANDROID_BUILD) return;
+    if (!IS_ANDROID_BUILD || barcodeMode) return;
     let raf = 0;
     let stopped = false;
     const cps = () => (data?.checkpoints || []);
@@ -363,7 +372,7 @@ export default function PatrolsPage() {
       qrStreamRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [IS_ANDROID_BUILD, data?.checkpoints]);
+  }, [IS_ANDROID_BUILD, barcodeMode, data?.checkpoints]);
 
   const patrolStatusLabel = (status: string) =>
     status === "on_time"
@@ -407,6 +416,236 @@ export default function PatrolsPage() {
         ]
       : []),
   ];
+
+  const checkpointDialogs = (
+    <>
+      {/* Print QR Sheet Dialog */}
+      <Dialog
+        open={printQrModal}
+        onOpenChange={setPrintQrModal}
+        title="Lembar Cetak QR Checkpoint (PDF)"
+        maxWidthClass="max-w-3xl"
+      >
+        <div className="space-y-4">
+          <div className="no-print flex justify-end">
+            <Button size="sm" onClick={() => window.print()}>
+              <Printer className="h-4 w-4" />
+              <span>Cetak / Simpan PDF</span>
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            {data?.checkpoints.map((cp) => (
+              <div
+                key={cp.id}
+                className="flex items-center gap-4 rounded-lg border border-[var(--lp-line)] p-4 text-[var(--lp-ink)] bg-[var(--lp-surface)]"
+              >
+                {qrImages[cp.id] && (
+                  <img src={qrImages[cp.id]} alt={cp.code} className="h-24 w-24 shrink-0" />
+                )}
+                <div className="text-sm">
+                  <p className="font-mono font-bold text-sm">{cp.code}</p>
+                  <p className="font-semibold mt-0.5">{cp.name}</p>
+                  <p className="text-[var(--lp-ink-soft)] mt-1">{cp.site_name}</p>
+                  <p className="text-sm text-[var(--lp-ink-soft)] mt-1">
+                    Pindai menggunakan Cakra Guard
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Dialog>
+
+      {/* New Checkpoint Dialog */}
+      <Dialog
+        open={newCpOpen}
+        onOpenChange={setNewCpOpen}
+        title={IS_ANDROID_BUILD ? "Buat Barcode" : "Buat Barcode / QR Checkpoint"}
+      >
+        <div className="space-y-3 text-sm">
+          <div>
+            <label className="mb-1 block font-medium">Site</label>
+            <Select value={cpSiteId} onChange={(e) => setCpSiteId(e.target.value)}>
+              {sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block font-medium">
+                {IS_ANDROID_BUILD ? "Kode" : "Kode Checkpoint"}
+              </label>
+              <Input
+                placeholder="CP-SCBD-05"
+                value={cpCode}
+                onChange={(e) => setCpCode(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">
+                {IS_ANDROID_BUILD ? "Radius (m)" : "Radius Validasi (meter)"}
+              </label>
+              <Input
+                type="number"
+                value={cpRadius}
+                onChange={(e) => setCpRadius(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-medium">
+              {IS_ANDROID_BUILD ? "Nama" : "Nama Lokasi Checkpoint"}
+            </label>
+            <Input
+              placeholder={IS_ANDROID_BUILD ? "Contoh: Ruang Server" : "Contoh: Ruang Server Lantai 3"}
+              value={cpName}
+              onChange={(e) => setCpName(e.target.value)}
+            />
+          </div>
+          <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">
+                {IS_ANDROID_BUILD ? "GPS" : "Koordinat Checkpoint (GPS Perangkat)"}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void captureCheckpointLocation()}
+                disabled={cpLocationLoading}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {cpLocationLoading ? "Mencari..." : IS_ANDROID_BUILD ? "Ambil" : "Ambil Ulang"}
+                </span>
+              </Button>
+            </div>
+            {cpLocation ? (
+              <p className="mt-2 font-mono text-sm text-[var(--lp-ink-soft)]">
+                <MapPin className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
+                {formatDeviceLocation(cpLocation)}
+              </p>
+            ) : (
+              <p className="mt-2 text-[var(--lp-ink-soft)]">
+                {cpLocationLoading ? "Mengambil koordinat GPS..." : "Lokasi belum tersedia."}
+              </p>
+            )}
+            {locationError && (
+              <p className="mt-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
+                {locationError}
+              </p>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setNewCpOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => createCpMutation.mutate()}
+              disabled={!cpCode || !cpName || !cpLocation || createCpMutation.isPending}
+            >
+              Buat Barcode &amp; Simpan
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </>
+  );
+
+  const shareCheckpointQr = async (cp: PatrolResponse["checkpoints"][number]) => {
+    setSharingQrId(cp.id);
+    setLocationError(null);
+    try {
+      const dataUrl = await QRCode.toDataURL(
+        JSON.stringify({ code: cp.code, secret: cp.qr_secret, id: cp.id }),
+        { width: 720, margin: 2 },
+      );
+      const blob = await (await fetch(dataUrl)).blob();
+      await saveAndShareFile({
+        filename: `QR-${cp.code}.png`,
+        data: blob,
+        mime: "image/png",
+        title: `QR Checkpoint ${cp.name}`,
+      });
+    } catch (error) {
+      setLocationError(error instanceof Error ? error.message : "Gagal membagikan QR.");
+    } finally {
+      setSharingQrId(null);
+    }
+  };
+
+  if (barcodeMode) {
+    const checkpoints = data?.checkpoints || [];
+    return (
+      <div className="lp-barcode-page">
+        <AndroidTopBar
+          title="Barcode Checkpoint"
+          subtitle="Buat & bagikan QR titik patroli"
+          actions={
+            <button type="button" className="lp-topbar-action" onClick={() => setNewCpOpen(true)}>
+              <Plus aria-hidden="true" />
+              <span>Buat</span>
+            </button>
+          }
+        />
+
+        <section className="lp-barcode-summary">
+          <span className="lp-barcode-summary-icon" aria-hidden="true">
+            <QrCode />
+          </span>
+          <div>
+            <strong>{checkpoints.length} checkpoint</strong>
+            <small>Tempel QR di tiap titik. Petugas memindainya dari menu Buat Laporan Patroli.</small>
+          </div>
+        </section>
+
+        {locationError && !newCpOpen ? (
+          <p className="lp-barcode-error" role="alert">{locationError}</p>
+        ) : null}
+
+        {checkpoints.length === 0 ? (
+          <div className="lp-barcode-empty">
+            <QrCode aria-hidden="true" />
+            <p>Belum ada barcode checkpoint di site ini.</p>
+            <button type="button" className="lp-topbar-action" onClick={() => setNewCpOpen(true)}>
+              <Plus aria-hidden="true" /> Buat Barcode Pertama
+            </button>
+          </div>
+        ) : (
+          <ul className="lp-barcode-list" aria-label="Daftar barcode checkpoint">
+            {checkpoints.map((cp) => (
+              <li key={cp.id} className="lp-barcode-card">
+                <div className="lp-barcode-qr">
+                  {qrImages[cp.id] ? <img src={qrImages[cp.id]} alt={`QR ${cp.code}`} /> : <span>Memuat…</span>}
+                </div>
+                <div className="lp-barcode-info">
+                  <span className="lp-barcode-code">{cp.code}</span>
+                  <strong>{cp.name}</strong>
+                  <small>
+                    <MapPin aria-hidden="true" /> {cp.site_name} · radius {cp.radius_m} m
+                  </small>
+                  <button
+                    type="button"
+                    className="lp-barcode-share"
+                    onClick={() => void shareCheckpointQr(cp)}
+                    disabled={sharingQrId === cp.id}
+                  >
+                    <Share2 aria-hidden="true" />
+                    {sharingQrId === cp.id ? "Menyiapkan…" : "Simpan / Bagikan QR"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {checkpointDialogs}
+      </div>
+    );
+  }
 
   if (IS_ANDROID_BUILD) {
     const checkpoints = data?.checkpoints || [];
@@ -1002,140 +1241,7 @@ export default function PatrolsPage() {
         </Card>
       )}
 
-      {/* Print QR Sheet Dialog */}
-      <Dialog
-        open={printQrModal}
-        onOpenChange={setPrintQrModal}
-        title="Lembar Cetak QR Checkpoint (PDF)"
-        maxWidthClass="max-w-3xl"
-      >
-        <div className="space-y-4">
-          <div className="no-print flex justify-end">
-            <Button size="sm" onClick={() => window.print()}>
-              <Printer className="h-4 w-4" />
-              <span>Cetak / Simpan PDF</span>
-            </Button>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            {data?.checkpoints.map((cp) => (
-              <div
-                key={cp.id}
-                className="flex items-center gap-4 rounded-lg border border-[var(--lp-line)] p-4 text-[var(--lp-ink)] bg-[var(--lp-surface)]"
-              >
-                {qrImages[cp.id] && (
-                  <img src={qrImages[cp.id]} alt={cp.code} className="h-24 w-24 shrink-0" />
-                )}
-                <div className="text-sm">
-                  <p className="font-mono font-bold text-sm">{cp.code}</p>
-                  <p className="font-semibold mt-0.5">{cp.name}</p>
-                  <p className="text-[var(--lp-ink-soft)] mt-1">{cp.site_name}</p>
-                  <p className="text-sm text-[var(--lp-ink-soft)] mt-1">
-                    Pindai menggunakan Cakra Guard
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </Dialog>
-
-      {/* New Checkpoint Dialog */}
-      <Dialog
-        open={newCpOpen}
-        onOpenChange={setNewCpOpen}
-        title={IS_ANDROID_BUILD ? "Buat Barcode" : "Buat Barcode / QR Checkpoint"}
-      >
-        <div className="space-y-3 text-sm">
-          <div>
-            <label className="mb-1 block font-medium">Site</label>
-            <Select value={cpSiteId} onChange={(e) => setCpSiteId(e.target.value)}>
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block font-medium">
-                {IS_ANDROID_BUILD ? "Kode" : "Kode Checkpoint"}
-              </label>
-              <Input
-                placeholder="CP-SCBD-05"
-                value={cpCode}
-                onChange={(e) => setCpCode(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block font-medium">
-                {IS_ANDROID_BUILD ? "Radius (m)" : "Radius Validasi (meter)"}
-              </label>
-              <Input
-                type="number"
-                value={cpRadius}
-                onChange={(e) => setCpRadius(e.target.value)}
-              />
-            </div>
-          </div>
-          <div>
-            <label className="mb-1 block font-medium">
-              {IS_ANDROID_BUILD ? "Nama" : "Nama Lokasi Checkpoint"}
-            </label>
-            <Input
-              placeholder={IS_ANDROID_BUILD ? "Contoh: Ruang Server" : "Contoh: Ruang Server Lantai 3"}
-              value={cpName}
-              onChange={(e) => setCpName(e.target.value)}
-            />
-          </div>
-          <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium">
-                {IS_ANDROID_BUILD ? "GPS" : "Koordinat Checkpoint (GPS Perangkat)"}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => void captureCheckpointLocation()}
-                disabled={cpLocationLoading}
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {cpLocationLoading ? "Mencari..." : IS_ANDROID_BUILD ? "Ambil" : "Ambil Ulang"}
-                </span>
-              </Button>
-            </div>
-            {cpLocation ? (
-              <p className="mt-2 font-mono text-sm text-[var(--lp-ink-soft)]">
-                <MapPin className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
-                {formatDeviceLocation(cpLocation)}
-              </p>
-            ) : (
-              <p className="mt-2 text-[var(--lp-ink-soft)]">
-                {cpLocationLoading ? "Mengambil koordinat GPS..." : "Lokasi belum tersedia."}
-              </p>
-            )}
-            {locationError && (
-              <p className="mt-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
-                {locationError}
-              </p>
-            )}
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" size="sm" onClick={() => setNewCpOpen(false)}>
-              Batal
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => createCpMutation.mutate()}
-              disabled={!cpCode || !cpName || !cpLocation || createCpMutation.isPending}
-            >
-              Buat Barcode &amp; Simpan
-            </Button>
-          </div>
-        </div>
-      </Dialog>
+      {checkpointDialogs}
     </div>
   );
 }

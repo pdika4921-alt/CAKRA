@@ -1,0 +1,367 @@
+/* ============================================================
+   DIHASILKAN OTOMATIS dari android-dashboard.css: warna biru navy
+   pada Kasbon, Payroll, Statistik, Jadwal Shift & Pengaturan diganti
+   ke tema merah doff (token map-theme.css). Warna status
+   (hijau/kuning/merah) tidak diubah.
+   ============================================================ */
+.lp-shift-shell {
+    color: var(--pf-ink)
+}
+.lp-shift-title {
+    color: var(--pf-ink)
+}
+.lp-shift-subtitle {
+    color: var(--pf-ink-soft)
+}
+.lp-shift-btn-primary {
+    background: linear-gradient(135deg,var(--pf-matte-1) 0%,var(--pf-matte-2) 100%)
+}
+.lp-shift-btn-outline {
+    color: var(--pf-ink);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-shift-btn-ghost {
+    color: var(--pf-ink-soft);
+    background: var(--pf-page-bg);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-shift-day {
+    color: var(--pf-ink);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-shift-day.is-active {
+    background: var(--pf-matte-2);
+    border-color: var(--map-maroon-deep)
+}
+.lp-shift-legend-pill.is-blue {
+    color: var(--map-maroon);
+    background: var(--map-pink-border)
+}
+.lp-shift-section-title {
+    color: var(--pf-ink)
+}
+.lp-shift-roster-card {
+    border: 1px solid var(--map-pink-border)
+}
+.lp-shift-roster-name {
+    color: var(--pf-ink)
+}
+.lp-shift-roster-meta {
+    color: var(--pf-ink-soft)
+}
+.lp-shift-badge.is-blue {
+    color: var(--map-maroon);
+    background: var(--map-pink-border)
+}
+.lp-shift-empty {
+    color: var(--pf-ink-soft);
+    border: 1px dashed var(--map-pink-border)
+}
+.lp-shift-swap-card {
+    border: 1px solid var(--map-pink-border)
+}
+.lp-shift-swap-title {
+    color: var(--pf-ink)
+}
+.lp-payroll-shell {
+    color: var(--pf-ink);
+    background: var(--pf-page-bg)
+}
+.lp-payroll-topbar {
+    border-bottom: 1px solid var(--map-pink-border)
+}
+.lp-payroll-back {
+    color: var(--pf-ink);
+    background: var(--map-pink-tint);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-title {
+    color: var(--pf-ink)
+}
+.lp-payroll-subtitle {
+    color: var(--pf-ink-soft)
+}
+.lp-payroll-settings-btn {
+    color: var(--pf-ink);
+    background: var(--map-pink-tint);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-filter-card {
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-filter-label {
+    color: var(--pf-ink-soft)
+}
+.lp-payroll-select {
+    color: var(--pf-ink);
+    background: var(--pf-page-bg);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-add-period {
+    color: var(--map-maroon);
+    background: var(--map-pink-tint)
+}
+.lp-payroll-btn-outline {
+    color: var(--pf-ink);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-btn-solid {
+    background: linear-gradient(135deg,var(--pf-matte-1) 0%,var(--pf-matte-2) 100%)
+}
+.lp-payroll-emp-card {
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-emp-name {
+    color: var(--pf-ink)
+}
+.lp-payroll-emp-badge.is-blue {
+    color: var(--map-maroon);
+    background: var(--map-pink-border)
+}
+.lp-payroll-emp-bpjs {
+    color: var(--pf-ink-soft)
+}
+.lp-payroll-emp-toggle {
+    color: var(--pf-ink);
+    background: var(--map-pink-tint);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-emp-cell {
+    background: var(--pf-page-bg);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-emp-cell-label {
+    color: var(--pf-ink-soft)
+}
+.lp-payroll-emp-cell-value {
+    color: var(--pf-ink)
+}
+.lp-payroll-emp-cell-sub {
+    color: var(--pf-ink-soft)
+}
+.lp-payroll-input-wrap {
+    border: 1px solid var(--map-pink-border)
+}
+.lp-payroll-input-prefix {
+    color: var(--pf-ink-soft)
+}
+.lp-payroll-input-wrap input {
+    color: var(--pf-ink)
+}
+.lp-payroll-emp-footer {
+    border-top: 1px solid var(--map-pink-border)
+}
+.lp-payroll-emp-thp-label {
+    color: var(--pf-ink-soft)
+}
+.lp-payroll-emp-slip {
+    color: var(--pf-ink);
+    background: var(--map-pink-tint);
+    border: 1px solid var(--map-pink-border)
+}
+.lp-kasbon-topbar {
+    border-bottom: 1px solid var(--map-pink-border)
+}
+.lp-kasbon-topbar h1 {
+    color: var(--pf-ink)
+}
+.lp-kasbon-topbar p {
+    color: var(--pf-ink-soft)
+}
+.lp-kasbon-back {
+    border: 1px solid var(--map-pink-border);
+    color: var(--pf-ink)
+}
+.lp-kasbon-limit {
+    background: var(--pf-matte-2);
+    box-shadow: 0 8px 20px rgba(61,9,9,.14)
+}
+.lp-kasbon-limit > span {
+    color: rgba(255,255,255,.78)
+}
+.lp-kasbon-primary {
+    background: var(--pf-matte-2)
+}
+.lp-kasbon-section-head h2 {
+    color: var(--pf-ink)
+}
+.lp-kasbon-section-head p {
+    color: var(--pf-ink-soft)
+}
+.lp-kasbon-section-head > b {
+    color: var(--pf-ink);
+    background: var(--map-pink-tint)
+}
+.lp-kasbon-item {
+    border: 1px solid var(--map-pink-border)
+}
+.lp-kasbon-item-icon {
+    color: var(--pf-ink);
+    background: var(--map-pink-tint)
+}
+.lp-kasbon-item strong {
+    color: var(--pf-ink)
+}
+.lp-kasbon-empty {
+    border: 1px dashed var(--map-pink-border)
+}
+.lp-kasbon-empty h3 {
+    color: var(--pf-ink)
+}
+.lp-kasbon-empty p {
+    color: var(--pf-ink-soft)
+}
+.lp-kasbon-form label {
+    color: var(--pf-ink)
+}
+.lp-kasbon-form select, .lp-kasbon-form textarea {
+    color: var(--pf-ink)
+}
+.lp-payroll-summary-grid > div {
+    border: 1px solid var(--map-pink-border);
+    background: var(--pf-page-bg)
+}
+.lp-payroll-summary-grid strong {
+    color: var(--pf-ink)
+}
+.lp-payroll-summary-grid span {
+    color: var(--pf-ink-soft)
+}
+.lp-payroll-note {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-summary-head h1 {
+    color: var(--pf-ink)
+}
+.lp-dashboard-summary-head p {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-summary-head + .grid .rounded-xl, .lp-dashboard-summary-head ~ .grid .rounded-xl {
+    box-shadow: 0 1px 2px rgba(61,9,9,.035)
+}
+.lp-kpi-progress {
+    background: var(--map-pink-tint)
+}
+.lp-kpi-progress i {
+    background: var(--pf-matte-2)
+}
+.lp-dashboard-status-card {
+    box-shadow: 0 1px 2px rgba(61,9,9,.035)
+}
+.lp-dashboard-status-card strong {
+    color: var(--pf-ink)
+}
+.lp-dashboard-status-card span {
+    color: var(--pf-ink-soft)
+}
+.lp-operational-dashboard {
+    color: var(--pf-ink);
+    background: var(--pf-page-bg) none
+}
+.lp-dashboard-summary-head h1 {
+    color: var(--pf-ink)
+}
+.lp-dashboard-summary-head p {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-summary-head > span {
+    color: var(--map-maroon);
+    background: var(--map-pink-border);
+    border-color: var(--map-pink-border)
+}
+.lp-dashboard-hero-kpi {
+    box-shadow: 0 8px 22px rgba(61,9,9,.2)
+}
+.lp-dashboard-ring-track {
+    stroke: var(--map-pink-border)
+}
+.lp-dashboard-ring-value {
+    stroke: var(--pf-matte-1)
+}
+.lp-dashboard-ring strong {
+    color: var(--pf-ink)
+}
+.lp-dashboard-kpi-card {
+    border: 1.5px solid var(--map-pink-border);
+    box-shadow: 0 2px 5px rgba(61,9,9,.04)
+}
+.lp-kpi-icon {
+    border: 1px solid var(--map-pink-border);
+    color: var(--map-maroon);
+    background: var(--map-pink-tint)
+}
+.lp-dashboard-kpi-card small,.lp-dashboard-kasbon-card small {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-kpi-card strong,.lp-dashboard-kasbon-card strong {
+    color: var(--pf-ink)
+}
+.lp-dashboard-kasbon-card {
+    border: 1.5px solid var(--map-pink-border)
+}
+.lp-dashboard-kasbon-card > span {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-post-card {
+    border: 1.5px solid var(--map-pink-border)
+}
+.lp-dashboard-post-card strong {
+    color: var(--pf-ink)
+}
+.lp-dashboard-post-card span {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-countdown small {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-countdown strong {
+    color: var(--map-maroon)
+}
+.lp-dashboard-chart-card {
+    border: 1.5px solid var(--map-pink-border)
+}
+.lp-dashboard-chart-heading h2 {
+    color: var(--pf-ink)
+}
+.lp-dashboard-chart-heading p {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-legend {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-brand {
+    color: var(--pf-ink-soft)
+}
+.lp-dashboard-waves i:nth-child(2) {
+    background: var(--pf-matte-2)
+}
+.lp-dashboard-waves i:nth-child(3) {
+    background: var(--pf-matte-1)
+}
+.lp-dashboard-brand-mark {
+    border: 1px solid var(--map-pink-border)
+}
+.lp-kasbon-history {
+    border: 1px solid var(--map-pink-border)
+}
+.lp-kasbon-history-toggle {
+    color: var(--pf-ink)
+}
+.lp-kasbon-history-toggle small {
+    color: var(--pf-ink-soft)
+}
+.lp-kasbon-history-toggle > b {
+    background: var(--map-pink-tint);
+    color: var(--pf-ink)
+}
+.lp-kasbon-history-toggle > svg {
+    color: var(--pf-ink-soft)
+}
+.lp-shift-topbar {
+    border-bottom: 1px solid var(--map-pink-border)
+}
+.lp-shift-back {
+    border: 1px solid var(--map-pink-border);
+    background: var(--map-pink-tint);
+    color: var(--pf-ink)
+}

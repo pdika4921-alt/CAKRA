@@ -16,6 +16,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { formatRupiah } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 
 interface OverviewResponse {
   kpis: {
@@ -72,7 +73,9 @@ export default function OperationalSummaryPage() {
   if (!IS_ANDROID_BUILD) return <div className="space-y-4 pb-28"><h1 className="font-display text-lg font-bold text-[var(--lp-ink)]">Dashboard Operasional Pengamanan</h1><p className="text-sm text-[var(--lp-ink-soft)]">Statistik kepatuhan patroli, kehadiran, insiden, dan saldo kasbon aktif.</p><div className="grid grid-cols-2 gap-3"><Card><CardHeader><CardDescription>Petugas Online</CardDescription><CardTitle>{online}</CardTitle></CardHeader></Card><Card><CardHeader><CardDescription>Kepatuhan Patroli</CardDescription><CardTitle>{kpis.patrolCompliancePct}%</CardTitle></CardHeader></Card></div></div>;
 
   return (
-    <div className="lp-operational-dashboard pb-28">
+    <>
+    <AndroidTopBar title="Statistik Operasional" subtitle="Ringkasan patroli, kehadiran, insiden & kasbon" />
+    <div className="lp-operational-dashboard lp-operational-dashboard--topbar pb-28">
       <section className="lp-dashboard-hero-kpi">
         <ProgressRing value={kpis.patrolCompliancePct} />
         <div className="lp-dashboard-hero-copy"><small>Kepatuhan Patroli</small><strong>{kpis.patrolCompliancePct >= 100 ? "Semua tepat waktu" : "Perlu perhatian"}</strong><span>{kpis.patrolTotal} checkpoint tercatat</span></div>
@@ -89,12 +92,13 @@ export default function OperationalSummaryPage() {
 
       <section className="lp-dashboard-chart-card" aria-label="Grafik tren kepatuhan dan kehadiran tujuh hari">
         <div className="lp-dashboard-chart-heading"><div><h2>Tren Kepatuhan &amp; Kehadiran (7 Hari)</h2><p>Persentase pemindaian tepat waktu dan absensi valid</p></div></div>
-        <div className="lp-dashboard-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={safeTrend} margin={{ top: 8, right: 8, left: -22, bottom: 0 }}><CartesianGrid stroke="#E1EAF8" strokeOpacity={0.8} vertical={false} /><XAxis dataKey="day" stroke="#5B6B8A" fontSize={10} tickLine={false} axisLine={false} /><YAxis domain={[0, 100]} stroke="#5B6B8A" fontSize={10} tickLine={false} axisLine={false} /><Tooltip cursor={{ stroke: "#C9DAF5", strokeWidth: 1 }} wrapperStyle={{ pointerEvents: "none", outline: "none" }} contentStyle={{ border: "1px solid #C9DAF5", borderRadius: 10, background: "#fff", fontSize: 11, boxShadow: "0 4px 14px rgba(20,35,75,.1)" }} /><Area type="monotone" dataKey="kepatuhan" name="Kepatuhan" stroke="#2F6BF0" fill="#2F6BF0" fillOpacity={0.1} strokeWidth={2} dot={{ r: 3, fill: "#2F6BF0", stroke: "#fff", strokeWidth: 1 }} activeDot={{ r: 4 }} /><Area type="monotone" dataKey="kehadiran" name="Kehadiran" stroke="#D97706" fill="none" strokeWidth={2} dot={{ r: 3, fill: "#D97706", stroke: "#fff", strokeWidth: 1 }} activeDot={{ r: 4 }} /></AreaChart></ResponsiveContainer></div>
+        <div className="lp-dashboard-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={safeTrend} margin={{ top: 8, right: 8, left: -22, bottom: 0 }}><CartesianGrid stroke="#F3E4E4" strokeOpacity={0.8} vertical={false} /><XAxis dataKey="day" stroke="#7A6262" fontSize={10} tickLine={false} axisLine={false} /><YAxis domain={[0, 100]} stroke="#7A6262" fontSize={10} tickLine={false} axisLine={false} /><Tooltip cursor={{ stroke: "#EFDCDC", strokeWidth: 1 }} wrapperStyle={{ pointerEvents: "none", outline: "none" }} contentStyle={{ border: "1px solid #EFDCDC", borderRadius: 10, background: "#fff", fontSize: 11, boxShadow: "0 4px 14px rgba(20,35,75,.1)" }} /><Area type="monotone" dataKey="kepatuhan" name="Kepatuhan" stroke="#8E1C1C" fill="#8E1C1C" fillOpacity={0.1} strokeWidth={2} dot={{ r: 3, fill: "#8E1C1C", stroke: "#fff", strokeWidth: 1 }} activeDot={{ r: 4 }} /><Area type="monotone" dataKey="kehadiran" name="Kehadiran" stroke="#D97706" fill="none" strokeWidth={2} dot={{ r: 3, fill: "#D97706", stroke: "#fff", strokeWidth: 1 }} activeDot={{ r: 4 }} /></AreaChart></ResponsiveContainer></div>
         <div className="lp-dashboard-legend"><span><i className="lp-legend-dot lp-legend-dot--orange" /> Kehadiran ({selected ? `${selected.day} ${selected.kehadiran}%` : "—"})</span><span><i className="lp-legend-dot lp-legend-dot--blue" /> Kepatuhan ({selected ? `${selected.day} ${selected.kepatuhan}%` : "—"})</span></div>
       </section>
 
       {data.incidentsByCategory.length > 0 && <AndroidCompactCard title="Insiden per Kategori" description="Jumlah insiden terbuka."><div className="space-y-1.5">{data.incidentsByCategory.map((item) => <div key={item.category} className="flex items-center justify-between text-xs"><span className="truncate text-[var(--lp-ink-soft)]">{item.category}</span><span className="font-mono font-semibold tabular-nums">{item.count}</span></div>)}</div></AndroidCompactCard>}
       <div className="lp-dashboard-brand">Cakra Guard™</div><div className="lp-dashboard-waves" aria-hidden="true"><i /><i /><i /></div>
     </div>
+    </>
   );
 }
