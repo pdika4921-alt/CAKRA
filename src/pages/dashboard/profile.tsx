@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { APP_VERSION_LABEL } from "@/lib/app-version";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 import {
   BadgeCheck,
@@ -275,7 +276,7 @@ export default function ProfilePage() {
         <button className="pf-logout" type="button" onClick={() => void handleLogout()}>
           <LogOut aria-hidden="true" /> Keluar dari Akun
         </button>
-        <footer className="pf-footer">Cakra Guard™</footer>
+        <footer className="pf-footer">Cakra Guard™ · {APP_VERSION_LABEL}</footer>
       </div>
     );
   }

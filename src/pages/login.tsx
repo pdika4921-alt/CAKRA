@@ -24,6 +24,7 @@ import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { IS_ANDROID_BUILD, IS_NATIVE_APP } from "@/lib/platform";
 import { validateFaceFrame } from "@/lib/face-scan";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
+import { APP_VERSION_LABEL } from "@/lib/app-version";
 
 interface RequestOtpResponse {
   ok: boolean;
@@ -555,7 +556,7 @@ export default function LoginPage() {
       }
       footer={
         IS_ANDROID_BUILD
-          ? "Versi 1.0.0-Alpha"
+          ? APP_VERSION_LABEL
           : "Catatan keamanan: token sesi disimpan di memori aplikasi dan seluruh perubahan penting tercatat di log aktivitas."
       }
     >
