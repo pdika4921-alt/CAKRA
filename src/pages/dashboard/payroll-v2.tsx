@@ -842,7 +842,7 @@ export default function PayrollV2Page() {
                   key={p.id}
                   type="button"
                   onClick={() => setSelectedPeriodId(p.id)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${selectedPeriodId === p.id ? "border-[var(--lp-navy)] bg-[var(--lp-navy)] text-white" : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"}`}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${selectedPeriodId === p.id ? "border-[var(--map-maroon,#7b0d0d)] bg-[var(--map-maroon,#7b0d0d)] text-white" : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"}`}
                 >
                   {p.bulan}/{p.tahun} · {p.status}
                 </button>

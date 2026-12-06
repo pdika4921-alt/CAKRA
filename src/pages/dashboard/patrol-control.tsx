@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { jakartaDateIso } from "@/lib/format";
 import { hhmm, ROUND_STATUS_LABEL, roundTitle, type PatrolRound } from "@/lib/patrol-rounds";
@@ -183,6 +183,7 @@ export default function PatrolControlPage() {
   }, [rounds]);
 
   const history = roundsQuery.data?.history ?? [];
+  const loadError = (plansQuery.error ?? roundsQuery.error) as Error | null;
 
   return (
     <div className="lp-pc-page">
@@ -209,6 +210,22 @@ export default function PatrolControlPage() {
           </button>
         ))}
       </nav>
+
+      {loadError ? (
+        <p className="lp-pc-message is-error" role="alert">
+          <AlertTriangle aria-hidden="true" />{" "}
+          {loadError instanceof ApiError && loadError.status === 404
+            ? "Fitur Kendali Patroli belum aktif di server. Perbarui (git pull) dan restart server, lalu coba lagi."
+            : `Gagal memuat data kendali patroli: ${loadError.message || "kesalahan server"}`}{" "}
+          <button type="button" onClick={() => void Promise.all([plansQuery.refetch(), roundsQuery.refetch()])}>
+            Coba lagi
+          </button>
+        </p>
+      ) : plansQuery.isSuccess && !plans.length ? (
+        <p className="lp-pc-message is-error" role="status">
+          Belum ada site aktif yang bisa diatur pola patrolinya.
+        </p>
+      ) : null}
 
       {message ? (
         <p className={`lp-pc-message is-${message.tone}`} role={message.tone === "error" ? "alert" : "status"}>

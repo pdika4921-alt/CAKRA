@@ -1,6 +1,7 @@
 // Wajib paling awal: memuat .env sebelum modul lain membaca process.env.
 import "./env.ts";
 import { registerPatrolRounds } from "./patrol-rounds";
+import { registerTeamInsights } from "./team-insights";
 import { blockIfSubscriptionLocked, getSubscriptionState, registerSubscriptions } from "./subscriptions.ts";
 import crypto from "crypto";
 import express from "express";
@@ -3654,6 +3655,9 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     logAudit,
     broadcastToCompany,
   });
+
+  // Aktivitas Tim: peringatan otomatis, timeline, skor & heatmap.
+  registerTeamInsights({ app, db, requireAuth, requirePermission, resolveCompanyScope });
 
   /**
    * Simpan jadwal berpola (mingguan/bulanan) sekaligus.
