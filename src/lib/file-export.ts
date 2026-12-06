@@ -272,6 +272,22 @@ export async function downloadPdf(options: {
 }
 
 /**
+ * Mengunduh file Excel (.xlsx) dari blob.
+ */
+export async function downloadExcel(options: {
+  filename: string;
+  blob: Blob;
+  title?: string;
+}): Promise<SavedFile> {
+  return saveAndShareFile({
+    filename: options.filename,
+    data: options.blob,
+    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    title: options.title,
+  });
+}
+
+/**
  * Interface hasil penyimpanan file.
  */
 export interface SavedFile {

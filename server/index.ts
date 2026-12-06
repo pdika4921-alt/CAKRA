@@ -1,6 +1,7 @@
 // Wajib paling awal: memuat .env sebelum modul lain membaca process.env.
 import "./env.ts";
 import { registerPatrolRounds } from "./patrol-rounds";
+import { blockIfSubscriptionLocked, getSubscriptionState, registerSubscriptions } from "./subscriptions.ts";
 import crypto from "crypto";
 import express from "express";
 import fs from "fs";
@@ -318,6 +319,9 @@ function requireAuth(
     role: user.role,
   };
   req.sessionId = session.id;
+  // Langganan perusahaan habis (lewat masa tenggang): kunci semua API kecuali
+  // login/profil, halaman langganan, dan unggah bukti transfer.
+  if (blockIfSubscriptionLocked(req, res)) return;
   next();
 }
 
@@ -1169,6 +1173,9 @@ async function startServer() {
     res.json({ token, accessToken: token });
   });
 
+  // Langganan per perusahaan + registrasi perusahaan baru (trial).
+  registerSubscriptions({ app, requireAuth, logAudit });
+
   app.post("/api/auth/register", rateLimit(10, 60_000), (req, res) => {
     const { companyId, siteId, nik, fullName, email, phone, password, biometricConsent, faceEnrollmentUrl, faceEmbedding } =
       req.body || {};
@@ -1275,6 +1282,7 @@ async function startServer() {
       },
       companies,
       sites,
+      subscription: user.role === "super_admin" ? null : getSubscriptionState(user.company_id),
     });
   });
 
@@ -3052,6 +3060,146 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
 
     res.status(201).json({ synced: results.length, results });
   });
+
+  // ==================== LAPORAN PERIODE (HARIAN/MINGGUAN/BULANAN) ====================
+  // Satu endpoint berisi seluruh rekap periode tanpa batas LIMIT 100, agar
+  // laporan mingguan/bulanan tidak terpotong. Waktu fromUtc/toUtc berformat
+  // "YYYY-MM-DD HH:MM:SS" (UTC), dateFrom/dateTo untuk tanggal absensi lokal.
+  app.get(
+    "/api/reports/period",
+    requireAuth,
+    requirePermission("reports.view"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+      const siteId = req.query.siteId ? Number(req.query.siteId) : null;
+      const sqlTime = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+      const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+      const fromUtc = String(req.query.fromUtc || "");
+      const toUtc = String(req.query.toUtc || "");
+      const dateFrom = String(req.query.dateFrom || "");
+      const dateTo = String(req.query.dateTo || "");
+      if (!sqlTime.test(fromUtc) || !sqlTime.test(toUtc) || !isoDate.test(dateFrom) || !isoDate.test(dateTo)) {
+        return res.status(400).json({ error: "Rentang periode laporan tidak valid." });
+      }
+      const me = req.user!.id;
+      const allAttendance = permissions["attendance.view_all"] === true || permissions["attendance.approve"] === true;
+      const allPatrols = permissions["patrols.view_all"] === true || permissions["patrols.manage"] === true;
+      const allIncidents = permissions["incidents.view_all"] === true || permissions["incidents.manage"] === true;
+      const allSos = permissions["monitoring.view"] === true || permissions["sos.respond"] === true;
+      const site = (alias: string) => (siteId ? `AND ${alias}.site_id = ${Number(siteId)}` : "");
+      const own = (alias: string, column: string, all: boolean) => (all ? "" : `AND ${alias}.${column} = ${Number(me)}`);
+
+      const attendance = db
+        .prepare(
+          `SELECT a.id, a.user_id, a.attendance_date, a.status, a.check_in_at, a.check_out_at,
+                  a.is_geofence_valid, a.distance_m, a.selfie_url, a.correction_note,
+                  u.full_name, u.nik, s.name AS site_name
+           FROM attendance_logs a
+           JOIN users u ON u.id = a.user_id
+           JOIN sites s ON s.id = a.site_id
+           WHERE a.company_id = ? ${site("a")} ${own("a", "user_id", allAttendance)}
+             AND a.attendance_date BETWEEN ? AND ?
+           ORDER BY a.attendance_date ASC, a.check_in_at ASC`,
+        )
+        .all(companyId, dateFrom, dateTo);
+
+      const patrols = db
+        .prepare(
+          `SELECT pl.id, pl.user_id, pl.checkpoint_id, pl.scanned_at, pl.distance_m, pl.photo_url, pl.notes, pl.status,
+                  c.name AS checkpoint_name, c.code AS checkpoint_code, u.full_name AS guard_name, s.name AS site_name
+           FROM patrol_logs pl
+           JOIN checkpoints c ON c.id = pl.checkpoint_id
+           JOIN users u ON u.id = pl.user_id
+           JOIN sites s ON s.id = pl.site_id
+           WHERE pl.company_id = ? ${site("pl")} ${own("pl", "user_id", allPatrols)}
+             AND pl.scanned_at BETWEEN ? AND ?
+           ORDER BY pl.scanned_at ASC`,
+        )
+        .all(companyId, fromUtc, toUtc);
+
+      let rounds: unknown[] = [];
+      try {
+        rounds = db
+          .prepare(
+            `SELECT r.id, r.kind, r.local_day, r.shift_label, r.round_no, r.round_total, r.planned_start,
+                    r.status, r.scanned_count, r.total_count, r.completed_at,
+                    s.name AS site_name, u.full_name AS assigned_name
+             FROM patrol_rounds r
+             JOIN sites s ON s.id = r.site_id
+             LEFT JOIN users u ON u.id = r.assigned_user_id
+             WHERE s.company_id = ? ${site("r")}
+               AND r.planned_start BETWEEN ? AND ? AND r.planned_start <= ?
+             ORDER BY r.planned_start ASC`,
+          )
+          .all(companyId, fromUtc, toUtc, new Date().toISOString().replace("T", " ").slice(0, 19));
+      } catch {
+        rounds = [];
+      }
+
+      const incidents = (
+        db
+          .prepare(
+            `SELECT i.id, i.title, i.category, i.severity, i.status, i.chronology, i.witnesses,
+                    i.photos_json, i.occurred_at, i.lat, i.lng,
+                    u.full_name AS reporter_name, a.full_name AS assignee_name, s.name AS site_name
+             FROM incidents i
+             JOIN users u ON u.id = i.reporter_id
+             LEFT JOIN users a ON a.id = i.assigned_to
+             JOIN sites s ON s.id = i.site_id
+             WHERE i.company_id = ? ${site("i")}
+                   ${allIncidents ? "" : `AND (i.reporter_id = ${Number(me)} OR i.assigned_to = ${Number(me)})`}
+               AND i.occurred_at BETWEEN ? AND ?
+             ORDER BY i.occurred_at ASC`,
+          )
+          .all(companyId, fromUtc, toUtc) as Array<Record<string, unknown>>
+      ).map((row) => {
+        let photos: string[] = [];
+        try {
+          const parsed = JSON.parse(String(row.photos_json || "[]"));
+          if (Array.isArray(parsed)) photos = parsed.filter((x) => typeof x === "string");
+        } catch {
+          photos = [];
+        }
+        const { photos_json: _ignored, ...rest } = row;
+        void _ignored;
+        return { ...rest, photos };
+      });
+
+      const sos = db
+        .prepare(
+          `SELECT sa.id, sa.status, sa.note, sa.created_at, sa.acknowledged_by_name, sa.acknowledged_at,
+                  sa.resolved_by_name, sa.resolved_at, sa.resolution_note,
+                  u.full_name AS guard_name, s.name AS site_name
+           FROM sos_alerts sa
+           JOIN users u ON u.id = sa.user_id
+           JOIN sites s ON s.id = sa.site_id
+           WHERE sa.company_id = ? ${site("sa")} ${own("sa", "user_id", allSos)}
+             AND sa.created_at BETWEEN ? AND ?
+           ORDER BY sa.created_at ASC`,
+        )
+        .all(companyId, fromUtc, toUtc);
+
+      const company = db.prepare(`SELECT name, address FROM companies WHERE id = ?`).get(companyId) as
+        | { name: string; address: string | null }
+        | undefined;
+      const siteRow = siteId
+        ? (db.prepare(`SELECT name, address FROM sites WHERE id = ? AND company_id = ?`).get(siteId, companyId) as
+            | { name: string; address: string }
+            | undefined)
+        : undefined;
+
+      res.json({
+        company: company ?? null,
+        site: siteRow ?? null,
+        attendance,
+        patrols,
+        rounds,
+        incidents,
+        sos,
+      });
+    },
+  );
 
   // ==================== INCIDENTS ====================
   app.get("/api/incidents", requireAuth, requirePermission("incidents.report", "incidents.view_all", "incidents.manage"), (req: AuthenticatedRequest, res) => {

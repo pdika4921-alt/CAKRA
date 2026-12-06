@@ -485,12 +485,15 @@ export function registerPatrolRounds(deps: PatrolRoundDeps) {
   }
 
   // ---------------- Penilaian status ----------------
+  // Scan QR yang sah dihitung sebagai pos selesai. Scan "out_of_radius"
+  // (QR cocok tapi GPS melenceng, mis. di dalam gedung) tetap dihitung agar
+  // progres ronde tidak macet; statusnya tetap tercatat di log patroli.
   function scansFor(round: RoundRow) {
     const from = toSqlUtc(fromSqlUtc(round.planned_start) - 10 * MIN);
     return db
       .prepare(
         `SELECT checkpoint_id, MIN(scanned_at) AS first_at FROM patrol_logs
-         WHERE site_id = ? AND status IN ('on_time','late') AND scanned_at BETWEEN ? AND ?
+         WHERE site_id = ? AND status IN ('on_time','late','out_of_radius') AND scanned_at BETWEEN ? AND ?
          GROUP BY checkpoint_id`,
       )
       .all(round.site_id, from, round.late_until) as Array<{ checkpoint_id: number; first_at: string }>;
@@ -671,7 +674,13 @@ export function registerPatrolRounds(deps: PatrolRoundDeps) {
           .prepare(`SELECT id, code, name FROM checkpoints WHERE id IN (${order.map(() => "?").join(",")})`)
           .all(...order) as Array<{ id: number; code: string; name: string }>)
       : [];
-    const scanned = new Set(scansFor(round).map((s) => s.checkpoint_id));
+    // Hitung langsung dari patrol_logs agar progres "x/y pos" langsung naik
+    // setelah scan, tanpa menunggu ticker (60 detik) memperbarui kolom.
+    const scanned = new Set(
+      scansFor(round)
+        .map((s) => s.checkpoint_id)
+        .filter((id) => order.includes(id)),
+    );
     const assigned = round.assigned_user_id
       ? (db.prepare(`SELECT full_name FROM users WHERE id = ?`).get(round.assigned_user_id) as { full_name: string } | undefined)
       : undefined;
@@ -691,7 +700,7 @@ export function registerPatrolRounds(deps: PatrolRoundDeps) {
       assignedUserId: round.assigned_user_id,
       assignedName: assigned?.full_name ?? null,
       status: round.status,
-      scannedCount: round.scanned_count,
+      scannedCount: scanned.size,
       totalCount: round.total_count,
       completedAt: sqlToIso(round.completed_at),
       note: round.note,

@@ -10,6 +10,7 @@ import {
   UserCheck,
   Wallet,
   HandCoins,
+  CreditCard,
   type LucideIcon,
 } from "lucide-react";
 
@@ -144,6 +145,16 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     permissions: ["users.manage", "settings.view", "settings.manage", "rbac.manage"],
     roles: ["super_admin", "owner", "company_admin", "supervisor"],
   },
+  {
+    // Tanpa izin RBAC: hanya berdasarkan peran (Super Admin & penanggung jawab tagihan).
+    to: "/dashboard/subscription",
+    label: "Langganan",
+    mobileLabel: "Langganan",
+    androidLabel: "Langganan",
+    icon: CreditCard,
+    permissions: [],
+    roles: ["super_admin", "owner", "company_admin"],
+  },
 ];
 
 /** Cek apakah pengguna boleh melihat sebuah menu. */
@@ -152,6 +163,7 @@ export function canSeeNavItem(
   role: string,
   permissions?: Record<string, boolean> | null,
 ): boolean {
+  if (!item.permissions.length) return item.roles.includes(role);
   if (permissions) {
     if (item.to === "/dashboard") return permissions["dashboard.view"] !== false;
     return item.permissions.some((permission) => permissions[permission] === true);

@@ -97,6 +97,7 @@ const NO_REFRESH_PATHS = [
   "/api/auth/refresh",
   "/api/auth/login",
   "/api/auth/register",
+  "/api/auth/register-company",
   "/api/auth/logout",
 ];
 
@@ -242,6 +243,10 @@ export async function apiFetch<T = unknown>(
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("auth:expired"));
       }
+    }
+    // Langganan perusahaan berakhir: minta aplikasi menampilkan layar kunci.
+    if (res.status === 402 && data.code === "SUBSCRIPTION_LOCKED" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("subscription:locked"));
     }
     throw new ApiError(
       res.status,

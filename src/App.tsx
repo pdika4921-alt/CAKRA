@@ -41,6 +41,7 @@ const PatrolsPage = React.lazy(() => import("@/pages/dashboard/patrols"));
 const IncidentsPage = React.lazy(() => import("@/pages/dashboard/incidents"));
 const ApprovalPage = React.lazy(() => import("@/pages/dashboard/approval"));
 const ReportsPage = React.lazy(() => import("@/pages/dashboard/reports"));
+const SubscriptionPage = React.lazy(() => import("@/pages/dashboard/subscription"));
 const ChatPage = React.lazy(() => import("@/pages/dashboard/chat"));
 const ShiftsPage = React.lazy(() => import("@/pages/dashboard/shifts"));
 const PayrollPage = React.lazy(() => import("@/pages/dashboard/payroll"));
@@ -193,6 +194,7 @@ export default function App() {
                   <Route path="incidents" element={<RequirePermission permissions={["incidents.report", "incidents.view_all", "incidents.manage"]}><IncidentsPage /></RequirePermission>} />
                   <Route path="approval" element={<RequirePermission permissions={["approval.view"]}><ApprovalPage /></RequirePermission>} />
                   <Route path="reports" element={<ReportsPage />} />
+                  <Route path="subscription" element={<SubscriptionPage />} />
                   <Route path="chat" element={<RequirePermission permissions={["chat.use"]}><ChatPage /></RequirePermission>} />
                   <Route path="shifts" element={<RequirePermission permissions={["shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"]}><ShiftsPage /></RequirePermission>} />
                   <Route path="payroll" element={<RequirePermission permissions={["payroll.self", "payroll.view_all", "payroll.manage"]}><PayrollV2Page /></RequirePermission>} />

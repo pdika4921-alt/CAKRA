@@ -7,6 +7,7 @@ import {
   LogOut,
   Map as MapIcon,
   Menu,
+  MessageSquare,
   User,
   X,
 } from "lucide-react";
@@ -15,6 +16,8 @@ import { Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS, canSeeNavItem } from "@/lib/dashboard-nav";
+import { SubscriptionBanner, SubscriptionLockScreen } from "@/components/subscription/subscription-gate";
+import { BILLING_ROLES, SUBSCRIPTION_PATH } from "@/lib/subscription";
 import { ROLE_LABELS, type IndonesiaTimezone } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { triggerSosFromDevice } from "@/lib/sos";
@@ -72,6 +75,7 @@ function formatHeaderClock(date: Date, tz: IndonesiaTimezone) {
 const ANDROID_TABS = [
   { to: "/dashboard", label: "Peta", icon: MapIcon },
   { to: "/dashboard/beranda", label: "Beranda", icon: LayoutGrid },
+  { to: "/dashboard/chat", label: "Chat", icon: MessageSquare },
   { to: "/dashboard/profile", label: "Profil", icon: User },
 ] as const;
 
@@ -88,6 +92,7 @@ export default function DashboardLayout() {
     setTimezone,
     logout,
     can,
+    subscription,
   } = useAuth();
   const {
     connected,
@@ -100,6 +105,10 @@ export default function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const isSosMapPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/monitoring";
+  // Langganan habis (lewat masa tenggang): seluruh konten diganti layar kunci,
+  // kecuali halaman langganan untuk Owner/Admin perusahaan.
+  const subscriptionLocked = Boolean(subscription?.locked) && user?.role !== "super_admin";
+  const canBillSubscription = Boolean(user && BILLING_ROLES.includes(user.role));
   const isChatPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/chat";
   const isAttendancePage = IS_ANDROID_BUILD && location.pathname === "/dashboard/attendance";
   const isPatrolPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/patrols";
@@ -780,17 +789,24 @@ export default function DashboardLayout() {
               : ""
           }`}
         >
-          <Outlet />
+          {subscriptionLocked && !(location.pathname === SUBSCRIPTION_PATH && canBillSubscription) ? (
+            <SubscriptionLockScreen />
+          ) : (
+            <>
+              <SubscriptionBanner />
+              <Outlet />
+            </>
+          )}
         </main>
 
-        {IS_ANDROID_BUILD ? (
+        {IS_ANDROID_BUILD && !subscriptionLocked ? (
           <nav
             className={`lp-android-tabbar ${isLightTabBackground ? "lp-android-tabbar--light" : ""} ${
               location.pathname === "/dashboard" ? "lp-android-tabbar--map" : ""
             }`}
             aria-label="Navigasi utama APK"
           >
-            {ANDROID_TABS.map((tab) => {
+            {ANDROID_TABS.filter((tab) => tab.to !== "/dashboard/chat" || can("chat.use")).map((tab) => {
               const Icon = tab.icon;
               const berandaSubpages = [
                 "beranda",
@@ -799,7 +815,6 @@ export default function DashboardLayout() {
                 "incidents",
                 "approval",
                 "reports",
-                "chat",
                 "shifts",
                 "payroll",
                 "kasbon",

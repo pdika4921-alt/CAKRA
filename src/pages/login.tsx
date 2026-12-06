@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  Building2,
   Fingerprint,
   Headset,
   KeyRound,
@@ -19,6 +20,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getDeviceIdentity } from "@/lib/device";
+import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { IS_ANDROID_BUILD, IS_NATIVE_APP } from "@/lib/platform";
 import { validateFaceFrame } from "@/lib/face-scan";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
@@ -48,7 +50,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const { user, loginWithToken } = useAuth();
 
-  const [mode, setMode] = useState<"login" | "register" | "claim">("login");
+  const [mode, setMode] = useState<"login" | "register" | "claim" | "company">("login");
   const [trialOpen, setTrialOpen] = useState(false);
   const [loginMethod, setLoginMethod] = useState<"password" | "fingerprint" | "otp">("password");
   const [needsAdminClaim, setNeedsAdminClaim] = useState(false);
@@ -61,6 +63,16 @@ export default function LoginPage() {
   const [csOpen, setCsOpen] = useState(false);
   const [claimPassword, setClaimPassword] = useState("");
   const [claimConfirm, setClaimConfirm] = useState("");
+
+  // Registrasi perusahaan baru (trial)
+  const [coName, setCoName] = useState("");
+  const [coSite, setCoSite] = useState("");
+  const [coAddress, setCoAddress] = useState("");
+  const [coOwner, setCoOwner] = useState("");
+  const [coEmail, setCoEmail] = useState("");
+  const [coPhone, setCoPhone] = useState("");
+  const [coPassword, setCoPassword] = useState("");
+  const [coAgree, setCoAgree] = useState(false);
 
   // Self-register fields
   const [regNik, setRegNik] = useState("");
@@ -442,7 +454,46 @@ export default function LoginPage() {
     }
   };
 
-  const switchMode = (next: "login" | "register" | "claim") => {
+  const handleRegisterCompany = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    setLoading(true);
+    try {
+      // Lokasi site pertama diambil dari GPS bila diizinkan (bisa diubah nanti).
+      let location: { lat: number; lng: number } | null = null;
+      try {
+        location = await getCurrentDeviceLocation();
+      } catch {
+        location = null;
+      }
+      const res = await apiFetch<{ message: string; email: string }>("/api/auth/register-company", {
+        method: "POST",
+        body: JSON.stringify({
+          companyName: coName,
+          siteName: coSite,
+          siteAddress: coAddress,
+          ownerName: coOwner,
+          email: coEmail,
+          phone: coPhone,
+          password: coPassword,
+          lat: location?.lat,
+          lng: location?.lng,
+        }),
+      });
+      setIdentifier(res.email);
+      setPassword("");
+      setCoPassword("");
+      setMode("login");
+      setSuccessMsg(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Registrasi perusahaan gagal.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const switchMode = (next: "login" | "register" | "claim" | "company") => {
     setMode(next);
     setError(null);
     setSuccessMsg(null);
@@ -457,7 +508,9 @@ export default function LoginPage() {
           ? "Cakra Guard"
           : mode === "claim"
             ? "Aktivasi awal Super Admin"
-            : mode === "register"
+            : mode === "company"
+              ? "Daftarkan perusahaan Anda"
+              : mode === "register"
               ? "Registrasi petugas baru"
               : "Selamat datang kembali."
       }
@@ -466,7 +519,9 @@ export default function LoginPage() {
           ? "Sistem Patroli & Pengamanan"
           : mode === "claim"
             ? `Tetapkan kata sandi pertama untuk akun ${adminEmail} guna mengamankan portal multi-tenant.`
-            : mode === "register"
+            : mode === "company"
+              ? "Coba gratis selama masa trial. Setelah trial berakhir, perpanjang langganan dari menu Langganan."
+              : mode === "register"
               ? "Pengajuan akun petugas memerlukan verifikasi dan persetujuan Admin Perusahaan sebelum aktif."
               : "Gunakan NIK atau email terdaftar. Sesi menerapkan ikatan satu perangkat aktif."
       }
@@ -530,6 +585,13 @@ export default function LoginPage() {
               onClick={() => { setTrialOpen(false); switchMode("register"); }}
             >
               Daftar Baru
+            </button>
+            <button
+              type="button"
+              className={mode === "company" ? "active" : ""}
+              onClick={() => { setTrialOpen(false); switchMode("company"); }}
+            >
+              Daftar Perusahaan
             </button>
           </div>
         ) : null}
@@ -693,6 +755,14 @@ export default function LoginPage() {
                   >
                     Daftar Baru
                   </button>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    className="lp-login-register-link"
+                    onClick={() => switchMode("company")}
+                  >
+                    Daftar Perusahaan
+                  </button>
                 </div>
                 {forgotOpen ? (
                   <div className="lp-login-alert lp-login-alert-success lp-login-rise" role="status">
@@ -763,6 +833,14 @@ export default function LoginPage() {
                         onClick={() => switchMode("register")}
                       >
                         Daftar Baru
+                      </button>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        className="lp-login-register-link"
+                        onClick={() => switchMode("company")}
+                      >
+                        Daftar Perusahaan
                       </button>
                     </div>
                   ) : null}
@@ -852,6 +930,138 @@ export default function LoginPage() {
             </div>
           )}
           </>
+        ) : null}
+
+        {mode === "company" ? (
+          <form onSubmit={handleRegisterCompany}>
+            <div className="lp-login-field-group lp-login-rise">
+              <label className="lp-login-label" htmlFor="lp-co-name">
+                Nama perusahaan
+              </label>
+              <div className="lp-login-field">
+                <input
+                  id="lp-co-name"
+                  className="lp-login-input"
+                  value={coName}
+                  onChange={(event) => setCoName(event.target.value)}
+                  required
+                  minLength={3}
+                  placeholder="PT Keamanan Sejahtera"
+                />
+              </div>
+            </div>
+            <div className="lp-login-grid-2">
+            <div className="lp-login-field-group lp-login-rise">
+              <label className="lp-login-label" htmlFor="lp-co-site">
+                Nama site pertama
+              </label>
+              <div className="lp-login-field">
+                <input
+                  id="lp-co-site"
+                  className="lp-login-input"
+                  value={coSite}
+                  onChange={(event) => setCoSite(event.target.value)}
+                  placeholder="Kantor Pusat"
+                />
+              </div>
+            </div>
+            <div className="lp-login-field-group lp-login-rise">
+              <label className="lp-login-label" htmlFor="lp-co-phone">
+                No. HP / WhatsApp
+              </label>
+              <div className="lp-login-field">
+                <input
+                  id="lp-co-phone"
+                  className="lp-login-input"
+                  value={coPhone}
+                  onChange={(event) => setCoPhone(event.target.value)}
+                  placeholder="0812..."
+                />
+              </div>
+            </div>
+            </div>
+            <div className="lp-login-field-group lp-login-rise">
+              <label className="lp-login-label" htmlFor="lp-co-address">
+                Alamat site
+              </label>
+              <div className="lp-login-field">
+                <input
+                  id="lp-co-address"
+                  className="lp-login-input"
+                  value={coAddress}
+                  onChange={(event) => setCoAddress(event.target.value)}
+                  placeholder="Jl. ..."
+                />
+              </div>
+            </div>
+            <div className="lp-login-field-group lp-login-rise">
+              <label className="lp-login-label" htmlFor="lp-co-owner">
+                Nama pemilik / penanggung jawab
+              </label>
+              <div className="lp-login-field">
+                <input
+                  id="lp-co-owner"
+                  className="lp-login-input"
+                  value={coOwner}
+                  onChange={(event) => setCoOwner(event.target.value)}
+                  required
+                  minLength={3}
+                  placeholder="Nama lengkap"
+                />
+              </div>
+            </div>
+            <div className="lp-login-field-group lp-login-rise">
+              <label className="lp-login-label" htmlFor="lp-co-email">
+                Email (untuk masuk)
+              </label>
+              <div className="lp-login-field">
+                <input
+                  id="lp-co-email"
+                  className="lp-login-input"
+                  value={coEmail}
+                  onChange={(event) => setCoEmail(event.target.value)}
+                  type="email"
+                  required
+                  placeholder="owner@perusahaan.co.id"
+                />
+              </div>
+            </div>
+            <div className="lp-login-field-group lp-login-rise">
+              <label className="lp-login-label" htmlFor="lp-co-password">
+                Kata sandi, minimal 8 karakter
+              </label>
+              <div className="lp-login-field">
+                <input
+                  id="lp-co-password"
+                  className="lp-login-input"
+                  value={coPassword}
+                  onChange={(event) => setCoPassword(event.target.value)}
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="Minimal 8 karakter"
+                />
+              </div>
+            </div>
+            <label className="lp-login-consent lp-login-rise">
+              <input type="checkbox" checked={coAgree} onChange={(event) => setCoAgree(event.target.checked)} />
+              <span>
+                Saya setuju aplikasi dipakai dengan sistem langganan: gratis selama masa trial, lalu dibayar per
+                petugas per bulan. Aplikasi terkunci otomatis bila langganan tidak diperpanjang.
+              </span>
+            </label>
+            <button type="submit" className="lp-login-submit lp-login-rise" disabled={loading || !coAgree}>
+              <Building2 aria-hidden="true" />
+              <span>{loading ? "Mendaftarkan..." : "Daftar & Mulai Trial"}</span>
+            </button>
+            <div className="lp-login-links lp-login-rise" style={{ marginTop: 12 }}>
+              <span>Sudah punya akun?</span>
+              <button type="button" className="lp-login-register-link" onClick={() => switchMode("login")}>
+                Masuk
+              </button>
+            </div>
+          </form>
         ) : null}
 
         {mode === "register" ? (

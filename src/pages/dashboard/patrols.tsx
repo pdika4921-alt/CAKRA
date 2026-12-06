@@ -54,6 +54,8 @@ interface PatrolResponse {
   }>;
   logs: Array<{
     id: number;
+    user_id?: number;
+    checkpoint_id?: number;
     checkpoint_name: string;
     checkpoint_code: string;
     guard_name: string;
@@ -132,6 +134,10 @@ export default function PatrolsPage() {
   const [qrWarning, setQrWarning] = useState<string | null>(null);
   const lastRejectedQrRef = useRef<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+  // Checkpoint yang baru saja dikirim di sesi ini: langsung dihitung sebagai
+  // pos selesai sambil menunggu data server tersegarkan.
+  const [justSubmittedIds, setJustSubmittedIds] = useState<number[]>([]);
 
   // QR live scanner (APK)
   const qrVideoRef = useRef<HTMLVideoElement>(null);
@@ -655,10 +661,34 @@ export default function PatrolsPage() {
   if (IS_ANDROID_BUILD) {
     const checkpoints = data?.checkpoints || [];
     const logs = data?.logs || [];
-    const scannedIds = new Set(logs.map((l) => l.checkpoint_code));
-    const completedCount = scannedIds.size;
-    const totalCount = checkpoints.length || 12;
-    const progressPct = Math.round((completedCount / totalCount) * 100);
+    // Pos selesai dihitung per checkpoint unik:
+    //  - saat ada ronde aktif: checkpoint ronde yang sudah discan (server),
+    //  - selain itu: checkpoint yang discan petugas ini HARI INI,
+    // ditambah scan di antrean offline & kiriman terbaru sesi ini.
+    const todayKey = new Date().toDateString();
+    const isToday = (sqlUtc: string) => {
+      const d = new Date(`${sqlUtc.replace(" ", "T")}${/Z|[+-]\d\d:?\d\d$/.test(sqlUtc) ? "" : "Z"}`);
+      return !Number.isNaN(d.getTime()) && d.toDateString() === todayKey;
+    };
+    const cpIdByCode = new Map(checkpoints.map((c) => [c.code, c.id]));
+    const doneIds = new Set<number>(justSubmittedIds);
+    offlineQueue.forEach((q) => doneIds.add(q.checkpointId));
+    let totalCount = checkpoints.length;
+    if (activeRound) {
+      const roundIds = new Set(activeRound.checkpoints.map((c) => c.id));
+      activeRound.checkpoints.forEach((c) => c.scanned && doneIds.add(c.id));
+      for (const id of [...doneIds]) if (!roundIds.has(id)) doneIds.delete(id);
+      totalCount = activeRound.checkpoints.length;
+    } else {
+      logs
+        .filter((l) => (l.user_id === undefined || l.user_id === user?.id) && isToday(l.scanned_at))
+        .forEach((l) => {
+          const id = l.checkpoint_id ?? cpIdByCode.get(l.checkpoint_code);
+          if (id) doneIds.add(id);
+        });
+    }
+    const completedCount = Math.min(doneIds.size, totalCount || doneIds.size);
+    const roundDoneIds = doneIds;
 
     const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
@@ -694,6 +724,7 @@ export default function PatrolsPage() {
       }
       setSubmitting(true);
       setLocationError(null);
+      setSubmitSuccess(null);
       try {
         if (patrolOffline) {
           const location = await getCurrentDeviceLocation();
@@ -723,6 +754,10 @@ export default function PatrolsPage() {
           setDetectedQrPayload(null);
           setReportNotes("");
           setReportPhoto(null);
+          setJustSubmittedIds((prev) => [...prev, cp.id]);
+          setSubmitSuccess(
+            `Laporan Pos ${cp.code} - ${cp.name} tersimpan di perangkat (mode offline). Akan dikirim otomatis saat online.`,
+          );
           qc.invalidateQueries({ queryKey: ["patrols"] });
           qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
           return;
@@ -763,10 +798,17 @@ export default function PatrolsPage() {
               : "Lokasi GPS perangkat tidak valid. Aktifkan GPS lalu coba lagi.",
           );
         }
+        const savedStatus = response.results?.[0]?.status;
         setDetectedCp(null);
         setDetectedQrPayload(null);
         setReportNotes("");
         setReportPhoto(null);
+        setJustSubmittedIds((prev) => [...prev, cp.id]);
+        setSubmitSuccess(
+          savedStatus === "out_of_radius"
+            ? `Laporan Pos ${cp.code} - ${cp.name} berhasil tersimpan. Catatan: posisi GPS di luar radius checkpoint.`
+            : `Laporan Pos ${cp.code} - ${cp.name} berhasil tersimpan.`,
+        );
         qc.invalidateQueries({ queryKey: ["patrols"] });
         qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
       } catch (error) {
@@ -802,8 +844,8 @@ export default function PatrolsPage() {
             {activeRound.note ? <p className="lp-patrol-round-note">{activeRound.note}</p> : null}
             <ol className="lp-patrol-round-steps">
               {activeRound.checkpoints.map((c) => (
-                <li key={c.id} className={c.scanned ? "is-done" : ""}>
-                  <b>{c.scanned ? "✓" : c.code}</b>
+                <li key={c.id} className={roundDoneIds.has(c.id) ? "is-done" : ""}>
+                  <b>{roundDoneIds.has(c.id) ? "✓" : c.code}</b>
                   <span>{c.name}</span>
                 </li>
               ))}
@@ -935,6 +977,11 @@ export default function PatrolsPage() {
         {locationError ? (
           <p className="lp-patrol-error" role="alert">
             {locationError}
+          </p>
+        ) : null}
+        {submitSuccess ? (
+          <p className="lp-patrol-success" role="status">
+            ✓ {submitSuccess} Progres: {completedCount}/{totalCount} pos selesai. Lanjut scan pos berikutnya.
           </p>
         ) : null}
 

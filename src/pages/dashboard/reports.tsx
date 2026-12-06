@@ -1,52 +1,107 @@
-import React, { useMemo, useState } from "react";
-import { BarChart3, ChevronDown, FileText, Wallet } from "lucide-react";
+import { useMemo, useState } from "react";
+import { BarChart3, ChevronDown, Eye, Images, Wallet } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AndroidCompactCard, AndroidCompactItem, AndroidCompactList } from "@/components/dashboard/android-compact";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
+import { ReportPreviewDialog, type ExportFormat } from "@/components/reports/report-preview";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { downloadPdf } from "@/lib/file-export";
-import { formatRupiah, formatTimestampTz } from "@/lib/format";
+import { downloadExcel, downloadPdf } from "@/lib/file-export";
+import { formatRupiah, formatTimestampTz, type IndonesiaTimezone } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
-import { AndroidTopBar } from "@/components/dashboard/android-topbar";
-import { createReportPdf, type ReportPdfSection } from "@/lib/report-pdf";
+import { ROUND_STATUS_LABEL, type RoundStatus } from "@/lib/patrol-rounds";
+import { createReportWorkbook } from "@/lib/report-excel";
+import {
+  createReportPdf,
+  type ReportDocument,
+  type ReportEvidence,
+  type ReportPdfSection,
+  type ReportSummaryItem,
+} from "@/lib/report-pdf";
 
-interface AttendanceLog {
+// ---------------------------------------------------------------------------
+// Tipe data
+// ---------------------------------------------------------------------------
+interface PeriodAttendance {
   id: number;
+  user_id: number;
   full_name: string;
+  nik: string;
   site_name: string;
   attendance_date: string;
   status: string;
-  check_in_at: string;
+  check_in_at: string | null;
+  check_out_at: string | null;
   is_geofence_valid: number;
+  distance_m: number | null;
+  correction_note: string | null;
 }
-interface IncidentRow {
+interface PeriodPatrol {
   id: number;
+  user_id: number;
+  checkpoint_id: number;
+  checkpoint_name: string;
+  checkpoint_code: string;
+  guard_name: string;
   site_name: string;
-  reporter_name: string;
+  scanned_at: string;
+  distance_m: number;
+  photo_url: string | null;
+  notes: string | null;
+  status: string;
+}
+interface PeriodRound {
+  id: number;
+  kind: "scheduled" | "command";
+  local_day: string;
+  shift_label: string;
+  round_no: number;
+  round_total: number;
+  planned_start: string;
+  status: RoundStatus;
+  scanned_count: number;
+  total_count: number;
+  completed_at: string | null;
+  site_name: string;
+  assigned_name: string | null;
+}
+interface PeriodIncident {
+  id: number;
   title: string;
   category: string;
   severity: string;
   status: string;
+  chronology: string;
+  witnesses: string | null;
+  photos: string[];
   occurred_at: string;
-}
-interface PatrolLog {
-  id: number;
-  checkpoint_name: string;
-  guard_name: string;
+  reporter_name: string;
+  assignee_name: string | null;
   site_name: string;
-  scanned_at: string;
-  status: string;
 }
-interface SosAlert {
+interface PeriodSos {
   id: number;
-  guard_name: string;
-  site_name: string;
   status: string;
+  note: string | null;
   created_at: string;
+  acknowledged_by_name: string | null;
+  resolved_by_name: string | null;
+  resolved_at: string | null;
+  resolution_note: string | null;
+  guard_name: string;
+  site_name: string;
+}
+interface PeriodReportResponse {
+  company: { name: string; address: string | null } | null;
+  site: { name: string; address: string } | null;
+  attendance: PeriodAttendance[];
+  patrols: PeriodPatrol[];
+  rounds: PeriodRound[];
+  incidents: PeriodIncident[];
+  sos: PeriodSos[];
 }
 interface Kasbon {
   id: number;
@@ -71,18 +126,6 @@ interface PayrollSlip {
   kasbon_deduction: number;
   net_salary: number;
 }
-interface AttendanceResponse {
-  logs: AttendanceLog[];
-}
-interface IncidentsResponse {
-  incidents: IncidentRow[];
-}
-interface PatrolResponse {
-  logs: PatrolLog[];
-}
-interface MonitoringResponse {
-  sosAlerts: SosAlert[];
-}
 interface PayrollResponse {
   kasbons: Kasbon[];
   slips?: PayrollSlip[];
@@ -99,6 +142,27 @@ const MODE_LABELS: Record<ReportMode, string> = {
   monthly: "Bulanan",
 };
 
+const TZ_OFFSET_HOURS: Record<IndonesiaTimezone, number> = { WIB: 7, WITA: 8, WIT: 9 };
+const DAY_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+const PATROL_STATUS: Record<string, string> = {
+  on_time: "Tepat waktu",
+  late: "Terlambat",
+  out_of_radius: "Di luar radius",
+};
+const SEVERITY: Record<string, string> = { low: "Rendah", medium: "Sedang", high: "Tinggi", critical: "Kritis" };
+const SOS_STATUS: Record<string, string> = {
+  active: "Aktif",
+  acknowledged: "Diterima",
+  en_route: "Menuju lokasi",
+  resolved: "Selesai",
+};
+const capitalize = (text: string) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : "-");
+
+// ---------------------------------------------------------------------------
+// Helper periode
+// ---------------------------------------------------------------------------
 function toIsoDate(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -106,238 +170,717 @@ function toIsoDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-/** Rentang Senin–Minggu yang memuat tanggal terpilih. */
-function weekRangeFor(dateIso: string): { start: string; end: string } {
-  const base = new Date(`${dateIso}T00:00:00`);
-  if (Number.isNaN(base.getTime())) {
-    const today = new Date();
-    return { start: toIsoDate(today), end: toIsoDate(today) };
-  }
-  const offset = (base.getDay() + 6) % 7; // Senin = 0
-  const start = new Date(base);
-  start.setDate(base.getDate() - offset);
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
-  return { start: toIsoDate(start), end: toIsoDate(end) };
+function addDaysIso(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
+/** Rentang tanggal lokal (inklusif) dan daftar harinya. */
+function periodRange(mode: ReportMode, date: string, month: string): { start: string; end: string; days: string[] } {
+  let start = date;
+  let end = date;
+  if (mode === "weekly") {
+    const base = new Date(`${date}T00:00:00Z`);
+    const offset = Number.isNaN(base.getTime()) ? 0 : (base.getUTCDay() + 6) % 7; // Senin = 0
+    start = addDaysIso(date, -offset);
+    end = addDaysIso(start, 6);
+  } else if (mode === "monthly") {
+    const [y, m] = month.split("-").map(Number);
+    start = `${month}-01`;
+    end = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+  }
+  const days: string[] = [];
+  for (let d = start; d <= end && days.length < 32; d = addDaysIso(d, 1)) days.push(d);
+  return { start, end, days };
+}
+
+const toSqlUtc = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 19);
+
+function parseServerTime(ts: string): number {
+  return Date.parse(ts.includes("T") ? ts : `${ts.replace(" ", "T")}Z`);
+}
+
+/** Tanggal lokal (zona site) dari timestamp UTC server "YYYY-MM-DD HH:MM:SS". */
+function localDayOf(ts: string | null | undefined, offsetH: number): string {
+  if (!ts) return "";
+  const ms = parseServerTime(ts);
+  if (Number.isNaN(ms)) return ts.slice(0, 10);
+  return new Date(ms + offsetH * 3_600_000).toISOString().slice(0, 10);
+}
+
+function formatDayLabel(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${DAY_SHORT[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
+}
+
+function formatPeriodLabel(mode: ReportMode, start: string, end: string, month: string): string {
+  if (mode === "daily") return formatDayLabel(start);
+  if (mode === "monthly") {
+    const [y, m] = month.split("-").map(Number);
+    return `${MONTHS[(m || 1) - 1]} ${y}`;
+  }
+  return `${formatDayLabel(start)} s/d ${formatDayLabel(end)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Halaman
+// ---------------------------------------------------------------------------
 export default function ReportsPage() {
-  const { selectedCompanyId, selectedSiteId, timezone } = useAuth();
+  const { selectedCompanyId, selectedSiteId, timezone, sites } = useAuth();
   const [mode, setMode] = useState<ReportMode>("daily");
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
-  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [selectedDate, setSelectedDate] = useState(toIsoDate(new Date()));
+  const [selectedMonth, setSelectedMonth] = useState(toIsoDate(new Date()).slice(0, 7));
   const [reportType, setReportType] = useState<ReportType>("operational");
   const [logsOpen, setLogsOpen] = useState(false);
-  const [downloading, setDownloading] = useState<"pdf" | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [busy, setBusy] = useState<ExportFormat | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const [downloadState, setDownloadState] = useState<DownloadState>(null);
 
-  const params = new URLSearchParams();
-  if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
-  if (selectedSiteId) params.set("siteId", String(selectedSiteId));
-  const query = params.toString();
+  const tz: IndonesiaTimezone = timezone || "WIB";
+  const offsetH = TZ_OFFSET_HOURS[tz] ?? 7;
+  const range = useMemo(() => periodRange(mode, selectedDate, selectedMonth), [mode, selectedDate, selectedMonth]);
+  const periodLabel = formatPeriodLabel(mode, range.start, range.end, selectedMonth);
 
-  const { data: attendanceData } = useQuery({ queryKey: ["reports-attendance", selectedCompanyId, selectedSiteId], queryFn: () => apiFetch<AttendanceResponse>(`/api/attendance?${query}`) });
-  const { data: incidentsData } = useQuery({ queryKey: ["reports-incidents", selectedCompanyId, selectedSiteId], queryFn: () => apiFetch<IncidentsResponse>(`/api/incidents?${query}`) });
-  const { data: patrolsData } = useQuery({ queryKey: ["reports-patrols", selectedCompanyId, selectedSiteId], queryFn: () => apiFetch<PatrolResponse>(`/api/patrols?${query}`) });
-  const { data: monitoringData } = useQuery({ queryKey: ["reports-monitoring", selectedCompanyId, selectedSiteId], queryFn: () => apiFetch<MonitoringResponse>(`/api/monitoring/live?${query}`) });
-  const { data: payrollData } = useQuery({ queryKey: ["reports-payroll", selectedCompanyId, selectedSiteId], queryFn: () => apiFetch<PayrollResponse>(`/api/payroll?${query}`) });
+  const scopeParams = new URLSearchParams();
+  if (selectedCompanyId) scopeParams.set("companyId", String(selectedCompanyId));
+  if (selectedSiteId) scopeParams.set("siteId", String(selectedSiteId));
 
-  const weekRange = weekRangeFor(selectedDate);
-  const matchesPeriod = (value?: string) => {
-    if (!value) return false;
-    const day = value.slice(0, 10);
-    if (mode === "daily") return day === selectedDate;
-    if (mode === "weekly") return day >= weekRange.start && day <= weekRange.end;
-    return value.startsWith(selectedMonth);
+  const periodParams = new URLSearchParams(scopeParams);
+  const [sy, sm, sd] = range.start.split("-").map(Number);
+  const [ey, em, ed] = range.end.split("-").map(Number);
+  periodParams.set("dateFrom", range.start);
+  periodParams.set("dateTo", range.end);
+  periodParams.set("fromUtc", toSqlUtc(Date.UTC(sy, sm - 1, sd, 0, 0, 0) - offsetH * 3_600_000));
+  periodParams.set("toUtc", toSqlUtc(Date.UTC(ey, em - 1, ed, 23, 59, 59) - offsetH * 3_600_000));
+
+  const periodQuery = useQuery({
+    queryKey: ["reports-period", selectedCompanyId, selectedSiteId, range.start, range.end, tz],
+    queryFn: () => apiFetch<PeriodReportResponse>(`/api/reports/period?${periodParams.toString()}`),
+    enabled: reportType === "operational",
+  });
+  const { data: payrollData } = useQuery({
+    queryKey: ["reports-payroll", selectedCompanyId, selectedSiteId],
+    queryFn: () => apiFetch<PayrollResponse>(`/api/payroll?${scopeParams.toString()}`),
+    enabled: reportType === "payroll",
+  });
+
+  const data = periodQuery.data;
+  const attendance = data?.attendance ?? [];
+  const patrols = data?.patrols ?? [];
+  const rounds = data?.rounds ?? [];
+  const incidents = data?.incidents ?? [];
+  const sosAlerts = data?.sos ?? [];
+
+  const siteName = data?.site?.name || sites.find((s) => s.id === selectedSiteId)?.name || "Semua site";
+  const organization = [data?.company?.name, siteName].filter(Boolean).join(" - ");
+
+  // ----- Statistik operasional -----
+  const stats = useMemo(() => {
+    const late = attendance.filter((x) => x.status === "terlambat").length;
+    const inRadius = attendance.filter((x) => x.is_geofence_valid).length;
+    // Pos selesai = checkpoint unik per hari (scan ulang di pos yang sama tidak dihitung dua kali).
+    const patrolPoints = new Set(patrols.map((p) => `${localDayOf(p.scanned_at, offsetH)}-${p.checkpoint_id}`)).size;
+    const outRadius = patrols.filter((p) => p.status === "out_of_radius").length;
+    const roundsDone = rounds.filter((r) => r.status === "done" || r.status === "late").length;
+    const roundsMissed = rounds.filter((r) => r.status === "missed" || r.status === "partial").length;
+    const incidentsOpen = incidents.filter((i) => i.status !== "selesai" && i.status !== "ditutup").length;
+    const sosResolved = sosAlerts.filter((s) => s.status === "resolved").length;
+    const evidenceCount =
+      patrols.filter((p) => p.photo_url).length + incidents.reduce((sum, i) => sum + i.photos.length, 0);
+    return { late, inRadius, patrolPoints, outRadius, roundsDone, roundsMissed, incidentsOpen, sosResolved, evidenceCount };
+  }, [attendance, patrols, rounds, incidents, sosAlerts, offsetH]);
+
+  const compliance = rounds.length ? Math.round((stats.roundsDone / rounds.length) * 100) : null;
+
+  // ----- Grafik: per 4 jam (harian), per hari (mingguan), per minggu (bulanan) -----
+  const chart = useMemo(() => {
+    const items = [
+      ...attendance.map((x) => x.check_in_at),
+      ...patrols.map((x) => x.scanned_at),
+      ...incidents.map((x) => x.occurred_at),
+      ...sosAlerts.map((x) => x.created_at),
+    ].filter(Boolean) as string[];
+    if (mode === "daily") {
+      const labels = ["00", "04", "08", "12", "16", "20"];
+      const values = labels.map(() => 0);
+      items.forEach((ts) => {
+        const ms = parseServerTime(ts) + offsetH * 3_600_000;
+        if (!Number.isNaN(ms)) values[Math.floor(new Date(ms).getUTCHours() / 4)] += 1;
+      });
+      return { labels: labels.map((h) => `${h}:00`), values };
+    }
+    if (mode === "weekly") {
+      const values = range.days.map((day) => items.filter((ts) => localDayOf(ts, offsetH) === day).length);
+      return { labels: range.days.map((day) => DAY_SHORT[new Date(`${day}T00:00:00Z`).getUTCDay()]), values };
+    }
+    const weeks = Math.max(1, Math.ceil(range.days.length / 7));
+    const values = Array.from({ length: weeks }, () => 0);
+    items.forEach((ts) => {
+      const day = Number(localDayOf(ts, offsetH).slice(8, 10));
+      if (day) values[Math.min(weeks - 1, Math.floor((day - 1) / 7))] += 1;
+    });
+    return { labels: values.map((_, i) => `Mg ${i + 1}`), values };
+  }, [attendance, patrols, incidents, sosAlerts, mode, range, offsetH]);
+  const maxChart = Math.max(1, ...chart.values);
+
+  // ----- Dokumen laporan operasional -----
+  const buildOperationalDoc = (): ReportDocument => {
+    const summary: ReportSummaryItem[] = [
+      { label: "Absensi", value: attendance.length, detail: `${stats.late} terlambat - ${stats.inRadius} dalam radius` },
+      { label: "Scan Patroli", value: patrols.length, detail: `${stats.patrolPoints} pos selesai - ${stats.outRadius} luar radius` },
+      {
+        label: "Kepatuhan Ronde",
+        value: compliance === null ? "-" : `${compliance}%`,
+        detail: `${stats.roundsDone}/${rounds.length} ronde - ${stats.roundsMissed} terlewat`,
+      },
+      { label: "Insiden", value: incidents.length, detail: `${stats.incidentsOpen} belum selesai` },
+      { label: "SOS", value: sosAlerts.length, detail: `${stats.sosResolved} ditangani` },
+      { label: "Bukti Foto", value: stats.evidenceCount, detail: "patroli & insiden" },
+      { label: "Personel Aktif", value: new Set(attendance.map((a) => a.user_id)).size, detail: "melakukan absensi" },
+      { label: "Jumlah Hari", value: range.days.length, detail: `${range.start} s/d ${range.end}` },
+    ];
+
+    const sections: ReportPdfSection[] = [];
+
+    if (mode !== "daily") {
+      sections.push({
+        title: "Rekap Harian",
+        note: "Jumlah aktivitas per hari pada periode laporan.",
+        headers: ["Tanggal", "Absensi", "Terlambat", "Scan Patroli", "Ronde Selesai", "Insiden", "SOS"],
+        weights: [1.8, 0.9, 0.9, 1, 1.1, 0.9, 0.7],
+        rows: range.days.map((day) => {
+          const dayRounds = rounds.filter((r) => r.local_day === day);
+          return [
+            formatDayLabel(day),
+            attendance.filter((a) => a.attendance_date === day).length,
+            attendance.filter((a) => a.attendance_date === day && a.status === "terlambat").length,
+            patrols.filter((p) => localDayOf(p.scanned_at, offsetH) === day).length,
+            dayRounds.length
+              ? `${dayRounds.filter((r) => r.status === "done" || r.status === "late").length}/${dayRounds.length}`
+              : "-",
+            incidents.filter((i) => localDayOf(i.occurred_at, offsetH) === day).length,
+            sosAlerts.filter((s) => localDayOf(s.created_at, offsetH) === day).length,
+          ];
+        }),
+      });
+
+      const people = new Map<string, { hadir: number; terlambat: number; lain: number; scan: number; insiden: number }>();
+      const person = (name: string) => {
+        if (!people.has(name)) people.set(name, { hadir: 0, terlambat: 0, lain: 0, scan: 0, insiden: 0 });
+        return people.get(name)!;
+      };
+      attendance.forEach((a) => {
+        const p = person(a.full_name);
+        if (a.status === "hadir" || a.status === "lembur") p.hadir += 1;
+        else if (a.status === "terlambat") p.terlambat += 1;
+        else p.lain += 1;
+      });
+      patrols.forEach((x) => {
+        person(x.guard_name).scan += 1;
+      });
+      incidents.forEach((x) => {
+        person(x.reporter_name).insiden += 1;
+      });
+      sections.push({
+        title: "Rekap per Petugas",
+        headers: ["Petugas", "Hadir", "Terlambat", "Izin/Sakit/Alpa", "Scan Patroli", "Lapor Insiden"],
+        weights: [2, 0.8, 0.9, 1.2, 1, 1],
+        rows: [...people.entries()]
+          .sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([name, p]) => [name, p.hadir, p.terlambat, p.lain, p.scan, p.insiden]),
+      });
+    }
+
+    sections.push(
+      {
+        title: "Rekap Absensi",
+        headers: ["Tanggal", "Nama", "Site", "Masuk", "Keluar", "Status", "Radius"],
+        weights: [1.1, 1.6, 1.3, 1.5, 1.5, 0.9, 0.9],
+        rows: attendance.map((x) => [
+          x.attendance_date,
+          x.full_name,
+          x.site_name,
+          formatTimestampTz(x.check_in_at, tz),
+          formatTimestampTz(x.check_out_at, tz),
+          capitalize(x.status),
+          x.is_geofence_valid ? "Dalam" : "Luar",
+        ]),
+      },
+      {
+        title: "Rekap Patroli (Scan Checkpoint)",
+        headers: ["Waktu", "Petugas", "Pos", "Status", "Catatan", "Foto"],
+        weights: [1.5, 1.4, 1.7, 1, 2, 0.6],
+        rows: patrols.map((x) => [
+          formatTimestampTz(x.scanned_at, tz),
+          x.guard_name,
+          `${x.checkpoint_code} - ${x.checkpoint_name}`,
+          PATROL_STATUS[x.status] ?? x.status,
+          x.notes || "-",
+          x.photo_url ? "Ada" : "-",
+        ]),
+      },
+      {
+        title: "Kepatuhan Ronde Patroli",
+        headers: ["Tanggal", "Ronde", "Shift", "Petugas", "Pos", "Status"],
+        weights: [1.1, 1.2, 1, 1.5, 0.8, 1.2],
+        rows: rounds.map((r) => [
+          r.local_day,
+          r.kind === "command" ? "Perintah patroli" : `Ronde ${r.round_no}/${r.round_total}`,
+          r.shift_label,
+          r.assigned_name || "Semua petugas",
+          `${r.scanned_count}/${r.total_count}`,
+          ROUND_STATUS_LABEL[r.status] ?? r.status,
+        ]),
+      },
+      {
+        title: "Rekap Insiden",
+        headers: ["Waktu", "Judul", "Kategori", "Tingkat", "Pelapor", "Status", "Kronologi", "Foto"],
+        weights: [1.3, 1.4, 1, 0.8, 1.1, 0.9, 2.2, 0.5],
+        rows: incidents.map((x) => [
+          formatTimestampTz(x.occurred_at, tz),
+          x.title,
+          x.category,
+          SEVERITY[x.severity] ?? x.severity,
+          x.reporter_name,
+          capitalize(x.status),
+          x.chronology,
+          x.photos.length,
+        ]),
+      },
+      {
+        title: "Rekap SOS",
+        headers: ["Waktu", "Petugas", "Site", "Status", "Ditangani oleh", "Catatan"],
+        weights: [1.4, 1.3, 1.2, 1, 1.3, 2],
+        rows: sosAlerts.map((x) => [
+          formatTimestampTz(x.created_at, tz),
+          x.guard_name,
+          x.site_name,
+          SOS_STATUS[x.status] ?? x.status,
+          x.resolved_by_name || x.acknowledged_by_name || "-",
+          x.resolution_note || x.note || "-",
+        ]),
+      },
+    );
+
+    const evidence: ReportEvidence[] = [
+      ...incidents.flatMap((i) =>
+        i.photos.map((url) => ({
+          url,
+          group: "Insiden",
+          caption: `Insiden #${i.id} - ${i.title} - ${i.reporter_name} - ${formatTimestampTz(i.occurred_at, tz)}`,
+        })),
+      ),
+      ...patrols
+        .filter((p) => p.photo_url)
+        .map((p) => ({
+          url: p.photo_url!,
+          group: "Patroli",
+          caption: `Pos ${p.checkpoint_code} ${p.checkpoint_name} - ${p.guard_name} - ${formatTimestampTz(p.scanned_at, tz)}${
+            p.notes ? ` - ${p.notes}` : ""
+          }`,
+        })),
+    ];
+
+    return {
+      title: `Laporan Operasional ${MODE_LABELS[mode]}`,
+      period: periodLabel,
+      organization,
+      generatedAt: formatTimestampTz(new Date().toISOString(), tz),
+      summary,
+      sections,
+      evidence,
+    };
   };
-  const periodKey = `${mode}-${selectedDate}-${selectedMonth}`;
-  const attendanceLogs = useMemo(() => (attendanceData?.logs || []).filter((x) => matchesPeriod(x.attendance_date || x.check_in_at)), [attendanceData, periodKey]);
-  const incidents = useMemo(() => (incidentsData?.incidents || []).filter((x) => matchesPeriod(x.occurred_at)), [incidentsData, periodKey]);
-  const patrolLogs = useMemo(() => (patrolsData?.logs || []).filter((x) => matchesPeriod(x.scanned_at)), [patrolsData, periodKey]);
-  const sosAlerts = useMemo(() => (monitoringData?.sosAlerts || []).filter((x) => matchesPeriod(x.created_at)), [monitoringData, periodKey]);
-  const kasbons = useMemo(() => (payrollData?.kasbons || []).filter((x) => matchesPeriod(x.created_at)), [payrollData, periodKey]);
+
+  // ----- Dokumen payroll -----
+  const kasbons = useMemo(
+    () =>
+      (payrollData?.kasbons || []).filter((x) => {
+        const day = localDayOf(x.created_at, offsetH);
+        return day >= range.start && day <= range.end;
+      }),
+    [payrollData, range, offsetH],
+  );
   const slips = payrollData?.slips || [];
   const usedKasbon = kasbons.reduce((sum, x) => sum + Number(x.amount || 0), 0);
   const approvedKasbon = kasbons
     .filter((x) => x.status === "approved" || x.status === "settled")
     .reduce((sum, x) => sum + Number(x.approved_amount || x.amount || 0), 0);
   const kasbonLimit = Math.round(Number(payrollData?.baseSalary || 0) * 0.4);
-  const reportPeriod =
-    mode === "daily"
-      ? selectedDate
-      : mode === "weekly"
-        ? `${weekRange.start} s/d ${weekRange.end}`
-        : selectedMonth;
-  const reportPeriodKey =
-    mode === "daily"
-      ? selectedDate
-      : mode === "weekly"
-        ? `${weekRange.start}_${weekRange.end}`
-        : selectedMonth;
-  const reportTitle = reportType === "operational" ? "Laporan Operasional" : "Laporan Payroll & Kasbon";
-  const filenameBase = `cakra-guard-${reportType}-${mode}-${reportPeriodKey}`;
 
-  const metrics = [
-    { label: "Absensi", value: attendanceLogs.length, detail: `${attendanceLogs.filter((x) => x.is_geofence_valid).length} dalam radius`, percent: Math.min(100, attendanceLogs.length * 10), tone: "navy" },
-    { label: "Patroli", value: patrolLogs.length, detail: `${patrolLogs.filter((x) => x.status === "on_time").length} checkpoint selesai`, percent: Math.min(100, patrolLogs.length * 10), tone: "blue" },
-    { label: "Insiden", value: incidents.length, detail: `${incidents.filter((x) => x.status === "resolved").length} ditindaklanjuti`, percent: Math.min(100, incidents.length * 15), tone: "amber" },
-    { label: "SOS", value: sosAlerts.length, detail: "peringatan darurat", percent: Math.min(100, sosAlerts.length * 20), tone: "red" },
-  ];
-  const weekDays = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
-  const weekValues = weekDays.map((_, index) => [...attendanceLogs, ...patrolLogs, ...incidents].filter((item) => { const date = new Date("check_in_at" in item ? item.check_in_at : "scanned_at" in item ? item.scanned_at : item.occurred_at); return ((date.getDay() + 6) % 7) === index; }).length);
-  const maxWeek = Math.max(1, ...weekValues);
+  const buildPayrollDoc = (): ReportDocument => ({
+    title: `Laporan Payroll & Kasbon ${MODE_LABELS[mode]}`,
+    period: periodLabel,
+    organization: siteName,
+    generatedAt: formatTimestampTz(new Date().toISOString(), tz),
+    summary: [
+      { label: "Pengajuan Kasbon", value: formatRupiah(usedKasbon), detail: `${kasbons.length} transaksi` },
+      { label: "Kasbon Disetujui", value: formatRupiah(approvedKasbon) },
+      { label: "Batas Kasbon", value: formatRupiah(kasbonLimit), detail: "40% gaji pokok" },
+      { label: "Sisa Batas", value: formatRupiah(Math.max(0, kasbonLimit - usedKasbon)) },
+    ],
+    sections: [
+      {
+        title: "Rincian Kasbon",
+        headers: ["Nama", "Pengajuan", "Disetujui", "Tenor", "Status", "Tanggal"],
+        weights: [1.5, 1.1, 1.1, 0.7, 1, 1.3],
+        rows: kasbons.map((x) => [
+          x.full_name,
+          formatRupiah(x.amount),
+          x.approved_amount ? formatRupiah(x.approved_amount) : "-",
+          x.approved_installments ? `${x.approved_installments}x` : "-",
+          capitalize(x.status),
+          formatTimestampTz(x.created_at, tz),
+        ]),
+      },
+      {
+        title: "Rekap Slip Gaji",
+        headers: ["Nama", "NIK", "Pokok", "Tunjangan", "Lembur", "BPJS", "PPh 21", "Kasbon", "THP"],
+        weights: [1.5, 1.1, 1, 1, 0.9, 0.9, 0.9, 0.9, 1.2],
+        rows: slips.map((x) => [
+          x.full_name,
+          x.nik,
+          formatRupiah(x.base_salary),
+          formatRupiah(x.allowances),
+          formatRupiah(x.overtime_pay),
+          formatRupiah(x.bpjs_employee + x.late_deduction),
+          formatRupiah(x.pph21_ter),
+          formatRupiah(x.kasbon_deduction),
+          formatRupiah(x.net_salary),
+        ]),
+      },
+    ],
+  });
 
-  const operationalSections = (): ReportPdfSection[] => [
-    {
-      title: "Rekap Absensi",
-      headers: ["Nama", "Site", "Tanggal", "Status", "Radius"],
-      weights: [1.8, 1.5, 1.2, 1.2, 1],
-      rows: attendanceLogs.map((x) => [
-        x.full_name,
-        x.site_name,
-        x.check_in_at ? formatTimestampTz(x.check_in_at, timezone) : x.attendance_date,
-        x.status,
-        x.is_geofence_valid ? "Dalam radius" : "Luar radius",
-      ]),
-    },
-    {
-      title: "Rekap Patroli",
-      headers: ["Petugas", "Checkpoint", "Site", "Waktu", "Status"],
-      weights: [1.4, 1.6, 1.4, 1.4, 1],
-      rows: patrolLogs.map((x) => [x.guard_name, x.checkpoint_name, x.site_name, formatTimestampTz(x.scanned_at, timezone), x.status]),
-    },
-    {
-      title: "Rekap Insiden",
-      headers: ["Judul", "Pelapor", "Site", "Waktu", "Status"],
-      weights: [2, 1.2, 1.2, 1.4, 1],
-      rows: incidents.map((x) => [x.title, x.reporter_name, x.site_name, formatTimestampTz(x.occurred_at, timezone), x.status]),
-    },
-    {
-      title: "Rekap SOS",
-      headers: ["Petugas", "Site", "Waktu", "Status"],
-      weights: [1.4, 1.4, 1.4, 1],
-      rows: sosAlerts.map((x) => [x.guard_name, x.site_name, formatTimestampTz(x.created_at, timezone), x.status]),
-    },
-  ];
+  const previewLoading = reportType === "operational" ? periodQuery.isLoading : !payrollData;
+  const reportDoc = useMemo(
+    () => (previewLoading ? null : reportType === "operational" ? buildOperationalDoc() : buildPayrollDoc()),
+    // Dokumen dibangun ulang saat data atau periode berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [previewLoading, reportType, data, payrollData, mode, range, tz, organization],
+  );
 
-  const payrollSections = (): ReportPdfSection[] => [
-    {
-      title: "Ringkasan Kasbon",
-      headers: ["Keterangan", "Nilai"],
-      weights: [2, 1],
-      rows: [
-        ["Total pengajuan kasbon", formatRupiah(usedKasbon)],
-        ["Total kasbon disetujui", formatRupiah(approvedKasbon)],
-        ["Batas kasbon (40% gaji pokok)", formatRupiah(kasbonLimit)],
-        ["Sisa batas kasbon", formatRupiah(Math.max(0, kasbonLimit - usedKasbon))],
-      ],
-    },
-    {
-      title: "Rincian Kasbon",
-      headers: ["Nama", "Pengajuan", "Disetujui", "Tenor", "Status", "Tanggal"],
-      weights: [1.5, 1.1, 1.1, 0.7, 1, 1.3],
-      rows: kasbons.map((x) => [
-        x.full_name,
-        formatRupiah(x.amount),
-        x.approved_amount ? formatRupiah(x.approved_amount) : "-",
-        x.approved_installments ? `${x.approved_installments}x` : "-",
-        x.status,
-        formatTimestampTz(x.created_at, timezone),
-      ]),
-    },
-    {
-      title: "Rekap Slip Gaji",
-      headers: ["Nama", "NIK", "Pokok", "Tunjangan", "Lembur", "BPJS", "PPh 21", "Kasbon", "THP"],
-      weights: [1.5, 1.1, 1, 1, 0.9, 0.9, 0.9, 0.9, 1.2],
-      rows: slips.map((x) => [
-        x.full_name,
-        x.nik,
-        formatRupiah(x.base_salary),
-        formatRupiah(x.allowances),
-        formatRupiah(x.overtime_pay),
-        formatRupiah(x.bpjs_employee + x.late_deduction),
-        formatRupiah(x.pph21_ter),
-        formatRupiah(x.kasbon_deduction),
-        formatRupiah(x.net_salary),
-      ]),
-    },
-  ];
+  const filenameBase = `cakra-guard-${reportType === "operational" ? "operasional" : "payroll"}-${MODE_LABELS[mode].toLowerCase()}-${
+    mode === "monthly" ? selectedMonth : mode === "weekly" ? `${range.start}_${range.end}` : range.start
+  }`;
 
-  const downloadReportPdf = async () => {
-    setDownloading("pdf");
+  const openPreview = () => {
+    setDownloadState(null);
+    setProgress(null);
+    setPreviewOpen(true);
+  };
+
+  const download = async (format: ExportFormat) => {
+    if (!reportDoc) return;
+    setBusy(format);
     setDownloadState(null);
     try {
-      const blob = await createReportPdf({
-        title: reportTitle,
-        period: `${reportPeriod} (${MODE_LABELS[mode]})`,
-        sections: reportType === "operational" ? operationalSections() : payrollSections(),
-      });
-      const saved = await downloadPdf({
-        filename: `${filenameBase}.pdf`,
-        blob,
-        title: reportTitle,
-      });
+      const saved =
+        format === "pdf"
+          ? await downloadPdf({
+              filename: `${filenameBase}.pdf`,
+              blob: await createReportPdf(reportDoc, { onProgress: setProgress }),
+              title: reportDoc.title,
+            })
+          : await downloadExcel({
+              filename: `${filenameBase}.xlsx`,
+              blob: await createReportWorkbook(reportDoc),
+              title: reportDoc.title,
+            });
       setDownloadState({
         tone: "success",
-        message: `${saved.filename} berhasil dibuat (${saved.location}). ${saved.shared ? "Dialog buka/simpan sudah dibuka." : "Buka lewat aplikasi PDF di perangkat."}`,
+        message: `${saved.filename} berhasil disimpan (${saved.location}).${saved.shared ? " Dialog buka/simpan sudah dibuka." : ""}`,
       });
     } catch (error) {
       setDownloadState({
         tone: "error",
-        message: `Gagal membuat PDF: ${error instanceof Error ? error.message : "terjadi kesalahan"}`,
+        message: `Gagal membuat ${format === "pdf" ? "PDF" : "Excel"}: ${error instanceof Error ? error.message : "terjadi kesalahan"}`,
       });
     } finally {
-      setDownloading(null);
+      setBusy(null);
+      setProgress(null);
     }
   };
 
-  return <div className={IS_ANDROID_BUILD ? "lp-reports-shell pb-28" : "space-y-4 pb-28"}>
-    {IS_ANDROID_BUILD ? (
-      <AndroidTopBar
-        title={reportTitle}
-        subtitle={`Rekapan ${MODE_LABELS[mode].toLowerCase()} site`}
-        actions={
-          <button
-            type="button"
-            className="lp-topbar-action"
-            onClick={() => void downloadReportPdf()}
-            disabled={downloading !== null}
-            aria-label="Unduh atau cetak laporan PDF"
-          >
-            <FileText aria-hidden="true" />
-            <span>{downloading === "pdf" ? "Menyiapkan…" : "PDF"}</span>
-          </button>
-        }
+  const reportTitle = reportType === "operational" ? "Laporan Operasional" : "Laporan Payroll & Kasbon";
+  const metrics = [
+    { label: "Absensi", value: attendance.length, detail: `${stats.inRadius} dalam radius - ${stats.late} terlambat`, tone: "navy" },
+    { label: "Patroli", value: patrols.length, detail: `${stats.patrolPoints} pos selesai`, tone: "blue" },
+    { label: "Ronde", value: rounds.length, detail: compliance === null ? "belum ada ronde" : `kepatuhan ${compliance}%`, tone: "blue" },
+    { label: "Insiden", value: incidents.length, detail: `${stats.incidentsOpen} belum selesai`, tone: "amber" },
+    { label: "SOS", value: sosAlerts.length, detail: `${stats.sosResolved} ditangani`, tone: "red" },
+  ];
+  const maxMetric = Math.max(1, ...metrics.map((m) => m.value));
+
+  return (
+    <div className={IS_ANDROID_BUILD ? "lp-reports-shell pb-28" : "space-y-4 pb-28"}>
+      {IS_ANDROID_BUILD ? (
+        <AndroidTopBar
+          title={reportTitle}
+          subtitle={`Rekapan ${MODE_LABELS[mode].toLowerCase()} - ${periodLabel}`}
+          actions={
+            <button type="button" className="lp-topbar-action" onClick={openPreview} aria-label="Pratinjau laporan">
+              <Eye aria-hidden="true" />
+              <span>Pratinjau</span>
+            </button>
+          }
+        />
+      ) : (
+        <div className="lp-reports-toolbar">
+          <div>
+            <h1>{reportTitle}</h1>
+            <p>
+              Rekapan {MODE_LABELS[mode].toLowerCase()} - {periodLabel}
+            </p>
+          </div>
+          <div className="lp-report-actions">
+            <Button variant="outline" size="sm" onClick={openPreview}>
+              <Eye /> Pratinjau &amp; Unduh (PDF / Excel)
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <section className="lp-report-type-toggle">
+        <button className={reportType === "operational" ? "active" : ""} onClick={() => setReportType("operational")}>
+          Operasional
+        </button>
+        <button className={reportType === "payroll" ? "active" : ""} onClick={() => setReportType("payroll")}>
+          Payroll &amp; Kasbon
+        </button>
+      </section>
+      <section className="lp-reports-controls">
+        <div className="lp-reports-toggle">
+          {(["daily", "weekly", "monthly"] as ReportMode[]).map((m) => (
+            <button key={m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>
+              {MODE_LABELS[m]}
+            </button>
+          ))}
+        </div>
+        <Input
+          type={mode === "monthly" ? "month" : "date"}
+          value={mode === "monthly" ? selectedMonth : selectedDate}
+          onChange={(e) => (mode === "monthly" ? setSelectedMonth(e.target.value) : setSelectedDate(e.target.value))}
+        />
+      </section>
+      <p className="lp-report-period-note">
+        Periode {MODE_LABELS[mode].toLowerCase()}: <strong>{periodLabel}</strong>
+        {mode !== "daily" ? ` (${range.days.length} hari)` : ""}
+      </p>
+
+      {reportType === "operational" ? (
+        <>
+          {periodQuery.isError ? (
+            <p className="lp-download-note lp-download-note--error" role="alert">
+              Gagal memuat data laporan: {periodQuery.error instanceof Error ? periodQuery.error.message : "kesalahan server"}
+            </p>
+          ) : null}
+          <section className="lp-reports-card">
+            <div className="lp-reports-card-title">
+              <div>
+                <h2>Rekapan Aktivitas Periode</h2>
+                <p>{periodQuery.isLoading ? "Memuat data…" : `Periode ${periodLabel}`}</p>
+              </div>
+              <BarChart3 />
+            </div>
+            <div className="lp-report-metrics">
+              {metrics.map((metric) => (
+                <div className="lp-report-metric" key={metric.label}>
+                  <div className="lp-report-metric-top">
+                    <span>{metric.label}</span>
+                    <strong>{metric.value}</strong>
+                  </div>
+                  <div className="lp-report-track">
+                    <i
+                      className={`lp-report-fill lp-report-fill--${metric.tone}`}
+                      style={{ width: `${metric.value ? Math.max(5, (metric.value / maxMetric) * 100) : 0}%` }}
+                    />
+                  </div>
+                  <small>{metric.detail}</small>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="lp-reports-card">
+            <div className="lp-reports-card-title">
+              <div>
+                <h2>
+                  {mode === "daily"
+                    ? "Aktivitas per 4 Jam"
+                    : mode === "weekly"
+                      ? "Tren Aktivitas Harian (Sen–Min)"
+                      : "Tren Aktivitas per Minggu"}
+                </h2>
+                <p>Gabungan absensi, scan patroli, insiden, dan SOS</p>
+              </div>
+            </div>
+            <div className="lp-report-chart">
+              {chart.values.map((value, index) => (
+                <div className="lp-report-column" key={`${chart.labels[index]}-${index}`}>
+                  <div
+                    className="lp-report-column-bar"
+                    style={{ height: `${Math.max(value ? 12 : 3, (value / maxChart) * 100)}%` }}
+                  >
+                    <span>{value || ""}</span>
+                  </div>
+                  <small>{chart.labels[index]}</small>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="lp-reports-card">
+            <div className="lp-reports-card-title">
+              <div>
+                <h2>Bukti Foto (Evidence)</h2>
+                <p>{stats.evidenceCount} foto dari laporan patroli &amp; insiden ikut dilampirkan di PDF dan Excel.</p>
+              </div>
+              <Images />
+            </div>
+            <Button variant="outline" size="sm" onClick={openPreview}>
+              <Eye /> Lihat pratinjau laporan
+            </Button>
+          </section>
+        </>
+      ) : (
+        <section className="lp-reports-card lp-payroll-report-card">
+          <div className="lp-reports-card-title">
+            <div>
+              <h2>Rekap Payroll &amp; Kasbon</h2>
+              <p>{kasbons.length} transaksi pada periode terpilih</p>
+            </div>
+            <Wallet />
+          </div>
+          <div className="lp-payroll-summary-grid">
+            <div>
+              <strong>{formatRupiah(usedKasbon)}</strong>
+              <span>Total pengajuan kasbon</span>
+            </div>
+            <div>
+              <strong>{formatRupiah(approvedKasbon)}</strong>
+              <span>Total disetujui</span>
+            </div>
+            <div>
+              <strong>{formatRupiah(Math.max(0, kasbonLimit - usedKasbon))}</strong>
+              <span>Sisa batas kasbon</span>
+            </div>
+          </div>
+          <div className="lp-payroll-note">
+            Payroll mingguan/bulanan ditampilkan sebagai rekap periode. Detail payroll final mengikuti data yang tersedia di sistem.
+          </div>
+        </section>
+      )}
+
+      <section className="lp-reports-log-card">
+        <button className="lp-reports-log-head" onClick={() => setLogsOpen((open) => !open)} aria-expanded={logsOpen}>
+          <span>
+            <h2>Rincian Log Periode</h2>
+            <p>{logsOpen ? "Klik untuk menyembunyikan rincian" : "Klik untuk melihat rincian agar halaman tetap ringkas"}</p>
+          </span>
+          <ChevronDown className={logsOpen ? "is-open" : ""} />
+        </button>
+        {logsOpen && reportType === "operational" && (
+          <>
+            <AndroidCompactCard title="Absensi" description={`${attendance.length} log pada periode ini.`}>
+              {attendance.length ? (
+                <AndroidCompactList label="Log absensi">
+                  {attendance.slice(0, 50).map((log) => (
+                    <AndroidCompactItem
+                      key={log.id}
+                      title={log.full_name}
+                      meta={`${log.site_name} - ${log.attendance_date}`}
+                      summary={log.check_in_at ? `Check-in ${formatTimestampTz(log.check_in_at, tz)}` : "-"}
+                      status={
+                        <StatusText tone={log.is_geofence_valid ? "emerald" : "amber"}>
+                          {log.status} - {log.is_geofence_valid ? "Dalam Radius" : "Luar Radius"}
+                        </StatusText>
+                      }
+                    />
+                  ))}
+                </AndroidCompactList>
+              ) : (
+                <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada data absensi.</p>
+              )}
+            </AndroidCompactCard>
+            <AndroidCompactCard title="Patroli" description={`${patrols.length} scan checkpoint pada periode ini.`}>
+              {patrols.length ? (
+                <AndroidCompactList label="Log patroli">
+                  {patrols
+                    .slice(-50)
+                    .reverse()
+                    .map((log) => (
+                      <AndroidCompactItem
+                        key={log.id}
+                        title={`${log.checkpoint_code} - ${log.checkpoint_name}`}
+                        meta={`${log.guard_name} - ${formatTimestampTz(log.scanned_at, tz)}`}
+                        summary={log.notes || "-"}
+                        status={
+                          <StatusText tone={log.status === "on_time" ? "emerald" : "amber"}>
+                            {PATROL_STATUS[log.status] ?? log.status}
+                          </StatusText>
+                        }
+                      />
+                    ))}
+                </AndroidCompactList>
+              ) : (
+                <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada scan patroli.</p>
+              )}
+            </AndroidCompactCard>
+            <AndroidCompactCard title="Insiden" description={`${incidents.length} insiden pada periode ini.`}>
+              {incidents.length ? (
+                <AndroidCompactList label="Log insiden">
+                  {incidents.slice(0, 50).map((item) => (
+                    <AndroidCompactItem
+                      key={item.id}
+                      title={item.title}
+                      meta={`${item.reporter_name} - ${formatTimestampTz(item.occurred_at, tz)}`}
+                      summary={`${SEVERITY[item.severity] ?? item.severity} - ${item.photos.length} foto`}
+                      status={
+                        <StatusText tone={item.status === "selesai" || item.status === "ditutup" ? "emerald" : "amber"}>
+                          {capitalize(item.status)}
+                        </StatusText>
+                      }
+                    />
+                  ))}
+                </AndroidCompactList>
+              ) : (
+                <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada insiden.</p>
+              )}
+            </AndroidCompactCard>
+          </>
+        )}
+        {logsOpen && reportType === "payroll" && (
+          <AndroidCompactCard title="Kasbon" description={`${kasbons.length} transaksi pada periode ini.`}>
+            {kasbons.length ? (
+              <AndroidCompactList label="Log kasbon">
+                {kasbons.slice(0, 50).map((item) => (
+                  <AndroidCompactItem
+                    key={item.id}
+                    title={item.full_name}
+                    meta={`${item.status} - ${formatTimestampTz(item.created_at, tz)}`}
+                    summary={formatRupiah(item.approved_amount || item.amount)}
+                  />
+                ))}
+              </AndroidCompactList>
+            ) : (
+              <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada data kasbon.</p>
+            )}
+          </AndroidCompactCard>
+        )}
+      </section>
+
+      <ReportPreviewDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        doc={reportDoc}
+        loading={previewLoading}
+        busy={busy}
+        progress={progress}
+        status={downloadState}
+        onDownload={(format) => void download(format)}
       />
-    ) : (
-      <div className="lp-reports-toolbar"><div><h1>{reportTitle}</h1><p>Rekapan {MODE_LABELS[mode].toLowerCase()} site</p></div><div className="lp-report-actions"><Button variant="outline" size="sm" onClick={() => void downloadReportPdf()} disabled={downloading !== null}><FileText /> {downloading === "pdf" ? "Menyiapkan..." : "Unduh / Cetak PDF"}</Button></div></div>
-    )}
-    {downloadState ? <p className={`lp-download-note lp-download-note--${downloadState.tone}`} role="status">{downloadState.message}</p> : null}
-    <section className="lp-report-type-toggle"><button className={reportType === "operational" ? "active" : ""} onClick={() => setReportType("operational")}>Operasional</button><button className={reportType === "payroll" ? "active" : ""} onClick={() => setReportType("payroll")}>Payroll &amp; Kasbon</button></section>
-    <section className="lp-reports-controls"><div className="lp-reports-toggle"><button className={mode === "daily" ? "active" : ""} onClick={() => setMode("daily")}>Harian</button><button className={mode === "weekly" ? "active" : ""} onClick={() => setMode("weekly")}>Mingguan</button><button className={mode === "monthly" ? "active" : ""} onClick={() => setMode("monthly")}>Bulanan</button></div><Input type={mode === "monthly" ? "month" : "date"} value={mode === "monthly" ? selectedMonth : selectedDate} onChange={(e) => mode === "monthly" ? setSelectedMonth(e.target.value) : setSelectedDate(e.target.value)} /></section>
-    {mode === "weekly" ? <p className="lp-report-period-note">Periode mingguan: {weekRange.start} s/d {weekRange.end}</p> : null}
-
-    {reportType === "operational" ? <>
-      <section className="lp-reports-card"><div className="lp-reports-card-title"><div><h2>Rekapan Aktivitas Periode</h2><p>Periode {reportPeriod}</p></div><BarChart3 /></div><div className="lp-report-metrics">{metrics.map((metric) => <div className="lp-report-metric" key={metric.label}><div className="lp-report-metric-top"><span>{metric.label}</span><strong>{metric.value}</strong></div><div className="lp-report-track"><i className={`lp-report-fill lp-report-fill--${metric.tone}`} style={{ width: `${Math.max(metric.percent, metric.value ? 5 : 0)}%` }} /></div><small>{metric.detail}</small></div>)}</div></section>
-      <section className="lp-reports-card"><div className="lp-reports-card-title"><div><h2>{mode === "daily" ? "Distribusi Aktivitas Harian" : mode === "weekly" ? "Tren Aktivitas Mingguan" : "Tren Rekapan Bulanan"}</h2><p>Perbandingan aktivitas periode terpilih</p></div></div><div className="lp-report-chart">{weekValues.map((value, index) => <div className="lp-report-column" key={weekDays[index]}><div className="lp-report-column-bar" style={{ height: `${Math.max(value ? 12 : 3, value / maxWeek * 100)}%` }}><span>{value || ""}</span></div><small>{weekDays[index]}</small></div>)}</div></section>
-    </> : <section className="lp-reports-card lp-payroll-report-card"><div className="lp-reports-card-title"><div><h2>Rekap Payroll &amp; Kasbon</h2><p>{kasbons.length} transaksi pada periode terpilih</p></div><Wallet /></div><div className="lp-payroll-summary-grid"><div><strong>{formatRupiah(usedKasbon)}</strong><span>Total pengajuan kasbon</span></div><div><strong>{formatRupiah(approvedKasbon)}</strong><span>Total disetujui</span></div><div><strong>{formatRupiah(Math.max(0, kasbonLimit - usedKasbon))}</strong><span>Sisa batas kasbon</span></div></div><div className="lp-payroll-note">Payroll mingguan/bulanan ditampilkan sebagai rekap periode. Detail payroll final mengikuti data yang tersedia di sistem.</div></section>}
-
-    <section className="lp-reports-log-card">
-      <button className="lp-reports-log-head" onClick={() => setLogsOpen((open) => !open)} aria-expanded={logsOpen}>
-        <span><h2>Rincian Log Periode</h2><p>{logsOpen ? "Klik untuk menyembunyikan rincian" : "Klik untuk melihat rincian agar halaman tetap ringkas"}</p></span>
-        <ChevronDown className={logsOpen ? "is-open" : ""} />
-      </button>
-      {logsOpen && reportType === "operational" && (
-        <AndroidCompactCard title="Absensi" description={`${attendanceLogs.length} log pada periode ini.`}>
-          {attendanceLogs.length ? <AndroidCompactList label="Log absensi">{attendanceLogs.slice(0, 50).map((log) => <AndroidCompactItem key={log.id} title={log.full_name} meta={`${log.site_name} - ${log.attendance_date}`} summary={log.check_in_at ? `Check-in ${formatTimestampTz(log.check_in_at, timezone)}` : "-"} status={<StatusText tone={log.is_geofence_valid ? "emerald" : "amber"}>{log.status} - {log.is_geofence_valid ? "Dalam Radius" : "Luar Radius"}</StatusText>} />)}</AndroidCompactList> : <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada data absensi.</p>}
-        </AndroidCompactCard>
-      )}
-      {logsOpen && reportType === "payroll" && (
-        <AndroidCompactCard title="Kasbon" description={`${kasbons.length} transaksi pada periode ini.`}>
-          {kasbons.length ? <AndroidCompactList label="Log kasbon">{kasbons.slice(0, 50).map((item) => <AndroidCompactItem key={item.id} title={item.full_name} meta={`${item.status} - ${item.created_at}`} summary={formatRupiah(item.approved_amount || item.amount)} />)}</AndroidCompactList> : <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada data kasbon.</p>}
-        </AndroidCompactCard>
-      )}
-    </section>
-    {!IS_ANDROID_BUILD && <Card><CardContent>Grafik dan data laporan tersedia pada tampilan aplikasi.</CardContent></Card>}
-  </div>;
+    </div>
+  );
 }

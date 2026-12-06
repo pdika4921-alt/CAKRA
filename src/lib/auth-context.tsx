@@ -9,6 +9,7 @@ import {
   setRefreshToken,
 } from "./api";
 import type { IndonesiaTimezone } from "./format";
+import type { SubscriptionState } from "./subscription";
 
 export type AppTheme = "dark" | "light" | "auto";
 
@@ -46,6 +47,8 @@ export interface SiteItem {
 
 interface AuthContextValue {
   user: CurrentUser | null;
+  /** Status langganan perusahaan pengguna (null untuk Super Admin). */
+  subscription: SubscriptionState | null;
   companies: CompanyItem[];
   sites: SiteItem[];
   selectedCompanyId: number | null;
@@ -68,6 +71,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null);
+  const [subscription, setSubscription] = useState<SubscriptionState | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [companies, setCompanies] = useState<CompanyItem[]>([]);
   const [sites, setSites] = useState<SiteItem[]>([]);
@@ -98,8 +102,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user: CurrentUser;
       companies: CompanyItem[];
       sites: SiteItem[];
+      subscription?: SubscriptionState | null;
     }>("/api/auth/me");
     setUser(data.user);
+    setSubscription(data.subscription ?? null);
     setCompanies(data.companies);
     setSites(data.sites);
     setSelectedCompanyId((prev) => prev ?? data.user.company_id);
@@ -171,6 +177,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("auth:expired", handleExpired);
   }, []);
 
+  // Server menolak request karena langganan habis: muat ulang status agar
+  // layar kunci langsung tampil. Status juga dicek ulang tiap 5 menit.
+  useEffect(() => {
+    if (!user) return;
+    let pending = false;
+    let lastAt = 0;
+    const reload = () => {
+      // Banyak query bisa ditolak bersamaan: cukup muat ulang sekali per 20 detik.
+      if (pending || Date.now() - lastAt < 20_000) return;
+      pending = true;
+      lastAt = Date.now();
+      void refreshProfile()
+        .catch(() => undefined)
+        .finally(() => {
+          pending = false;
+        });
+    };
+    window.addEventListener("subscription:locked", reload);
+    const timer = window.setInterval(reload, 5 * 60_000);
+    return () => {
+      window.removeEventListener("subscription:locked", reload);
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
   const loginWithToken = async (token: string, refreshToken?: string) => {
     setAuthToken(token);
     setRefreshToken(refreshToken ?? null);
@@ -196,6 +228,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     clearAuthTokens();
     setUser(null);
+    setSubscription(null);
     setCompanies([]);
     setSites([]);
     setSelectedCompanyId(null);
@@ -206,6 +239,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
+        subscription,
         companies,
         sites,
         selectedCompanyId,
