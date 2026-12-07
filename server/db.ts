@@ -679,6 +679,15 @@ export function initDatabase() {
 
   const companyCount = db.prepare("SELECT COUNT(*) as c FROM companies").get() as { c: number };
   if (companyCount.c > 0) return;
+  // Setelah data demo dibersihkan (scripts/bersihkan-data-demo.mjs), jangan
+  // isi ulang data simulasi walaupun tabel perusahaan kosong.
+  if (process.env.DISABLE_DEMO_SEED === "1") return;
+  const seedDisabled = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_meta'")
+    .get()
+    ? db.prepare("SELECT value FROM app_meta WHERE key='demo_seed_disabled'").get()
+    : undefined;
+  if (seedDisabled) return;
 
   seedInitialData();
   ensureRealLocationSchema();
