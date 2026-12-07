@@ -2,7 +2,7 @@
 # Cakra Guard — tarik kode terbaru, build, lalu restart backend Node di VPS.
 #
 # Pemakaian (di VPS):
-#   cd /www/wwwroot/app.teamcakra.com
+#   cd /www/wwwroot/cakra/CAKRA        # sesuaikan dengan folder repo di VPS
 #   sudo bash deploy/node/update.sh
 #
 # Script ini:

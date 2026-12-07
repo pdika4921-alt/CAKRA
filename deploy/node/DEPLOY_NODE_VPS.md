@@ -75,10 +75,10 @@ apt install -y build-essential python3 make g++
 
 ## 3. Deploy kode terbaru
 
-Masuk ke folder project di VPS (contoh aaPanel: `/www/wwwroot/app.teamcakra.com`).
+Masuk ke folder project di VPS (contoh aaPanel: `/www/wwwroot/cakra/CAKRA`).
 
 ```bash
-cd /www/wwwroot/app.teamcakra.com
+cd /www/wwwroot/cakra/CAKRA
 
 # Simpan data sebelum update
 cp -a data /root/cakra-data-backup-$(date +%F) 2>/dev/null || true
@@ -171,7 +171,7 @@ pm2 monit
 Setelah mengubah kode server:
 
 ```bash
-cd /www/wwwroot/app.teamcakra.com
+cd /www/wwwroot/cakra/CAKRA
 git pull
 npm install
 npm run build
@@ -182,7 +182,7 @@ Atau jalankan satu perintah yang sudah merangkum semuanya (backup, pull,
 install, build, restart, verifikasi):
 
 ```bash
-cd /www/wwwroot/app.teamcakra.com
+cd /www/wwwroot/cakra/CAKRA
 sudo bash deploy/node/update.sh
 ```
 
