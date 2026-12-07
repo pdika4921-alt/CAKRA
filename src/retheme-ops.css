@@ -1,0 +1,319 @@
+/* ============================================================
+   Tema merah marun doff untuk Laporan Operasional, Statistik
+   Operasional, Buat Laporan Patroli, serta perbaikan judul
+   bar atas yang terpotong (Absensi, Jadwal Shift, dll).
+   Selektor diawali "html body" agar menang atas android-dashboard.css.
+   ============================================================ */
+
+/* ---------- Judul bar atas: jangan terpotong ---------- */
+html body .lp-android-dashboard :is(
+    .lp-topbar-title,
+    .lp-attendance-title,
+    .lp-patrol-title,
+    .lp-chat-title,
+    .lp-incident-title,
+    .lp-payroll-title,
+    .lp-shift-title
+  ),
+html body .lp-android-dashboard .lp-kasbon-topbar h1,
+html body .lp-android-dashboard .lp-reports-toolbar h1 {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  line-height: 1.15;
+  font-size: clamp(15px, 4.4vw, 17px);
+}
+html body .lp-android-dashboard .lp-attendance-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+html body .lp-android-dashboard .lp-attendance-gps,
+html body .lp-android-dashboard .lp-patrol-progress-badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+html body .lp-android-dashboard .lp-attendance-gps {
+  padding-left: 9px;
+  padding-right: 9px;
+  font-size: 0.72rem;
+}
+
+/* ============================================================
+   LAPORAN OPERASIONAL
+   ============================================================ */
+html body .lp-reports-shell {
+  background: var(--pf-page-bg, #fbf6f4);
+}
+html body .lp-reports-toolbar h1,
+html body .lp-reports-head h1,
+html body .lp-reports-card-title h2,
+html body .lp-reports-log-head h2,
+html body .lp-report-metric-top strong,
+html body .lp-reports-brand {
+  color: var(--pf-ink, #2a1212);
+}
+html body .lp-reports-toolbar p,
+html body .lp-reports-head p,
+html body .lp-reports-card-title p {
+  color: var(--pf-ink-soft, #7a6262);
+}
+html body .lp-reports-card-title > svg,
+html body .lp-reports-log-head svg {
+  color: var(--map-maroon, #7b0d0d);
+}
+
+/* Tab Operasional / Payroll */
+html body .lp-report-type-toggle {
+  background: #fff;
+  border: 1px solid var(--map-pink-border, #efd2d2);
+  box-shadow: 0 6px 16px -12px rgba(94, 15, 15, 0.45);
+}
+html body .lp-report-type-toggle button {
+  color: var(--pf-ink-soft, #7a6262);
+}
+html body .lp-report-type-toggle button.active {
+  background: linear-gradient(135deg, var(--pf-matte-1, #8e1c1c), var(--pf-matte-2, #5e0f0f));
+  color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(94, 15, 15, 0.7);
+}
+
+/* Harian / Mingguan / Bulanan */
+html body .lp-reports-controls {
+  background: #fff;
+  border: 1px solid var(--map-pink-border, #efd2d2);
+}
+html body .lp-reports-toggle {
+  background: var(--map-pink-tint, #fbeeee);
+}
+html body .lp-reports-toggle button {
+  color: var(--pf-ink-soft, #7a6262);
+}
+html body .lp-reports-toggle button.active {
+  background: #fff;
+  color: var(--map-maroon, #7b0d0d);
+  box-shadow: 0 2px 8px -3px rgba(94, 15, 15, 0.45);
+}
+html body .lp-reports-controls input {
+  color: var(--pf-ink, #2a1212);
+  border-color: var(--map-pink-border, #efd2d2);
+}
+html body .lp-report-period-note {
+  background: linear-gradient(90deg, #fff3e2, #fbeeee);
+  border: 1px solid #f0d3a3;
+  color: #7a4a0b;
+}
+html body .lp-report-period-note strong {
+  color: var(--map-maroon, #7b0d0d);
+}
+
+/* Kartu */
+html body .lp-reports-card,
+html body .lp-reports-log-card {
+  background: #fff;
+  border: 1px solid var(--map-pink-border, #efd2d2);
+  box-shadow: 0 10px 24px -18px rgba(94, 15, 15, 0.55);
+}
+
+/* Kartu metrik berwarna dengan ikon */
+html body .lp-report-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+html body .lp-report-metrics > .lp-report-metric:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+html body .lp-report-metric {
+  --m-accent: #8e1c1c;
+  --m-soft: #fbeeee;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--m-accent) 22%, #fff);
+  background: linear-gradient(160deg, #fff 55%, var(--m-soft));
+  border-radius: 16px;
+}
+html body .lp-report-metric::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--m-accent);
+}
+html body .lp-report-metric--maroon { --m-accent: #8e1c1c; --m-soft: #fbeeee; }
+html body .lp-report-metric--green { --m-accent: #15803d; --m-soft: #ecfdf3; }
+html body .lp-report-metric--gold { --m-accent: #b7791f; --m-soft: #fff6e5; }
+html body .lp-report-metric--amber { --m-accent: #c2410c; --m-soft: #fff1e8; }
+html body .lp-report-metric--red { --m-accent: #b91c1c; --m-soft: #fff0f0; }
+html body .lp-report-metric-top {
+  color: var(--pf-ink, #2a1212);
+}
+html body .lp-report-metric-top strong {
+  font-size: 1.35rem;
+  color: var(--m-accent);
+}
+html body .lp-report-metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+}
+html body .lp-report-metric-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--m-accent);
+  color: #fff;
+  font-style: normal;
+}
+html body .lp-report-metric-icon svg {
+  width: 15px;
+  height: 15px;
+}
+html body .lp-report-metric small {
+  color: var(--pf-ink-soft, #7a6262);
+}
+html body .lp-report-track {
+  background: color-mix(in srgb, var(--m-accent) 12%, #fff);
+}
+html body .lp-report-fill {
+  background: var(--m-accent) !important;
+  border-radius: 999px;
+}
+
+/* Grafik batang */
+html body .lp-report-column-bar {
+  background: linear-gradient(180deg, #b23a3a, var(--pf-matte-2, #5e0f0f));
+  box-shadow: 0 6px 12px -8px rgba(94, 15, 15, 0.8);
+}
+html body .lp-report-column:nth-child(even) .lp-report-column-bar {
+  background: linear-gradient(180deg, #e0a84a, #a8690f);
+}
+html body .lp-report-column small {
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+/* ============================================================
+   STATISTIK OPERASIONAL
+   ============================================================ */
+html body .lp-dashboard-hero-kpi {
+  background:
+    radial-gradient(circle at 85% 15%, rgba(255, 255, 255, 0.14), transparent 45%),
+    linear-gradient(135deg, var(--pf-matte-1, #8e1c1c) 0%, var(--pf-matte-2, #5e0f0f) 100%);
+  box-shadow: 0 14px 28px -16px rgba(94, 15, 15, 0.75);
+}
+html body .lp-dashboard-hero-copy small,
+html body .lp-dashboard-hero-copy span {
+  color: rgba(255, 236, 236, 0.86);
+}
+html body .lp-dashboard-hero-copy strong {
+  color: #fff;
+}
+html body .lp-legend-dot--blue {
+  background: #8e1c1c !important;
+}
+html body .lp-dashboard-post-card {
+  background: linear-gradient(135deg, #fff, #fff6e5);
+  border-color: #f0d3a3;
+}
+
+/* ============================================================
+   BUAT LAPORAN PATROLI
+   ============================================================ */
+html body .lp-patrol-shell {
+  color: var(--pf-ink, #2a1212);
+  background: var(--pf-page-bg, #fbf6f4);
+}
+html body .lp-patrol-topbar {
+  border-bottom-color: var(--map-pink-border, #efd2d2);
+}
+html body .lp-patrol-back {
+  color: var(--map-maroon, #7b0d0d);
+  background: var(--map-pink-tint, #fbeeee);
+  border-color: var(--map-pink-border, #efd2d2);
+}
+html body .lp-patrol-title {
+  color: var(--pf-ink, #2a1212);
+}
+html body .lp-patrol-progress-badge {
+  flex-shrink: 0;
+  color: #fff;
+  background: linear-gradient(135deg, var(--pf-matte-1, #8e1c1c), var(--pf-matte-2, #5e0f0f));
+  border-color: transparent;
+  box-shadow: 0 6px 14px -8px rgba(94, 15, 15, 0.75);
+}
+
+/* Area kamera scan QR */
+html body .lp-patrol-viewfinder {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(142, 28, 28, 0.35), transparent 60%),
+    linear-gradient(160deg, #2a0b0b, #120404);
+  border-color: rgba(212, 162, 76, 0.45);
+  box-shadow: 0 16px 30px -18px rgba(60, 6, 6, 0.9);
+}
+html body .lp-patrol-corner {
+  border-color: #e3b04b !important;
+}
+html body .lp-patrol-laser {
+  background: linear-gradient(90deg, transparent, #f2c063, transparent) !important;
+  box-shadow: 0 0 14px 2px rgba(242, 192, 99, 0.55) !important;
+}
+
+/* Form */
+html body .lp-patrol-form-card {
+  background: #fff;
+  border-color: var(--map-pink-border, #efd2d2);
+  box-shadow: 0 10px 24px -18px rgba(94, 15, 15, 0.5);
+}
+html body .lp-patrol-form-label {
+  color: var(--pf-ink, #2a1212);
+}
+html body .lp-patrol-pill {
+  color: var(--pf-ink-soft, #7a6262);
+  background: #fff;
+  border-color: var(--map-pink-border, #efd2d2);
+}
+html body .lp-patrol-notes {
+  color: var(--pf-ink, #2a1212);
+  background: #fffafa;
+  border-color: var(--map-pink-border, #efd2d2);
+}
+html body .lp-patrol-notes:focus {
+  border-color: var(--map-maroon, #7b0d0d);
+  outline: none;
+}
+html body .lp-patrol-photo-btn {
+  color: var(--map-maroon, #7b0d0d);
+  background: var(--map-pink-tint, #fbeeee);
+  border-color: #e3a9a9;
+}
+html body .lp-patrol-photo-help {
+  color: var(--pf-ink-soft, #7a6262);
+}
+html body .lp-patrol-submit {
+  color: #fff;
+  background: linear-gradient(135deg, var(--pf-matte-1, #8e1c1c), var(--pf-matte-2, #5e0f0f));
+  box-shadow: 0 10px 22px -12px rgba(94, 15, 15, 0.8);
+}
+html body .lp-patrol-submit:disabled {
+  background: linear-gradient(135deg, #c99a9a, #a77878);
+  box-shadow: none;
+  opacity: 1;
+}
+
+html body .lp-patrol-detected {
+  background: rgba(94, 15, 15, 0.82);
+  border: 1px solid rgba(227, 176, 75, 0.45);
+  color: #fff;
+}
+html body .lp-patrol-detected.is-found {
+  background: rgba(21, 128, 61, 0.9);
+  border-color: rgba(187, 247, 208, 0.6);
+}
+
+/* Payroll: garis tombol "+ Periode Baru" */
+html body .lp-payroll-add-period {
+  border-color: #e3a9a9;
+}

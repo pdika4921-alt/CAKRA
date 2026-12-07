@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BarChart3, ChevronDown, Eye, Images, Wallet } from "lucide-react";
+import { AlertTriangle, BarChart3, ChevronDown, Eye, Footprints, Images, Route, Siren, UserCheck, Wallet } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { AndroidCompactCard, AndroidCompactItem, AndroidCompactList } from "@/components/dashboard/android-compact";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
@@ -607,11 +607,11 @@ export default function ReportsPage() {
 
   const reportTitle = reportType === "operational" ? "Laporan Operasional" : "Laporan Payroll & Kasbon";
   const metrics = [
-    { label: "Absensi", value: attendance.length, detail: `${stats.inRadius} dalam radius - ${stats.late} terlambat`, tone: "navy" },
-    { label: "Patroli", value: patrols.length, detail: `${stats.patrolPoints} pos selesai`, tone: "blue" },
-    { label: "Ronde", value: rounds.length, detail: compliance === null ? "belum ada ronde" : `kepatuhan ${compliance}%`, tone: "blue" },
-    { label: "Insiden", value: incidents.length, detail: `${stats.incidentsOpen} belum selesai`, tone: "amber" },
-    { label: "SOS", value: sosAlerts.length, detail: `${stats.sosResolved} ditangani`, tone: "red" },
+    { label: "Absensi", value: attendance.length, detail: `${stats.inRadius} dalam radius - ${stats.late} terlambat`, tone: "maroon", Icon: UserCheck },
+    { label: "Patroli", value: patrols.length, detail: `${stats.patrolPoints} pos selesai`, tone: "green", Icon: Footprints },
+    { label: "Ronde", value: rounds.length, detail: compliance === null ? "belum ada ronde" : `kepatuhan ${compliance}%`, tone: "gold", Icon: Route },
+    { label: "Insiden", value: incidents.length, detail: `${stats.incidentsOpen} belum selesai`, tone: "amber", Icon: AlertTriangle },
+    { label: "SOS", value: sosAlerts.length, detail: `${stats.sosResolved} ditangani`, tone: "red", Icon: Siren },
   ];
   const maxMetric = Math.max(1, ...metrics.map((m) => m.value));
 
@@ -688,9 +688,14 @@ export default function ReportsPage() {
             </div>
             <div className="lp-report-metrics">
               {metrics.map((metric) => (
-                <div className="lp-report-metric" key={metric.label}>
+                <div className={`lp-report-metric lp-report-metric--${metric.tone}`} key={metric.label}>
                   <div className="lp-report-metric-top">
-                    <span>{metric.label}</span>
+                    <span className="lp-report-metric-label">
+                      <i className="lp-report-metric-icon" aria-hidden="true">
+                        <metric.Icon />
+                      </i>
+                      {metric.label}
+                    </span>
                     <strong>{metric.value}</strong>
                   </div>
                   <div className="lp-report-track">

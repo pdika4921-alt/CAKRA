@@ -654,12 +654,6 @@ export default function DashboardLayout() {
           )}
         </header>
 
-        {IS_ANDROID_BUILD && isSummaryPage && (
-          <div className="lp-android-simple-head">
-            <h1>Statistik</h1>
-          </div>
-        )}
-
         {/* Pengingat ronde patroli & notifikasi eskalasi. */}
         <PatrolRoundCenter />
 
