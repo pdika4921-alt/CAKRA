@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   CheckCheck,
   MapPin,
-  Megaphone,
   MessageSquarePlus,
   Search,
   Send,
@@ -22,6 +21,10 @@ import { formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { useWs } from "@/lib/ws-context";
 import { Capacitor } from "@capacitor/core";
+import { AttentionPanel } from "@/components/chat/attention-panel";
+import "@/chat-attention.css";
+
+const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "supervisor"];
 
 interface ChatRoom {
   id: number;
@@ -57,7 +60,9 @@ export default function ChatPage() {
 
   const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
   const [threadRoomId, setThreadRoomId] = useState<number | null>(null);
-  const [chatFilter, setChatFilter] = useState<"all" | "group" | "danru" | "atensi">("all");
+  const [chatFilter, setChatFilter] = useState<"all" | "group" | "danru">("all");
+  const [composerOpen, setComposerOpen] = useState(false);
+  const scope = selectedCompanyId ? `?companyId=${selectedCompanyId}` : "";
   const [chatSearch, setChatSearch] = useState("");
   const [body, setBody] = useState("");
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -78,10 +83,10 @@ export default function ChatPage() {
   }, [activeRoomId, roomsData]);
 
   const { data: msgsData, refetch: refetchMsgs } = useQuery({
-    queryKey: ["chat-messages", activeRoomId],
+    queryKey: ["chat-messages", activeRoomId, selectedCompanyId],
     enabled: Boolean(activeRoomId),
     queryFn: () =>
-      apiFetch<{ messages: ChatMessage[] }>(`/api/chat/rooms/${activeRoomId}/messages`),
+      apiFetch<{ messages: ChatMessage[] }>(`/api/chat/rooms/${activeRoomId}/messages${scope}`),
   });
 
   useEffect(() => {
@@ -93,7 +98,7 @@ export default function ChatPage() {
 
   const sendMutation = useMutation({
     mutationFn: (payload: { body: string; messageType?: string; lat?: number; lng?: number }) =>
-      apiFetch(`/api/chat/rooms/${activeRoomId}/messages`, {
+      apiFetch(`/api/chat/rooms/${activeRoomId}/messages${scope}`, {
         method: "POST",
         body: JSON.stringify(payload),
       }),
@@ -106,7 +111,7 @@ export default function ChatPage() {
 
   const moderateMutation = useMutation({
     mutationFn: (id: number) =>
-      apiFetch(`/api/chat/messages/${id}/moderate`, { method: "PATCH" }),
+      apiFetch(`/api/chat/messages/${id}/moderate${scope}`, { method: "PATCH" }),
     onSuccess: () => refetchMsgs(),
   });
 
@@ -151,16 +156,10 @@ export default function ChatPage() {
     }
     if (chatFilter === "group") return r.room_type !== "direct";
     if (chatFilter === "danru") return /danru|posko/i.test(r.name);
-    if (chatFilter === "atensi")
-      return /atensi|instruksi|broadcast/i.test(`${r.name} ${r.last_message || ""}`);
     return true;
   });
 
-  const pinnedBroadcast =
-    (roomsData?.rooms || [])
-      .map((r) => r.last_message)
-      .find((m) => /atensi|instruksi|broadcast/i.test(m || "")) ||
-    (roomsData?.rooms?.[0]?.last_message ?? "Instruksi terbaru dari Danru akan tampil di sini.");
+  const canSendAttention = Boolean(user && ATTENTION_SENDER_ROLES.includes(user.role));
 
   const roomInitials = (name: string) =>
     name
@@ -379,7 +378,6 @@ export default function ChatPage() {
             { id: "all", label: "Semua" },
             { id: "group", label: "Grup Regu" },
             { id: "danru", label: "Danru / Posko" },
-            { id: "atensi", label: "Atensi" },
           ].map((f) => (
             <button
               key={f.id}
@@ -392,15 +390,11 @@ export default function ChatPage() {
           ))}
         </div>
 
-        <div className="lp-chat-pinned" role="status">
-          <span className="lp-chat-pinned-icon" aria-hidden="true">
-            <Megaphone />
-          </span>
-          <div className="lp-chat-pinned-body">
-            <span className="lp-chat-pinned-label">Atensi Tersemat</span>
-            <p className="lp-chat-pinned-text">{pinnedBroadcast}</p>
-          </div>
-        </div>
+        <AttentionPanel
+          companyId={selectedCompanyId}
+          composerOpen={composerOpen}
+          onComposerOpenChange={setComposerOpen}
+        />
 
         <ul className="lp-chat-list">
           {filteredRooms.map((r) => {
@@ -456,8 +450,13 @@ export default function ChatPage() {
         <button
           type="button"
           className="lp-chat-fab"
-          aria-label="Pesan baru atau broadcast atensi"
+          aria-label={canSendAttention ? "Kirim atensi ke petugas" : "Buka ruang chat"}
           onClick={() => {
+            if (canSendAttention) {
+              setComposerOpen(true);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+              return;
+            }
             const first = roomsData?.rooms?.[0];
             if (first) {
               setActiveRoomId(first.id);
@@ -474,6 +473,12 @@ export default function ChatPage() {
   }
 
   return (
+    <div className="space-y-4">
+    <AttentionPanel
+      companyId={selectedCompanyId}
+      composerOpen={composerOpen}
+      onComposerOpenChange={setComposerOpen}
+    />
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[540px]">
       <Card className="lg:col-span-4 overflow-y-auto divide-y divide-[var(--lp-line)]">
         {roomsData?.rooms.map((r) => (
@@ -584,6 +589,7 @@ export default function ChatPage() {
           </p>
         )}
       </Card>
+    </div>
     </div>
   );
 }

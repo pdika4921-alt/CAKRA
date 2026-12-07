@@ -2,6 +2,7 @@
 import "./env.ts";
 import { registerPatrolRounds } from "./patrol-rounds";
 import { registerTeamInsights } from "./team-insights";
+import { ensureCompanyChatRooms, registerChatAttention } from "./chat-attention";
 import { blockIfSubscriptionLocked, getSubscriptionState, registerSubscriptions } from "./subscriptions.ts";
 import crypto from "crypto";
 import express from "express";
@@ -3468,6 +3469,8 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
   app.get("/api/chat/rooms", requireAuth, requirePermission("chat.use", "chat.moderate"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const userId = req.user?.id ?? 0;
+    // Setiap PT punya ruang chat sendiri; buat otomatis untuk PT/site baru.
+    ensureCompanyChatRooms(db, companyId);
     const rooms = db
       .prepare(
         `SELECT r.*,
@@ -3658,6 +3661,9 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
 
   // Aktivitas Tim: peringatan otomatis, timeline, skor & heatmap.
   registerTeamInsights({ app, db, requireAuth, requirePermission, resolveCompanyScope });
+
+  // Atensi resmi di chat (hanya Danru/Admin/Owner) + tanda "sudah dibaca".
+  registerChatAttention({ app, db, requireAuth, requirePermission, resolveCompanyScope, broadcastToCompany });
 
   /**
    * Simpan jadwal berpola (mingguan/bulanan) sekaligus.

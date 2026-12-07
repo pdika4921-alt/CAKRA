@@ -1,0 +1,394 @@
+/* ============================================================
+   Atensi tersemat di Chat (Danru/Admin/Owner → petugas).
+   ============================================================ */
+.lp-att {
+  --att-maroon: var(--pf-matte-1, #8e1c1c);
+  --att-maroon-2: var(--pf-matte-2, #5e0f0f);
+  --att-ink: var(--pf-ink, #1f1414);
+  --att-soft: var(--pf-ink-soft, #6b5a5a);
+  --att-line: #ecdcdc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 4px;
+  color: var(--att-ink);
+}
+.lp-chat-listview > .lp-att {
+  margin: 4px 16px 8px;
+}
+
+.lp-att-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lp-att-card {
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff7ec, #fff0dc);
+  border: 1px solid #f0d3a3;
+  box-shadow: 0 6px 16px -12px rgba(120, 70, 10, 0.6);
+  animation: lp-att-in 0.3s ease both;
+}
+.lp-att-card.is-urgent {
+  background: linear-gradient(135deg, #fff1f1, #ffe1e1);
+  border-color: #efa3a3;
+  box-shadow: 0 6px 18px -10px rgba(185, 28, 28, 0.55);
+}
+@keyframes lp-att-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.lp-att-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.lp-att-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: linear-gradient(140deg, #d9962b, #9a5f0c);
+  color: #fff;
+}
+.lp-att-card.is-urgent .lp-att-icon {
+  background: linear-gradient(140deg, #dc2626, #7f1d1d);
+  animation: lp-att-pulse 1.8s infinite;
+}
+@keyframes lp-att-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+  70% { box-shadow: 0 0 0 9px rgba(220, 38, 38, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+}
+.lp-att-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.lp-att-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.lp-att-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8a5a12;
+}
+.lp-att-card.is-urgent .lp-att-label {
+  color: #b91c1c;
+}
+.lp-att-from {
+  font-size: 0.7rem;
+  color: var(--att-soft);
+}
+.lp-att-revoke {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--att-line);
+  background: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--att-maroon);
+}
+.lp-att-body {
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.lp-att-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.lp-att-expiry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  color: var(--att-soft);
+}
+.lp-att-expiry svg {
+  width: 13px;
+  height: 13px;
+}
+.lp-att-ack {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: linear-gradient(140deg, var(--att-maroon), var(--att-maroon-2));
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  box-shadow: 0 6px 14px -8px rgba(94, 15, 15, 0.7);
+}
+.lp-att-ack svg,
+.lp-att-acked svg {
+  width: 16px;
+  height: 16px;
+}
+.lp-att-ack:disabled {
+  opacity: 0.6;
+}
+.lp-att-acked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #15803d;
+}
+
+.lp-att-readers {
+  margin-top: 10px;
+  border-top: 1px dashed rgba(0, 0, 0, 0.12);
+  padding-top: 8px;
+}
+.lp-att-progress {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  font-size: 0.74rem;
+  color: var(--att-soft);
+  text-align: left;
+}
+.lp-att-progress b {
+  color: var(--att-ink);
+}
+.lp-att-progress svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.2s;
+}
+.lp-att-progress svg.is-open {
+  transform: rotate(180deg);
+}
+.lp-att-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+.lp-att-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #34c46f, #15803d);
+  transition: width 0.6s ease;
+}
+.lp-att-reader-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.lp-att-reader-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 2px;
+  font-size: 0.74rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.05);
+}
+.lp-att-reader-list li.is-pending span:last-child {
+  color: #b45309;
+  font-weight: 700;
+}
+.lp-att-reader-list li.is-acked span:last-child {
+  color: #15803d;
+}
+
+.lp-att-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px dashed #e3c2c2;
+  background: #fffafa;
+  font-size: 0.78rem;
+  color: var(--att-soft);
+  text-align: left;
+}
+.lp-att-empty b {
+  color: var(--att-ink);
+}
+.lp-att-empty svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--att-maroon);
+}
+.lp-att-empty span {
+  flex: 1;
+}
+.lp-att-new {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--att-line);
+  background: #fff;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--att-maroon);
+}
+.lp-att-new svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- Form kirim atensi ---------- */
+.lp-att-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid var(--att-line);
+  box-shadow: 0 10px 24px -14px rgba(94, 15, 15, 0.5);
+  animation: lp-att-in 0.25s ease both;
+}
+.lp-att-composer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.lp-att-composer-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.92rem;
+  color: var(--att-maroon-2);
+}
+.lp-att-composer-head svg {
+  width: 18px;
+  height: 18px;
+}
+.lp-att-composer-head button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--att-soft);
+}
+.lp-att-composer textarea,
+.lp-att-composer select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--att-line);
+  background: #fffafa;
+  font-size: 0.86rem;
+  color: var(--att-ink);
+  outline: none;
+}
+.lp-att-composer textarea:focus,
+.lp-att-composer select:focus {
+  border-color: var(--att-maroon);
+}
+.lp-att-count {
+  align-self: flex-end;
+  margin-top: -6px;
+  font-size: 0.66rem;
+  color: var(--att-soft);
+}
+.lp-att-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.lp-att-field > span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--att-soft);
+}
+.lp-att-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lp-att-chips button {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--att-line);
+  background: #fff;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--att-soft);
+}
+.lp-att-chips button.is-active {
+  background: var(--att-maroon);
+  border-color: var(--att-maroon);
+  color: #fff;
+}
+.lp-att-urgent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #b91c1c;
+}
+.lp-att-urgent input {
+  width: 18px;
+  height: 18px;
+  accent-color: #b91c1c;
+}
+.lp-att-error {
+  font-size: 0.76rem;
+  color: #b91c1c;
+}
+.lp-att-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(140deg, var(--att-maroon), var(--att-maroon-2));
+  color: #fff;
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+.lp-att-submit svg {
+  width: 16px;
+  height: 16px;
+}
+.lp-att-submit:disabled {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-att *,
+  .lp-att-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}
