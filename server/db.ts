@@ -759,7 +759,7 @@ function seedInitialData() {
      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, datetime('now'), 'approved')`,
   );
 
-  const uAdmin = insertUser.run(c1, null, "3174010001000001", "Hendra Wijaya", "admin@aplikasipatroli.id", "08118001001", "super_admin", "K/1", 14500000, 2500000).lastInsertRowid as number;
+  const uAdmin = insertUser.run(c1, null, "3174010001000001", "Cakra IT", "admin@aplikasipatroli.id", "08118001001", "super_admin", "K/1", 14500000, 2500000).lastInsertRowid as number;
   const uHr = insertUser.run(c1, null, "3174010002000002", "Siti Rahmawati", "hrd@aplikasipatroli.id", "08118001002", "company_admin", "K/0", 9500000, 1500000).lastInsertRowid as number;
   const uDanru = insertUser.run(c1, s1, "3174010003000003", "Budi Santoso", "danru.scbd@aplikasipatroli.id", "08129002003", "supervisor", "K/2", 6800000, 1100000).lastInsertRowid as number;
   const uGuard1 = insertUser.run(c1, s1, "3275011405950004", "Arif Pratama", "arif.pratama@aplikasipatroli.id", "08138003004", "guard", "TK/0", 5250000, 750000).lastInsertRowid as number;
@@ -931,7 +931,7 @@ function seedInitialData() {
   const insertAudit = db.prepare(
     `INSERT INTO audit_logs (company_id, actor_user_id, actor_name, action, entity_type, entity_id, details) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
-  insertAudit.run(c1, uAdmin, "Hendra Wijaya", "SITE_GEOFENCE_UPDATED", "site", s1, "Radius geofence SCBD Sudirman Tower disetel ke 180 meter.");
+  insertAudit.run(c1, uAdmin, "Cakra IT", "SITE_GEOFENCE_UPDATED", "site", s1, "Radius geofence SCBD Sudirman Tower disetel ke 180 meter.");
   insertAudit.run(c1, uHr, "Siti Rahmawati", "KASBON_APPROVED", "cash_advance", 1, "Menyetujui kasbon Rp 1.500.000 (3x cicilan) untuk Dedi Kurniawan.");
   insertAudit.run(c1, uDanru, "Budi Santoso", "SOS_RESOLVED", "sos_alert", 1, "Menutup insiden SOS ruang pompa B1 dengan status aman.");
 
