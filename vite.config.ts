@@ -4,6 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+// `__dirname` tidak tersedia saat Vite memuat config sebagai ESM native
+// (configLoader: 'native', calon default di versi mayor berikutnya).
+// Butuh Node 20.11+ — lihat prasyarat di README.
+const rootDir = import.meta.dirname;
+
 export default defineConfig(({ mode }) => {
   // Vite 6 memblokir Host yang tidak dikenal (403 "Blocked request"). Saat
   // aplikasi diakses lewat domain di belakang Nginx, daftarkan host dari env.
@@ -55,8 +60,8 @@ export default defineConfig(({ mode }) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(rootDir, 'dist');
+          const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -70,7 +75,7 @@ export default defineConfig(({ mode }) => {
         apply: 'build',
         closeBundle(): void {
           if (mode !== 'android') return;
-          const assetsDir = path.resolve(__dirname, 'dist/assets');
+          const assetsDir = path.resolve(rootDir, 'dist/assets');
           if (!fs.existsSync(assetsDir)) return;
           for (const file of fs.readdirSync(assetsDir)) {
             // `landing-art` dipakai ilustrasi login, jangan dihapus.
@@ -83,7 +88,7 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, 'src'),
+        '@': path.resolve(rootDir, 'src'),
       },
     },
     server: {
