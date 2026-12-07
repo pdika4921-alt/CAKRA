@@ -519,11 +519,30 @@ async function startServer() {
 
   app.use(express.json({ limit: "2mb" }));
 
+  /**
+   * Foto bukti dibaca dua cara: <img> (tanpa header Origin) dan fetch() saat
+   * membuat PDF (dengan header Origin). Tanpa "Vary: Origin" di SEMUA respons,
+   * entri cache dari <img> — yang tidak membawa Access-Control-Allow-Origin —
+   * ikut dipakai ulang oleh fetch(), sehingga browser memblokirnya dan foto
+   * hilang dari PDF. Header ini wajib dipasang walau request bukan CORS.
+   *
+   * Cross-Origin-Resource-Policy: cross-origin agar WebView APK
+   * (origin http://localhost) tetap boleh membaca piksel foto.
+   */
+  const serveUploads = (maxAge: string | number) => [
+    (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      next();
+    },
+    express.static(UPLOAD_DIR, { maxAge }),
+  ];
+
   // Serve uploaded evidence safely.
-  app.use("/uploads", express.static(UPLOAD_DIR));
+  app.use("/uploads", serveUploads(0));
   // Jalur alternatif lewat /api/ agar foto tetap tampil walau Nginx hanya
   // mem-proxy prefix /api/ dan tidak mem-proxy /uploads/.
-  app.use("/api/uploads", express.static(UPLOAD_DIR, { maxAge: "7d" }));
+  app.use("/api/uploads", serveUploads("7d"));
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: "/ws" });
