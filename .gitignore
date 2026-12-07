@@ -28,3 +28,11 @@ cakra-guard-deployment-source.zip
 
 # Artefak AI Studio lokal.
 .aistudio/
+
+# Kredensial tanda tangan APK rilis. JANGAN di-commit.
+android/keystore.properties
+*.jks
+*.keystore
+
+# Cache Kotlin dari Gradle.
+android/.kotlin/
