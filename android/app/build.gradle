@@ -16,10 +16,55 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    /**
+     * Tanda tangan rilis. Kredensial dibaca dari keystore.properties (tidak
+     * ikut di repositori) atau dari variabel lingkungan, supaya rahasia tidak
+     * tertulis di berkas build.
+     *
+     * Tanpa ini, `assembleRelease` menghasilkan APK unsigned dan `assembleDebug`
+     * menghasilkan APK berkunci debug — keduanya ditolak Samsung/Xiaomi/Oppo
+     * dengan pesan "Aplikasi tidak terpasang".
+     */
+    signingConfigs {
+        // APK debug pun perlu v1 agar bisa dipasang di Android 7 (API 24-27),
+        // yang belum mengenal APK Signature Scheme v2.
+        debug {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+        release {
+            def props = new Properties()
+            def propsFile = rootProject.file('keystore.properties')
+            if (propsFile.exists()) {
+                propsFile.withInputStream { props.load(it) }
+            }
+            def resolve = { String key, String env ->
+                props.getProperty(key) ?: System.getenv(env)
+            }
+            def storePath = resolve('storeFile', 'CAKRA_STORE_FILE')
+            if (storePath) {
+                storeFile = rootProject.file(storePath)
+                storePassword = resolve('storePassword', 'CAKRA_STORE_PASSWORD')
+                keyAlias = resolve('keyAlias', 'CAKRA_KEY_ALIAS')
+                keyPassword = resolve('keyPassword', 'CAKRA_KEY_PASSWORD')
+                // v1 wajib agar terpasang di Android 7 (API 24-27); v2/v3 untuk
+                // Android 9+ dan verifikasi cepat di perangkat baru.
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // Pakai kunci rilis bila kredensial tersedia; jika tidak, biarkan
+            // Gradle memakai perilaku bawaan agar build tidak gagal mendadak.
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

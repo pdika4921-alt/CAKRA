@@ -86,7 +86,10 @@ berada dalam jaringan yang sama dengan komputer server.
    Pilih **Run** untuk memasang APK debug ke HP yang terhubung, atau
    **Build → Generate Signed Bundle / APK** untuk APK rilis.
    APK debug ada di `android/app/build/outputs/apk/debug/app-debug.apk`.
-   Salinan siap pakai juga disimpan di `apk/app-debug.apk`.
+   Salinan siap pakai disimpan di `apk/cakra-guard.apk` (selalu menunjuk rilis
+   terbaru), berdampingan dengan salinan berversi seperti
+   `apk/cakra-guard-v1.1.3-07des.apk`. Folder `apk/` hanya menyimpan rilis
+   terbaru — APK lama dihapus agar tidak menumpuk.
 
 Build APK debug dari command line (set `JAVA_HOME`, `ANDROID_HOME`, dan
 `ANDROID_SDK_ROOT` terlebih dahulu):
@@ -95,11 +98,47 @@ Build APK debug dari command line (set `JAVA_HOME`, `ANDROID_HOME`, dan
 npm run apk:debug
 ```
 
+### APK untuk dibagikan ke HP pengguna (WAJIB rilis bertanda tangan)
+
+APK **debug tidak boleh dibagikan**. Samsung (Knox/Auto Blocker), Xiaomi, Oppo
+dan Vivo menolaknya dengan pesan **"Aplikasi tidak terpasang"** karena APK
+debug berkunci `CN=Android Debug` dan ber-flag `debuggable=true`.
+
+Siapkan kunci rilis **satu kali**:
+
+```bash
+cd android
+cp keystore.properties.example keystore.properties
+keytool -genkeypair -v -keystore cakra-guard-release.jks \
+  -alias cakra-guard -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=Cakra Guard, O=Cakra, C=ID"
+# lalu isi kata sandinya di android/keystore.properties
+```
+
+Setelah itu, setiap kali membuat APK untuk dibagikan:
+
+```bash
+npm run apk:release
+# hasil: android/app/build/outputs/apk/release/app-release.apk
+```
+
+> **Simpan cadangan `cakra-guard-release.jks` beserta kata sandinya.** Jika
+> hilang, pembaruan berikutnya akan ditolak Android (kunci berbeda) dan semua
+> pengguna harus menghapus aplikasi lalu memasang ulang dari nol.
+>
+> `keystore.properties` dan berkas `.jks` sudah masuk `.gitignore` dan tidak
+> boleh di-commit. Di CI, isi lewat variabel lingkungan `CAKRA_STORE_FILE`,
+> `CAKRA_STORE_PASSWORD`, `CAKRA_KEY_ALIAS`, `CAKRA_KEY_PASSWORD`.
+
+Tanda tangan dipasang dengan skema v1 + v2 + v3 sekaligus, sehingga APK dapat
+dipasang mulai Android 7 (API 24) sampai Android 16.
+
 > APK yang disertakan di folder `apk/` dibangun dengan
 > `VITE_API_BASE_URL` dari `.env.android` (saat ini
-> `http://10.103.71.92:3001`, IP LAN komputer yang aktif). Alamat lama
-> `192.168.0.110` dipakai jaringan sebelumnya dan tidak lagi aktif.
-> Jika IP Wi-Fi berubah, ubah `.env.android` lalu jalankan ulang
+> `https://app.teamcakra.com`, domain produksi). Alamat IP LAN seperti
+> `http://10.103.71.92:3001` hanya dipakai saat menguji di jaringan lokal dan
+> tidak boleh ikut ke APK yang dibagikan.
+> Jika alamat backend berubah, ubah `.env.android` lalu jalankan ulang
 > `npm run apk:debug`.
 
 Catatan:

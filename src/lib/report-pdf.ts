@@ -1,5 +1,5 @@
 import logoUrl from "@/assets/images/logo-cakra.png";
-import { mediaUrl } from "@/lib/api-base";
+import { apiUrl, mediaUrl } from "@/lib/api-base";
 
 export interface ReportPdfSection {
   title: string;
@@ -63,6 +63,23 @@ export function evidenceSrc(url: string): string {
   return /^(https?:|data:|blob:)/.test(url) ? url : mediaUrl(url);
 }
 
+/**
+ * Alamat cadangan foto bukti. `mediaUrl` mengarahkan /uploads/ ke
+ * /api/uploads/ (agar lolos proxy Nginx yang hanya mem-proxy /api/), tetapi
+ * pada sebagian pemasangan justru jalur /uploads/ yang dilayani. Saat PDF
+ * dibuat, kedua jalur dicoba agar satu konfigurasi yang keliru tidak membuat
+ * lampiran foto kosong.
+ */
+function evidenceSrcCandidates(url: string): string[] {
+  const primary = evidenceSrc(url);
+  const candidates = [primary];
+  if (/^\/uploads\//.test(url)) {
+    const direct = apiUrl(url);
+    if (direct && direct !== primary) candidates.push(direct);
+  }
+  return candidates;
+}
+
 interface LoadedImage {
   dataUrl: string;
   width: number;
@@ -80,10 +97,15 @@ export async function loadImage(
 ): Promise<LoadedImage | null> {
   const { maxSize = 1000, format = "JPEG", quality = 0.78 } = options;
   try {
-    const response = await fetch(src, { credentials: "omit" });
+    // `cache: "reload"` menembus entri cache yang tersimpan tanpa header CORS
+    // (mis. hasil permintaan <img> pada pratinjau laporan). Tanpa ini, respons
+    // lama yang tidak membawa Access-Control-Allow-Origin ikut dipakai ulang
+    // dan fetch() diblokir browser sehingga foto gagal masuk PDF.
+    const response = await fetch(src, { credentials: "omit", cache: "reload" });
     if (!response.ok) return null;
     const blob = await response.blob();
     if (blob.type && !blob.type.startsWith("image/")) return null;
+    if (blob.size === 0) return null;
     const objectUrl = URL.createObjectURL(blob);
     try {
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -114,6 +136,22 @@ export async function loadImage(
   } catch {
     return null;
   }
+}
+
+/**
+ * Muat satu foto bukti, mencoba setiap alamat cadangan sampai berhasil.
+ * Dipakai lampiran PDF agar foto tidak hilang hanya karena satu jalur URL
+ * (mis. /api/uploads/) tidak dilayani di pemasangan tertentu.
+ */
+export async function loadEvidenceImage(
+  url: string,
+  options: { maxSize?: number } = {},
+): Promise<LoadedImage | null> {
+  for (const candidate of evidenceSrcCandidates(url)) {
+    const image = await loadImage(candidate, options);
+    if (image) return image;
+  }
+  return null;
 }
 
 let logoCache: Promise<LoadedImage | null> | null = null;
@@ -399,7 +437,7 @@ export async function createReportPdf(
       doc.setDrawColor(226, 214, 214);
       doc.setFillColor(248, 246, 246);
       doc.rect(x, y, cellW, imgH, "FD");
-      const image = await loadImage(evidenceSrc(item.url), { maxSize: 900 });
+      const image = await loadEvidenceImage(item.url, { maxSize: 900 });
       if (image) {
         const ratio = Math.min(cellW / image.width, imgH / image.height);
         const w = image.width * ratio;

@@ -1,8 +1,25 @@
-import * as faceapi from "@vladmandic/face-api";
+type FaceApi = typeof import("@vladmandic/face-api");
 
+let faceApiReady: Promise<FaceApi> | null = null;
 let modelsReady: Promise<void> | null = null;
 
-async function loadModels() {
+/**
+ * Pustaka face-api berukuran ~1 MB. Dimuat dinamis agar tidak ikut ke chunk
+ * halaman login/absensi; chunk-nya baru diunduh saat Face ID benar-benar
+ * dipakai. Jika gagal, reset supaya percobaan berikutnya memuat ulang.
+ */
+async function loadFaceApi(): Promise<FaceApi> {
+  if (!faceApiReady) {
+    faceApiReady = import("@vladmandic/face-api").catch((error) => {
+      faceApiReady = null;
+      throw error;
+    });
+  }
+  return faceApiReady;
+}
+
+async function loadModels(): Promise<FaceApi> {
+  const faceapi = await loadFaceApi();
   if (!modelsReady) {
     // Jika gagal memuat, reset supaya percobaan berikutnya memuat ulang
     // (sebelumnya promise gagal tersimpan dan Face ID macet sampai app ditutup).
@@ -18,12 +35,15 @@ async function loadModels() {
         throw error;
       });
   }
-  return modelsReady;
+  await modelsReady;
+  return faceapi;
 }
 
-/** Muat model lebih awal agar tombol absen tidak menunggu lama. */
+/** Muat pustaka + model lebih awal agar tombol absen tidak menunggu lama. */
 export function preloadFaceModels() {
-  return loadModels().catch(() => undefined);
+  return loadModels()
+    .then(() => undefined)
+    .catch(() => undefined);
 }
 
 /**
@@ -32,7 +52,7 @@ export function preloadFaceModels() {
  * foto diproses.
  */
 export async function getFaceEmbedding(input: HTMLCanvasElement | HTMLVideoElement): Promise<number[]> {
-  await loadModels();
+  const faceapi = await loadModels();
   const result = await faceapi
     .detectAllFaces(input, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
     .withFaceLandmarks(true)
@@ -62,7 +82,7 @@ export interface FacePresence {
 export async function detectFacePresence(
   input: HTMLCanvasElement | HTMLVideoElement,
 ): Promise<FacePresence> {
-  await loadModels();
+  const faceapi = await loadModels();
   const results = await faceapi.detectAllFaces(
     input,
     new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 }),
