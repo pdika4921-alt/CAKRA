@@ -1,0 +1,52 @@
+/* ==========================================================================
+   Tema web disamakan dengan APK: merah marun + aksen emas di atas latar
+   putih hangat. File ini dimuat paling akhir sehingga menimpa token biru
+   laut lama dari landing.css dan index.css. Tampilan APK sudah memakai
+   token marunnya sendiri di dalam .lp-android-dashboard, jadi tidak berubah.
+   ========================================================================== */
+
+:root {
+  --lp-paper: #f8f3f2;
+  --lp-surface: #ffffff;
+  --lp-ink: #2a1414;
+  --lp-ink-soft: #6b5656;
+  --lp-navy: #8e1c1c;
+  --lp-navy-hover: #6e1212;
+  --lp-navy-soft: #f6e6e6;
+  --lp-amber: #d4a32c;
+  --lp-amber-hover: #b98a1c;
+  --lp-amber-ink: #8a6100;
+  --lp-amber-soft: #fbf1d9;
+  --lp-line: #e3cfcd;
+  --lp-line-soft: #efe2e0;
+
+  /* Token HSL komponen (tombol, kartu, chart). */
+  --background: 10 36% 96%;
+  --foreground: 0 35% 12%;
+  --card: 0 0% 100%;
+  --card-foreground: 0 35% 12%;
+  --border: 6 34% 85%;
+  --muted: 8 33% 93%;
+  --muted-foreground: 0 10% 38%;
+  --primary: 0 67% 33%;
+  --primary-foreground: 0 0% 100%;
+  --accent: 43 66% 50%;
+  --accent-foreground: 0 35% 12%;
+  --ring: 0 67% 33%;
+
+  --chart-izin: 0 67% 33%;
+  --chart-lembur: 0 72% 21%;
+  --chart-severity-low: 0 67% 33%;
+}
+
+/* Bayangan bekas biru pada kartu login. */
+.lp-login-card,
+.lp-login-panel {
+  --lp-shadow-tint: rgba(142, 28, 28, 0.12);
+}
+
+/* Sidebar web: aksen emas tipis di sisi item aktif agar senada dengan APK. */
+.lp-dashboard-shell nav a[aria-current="page"],
+.lp-sidebar a[aria-current="page"] {
+  box-shadow: inset 3px 0 0 var(--lp-amber);
+}

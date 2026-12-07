@@ -13,6 +13,7 @@
 @import "./shift-planner.css";
 @import "./patrol-control.css";
 @import "./retheme-ops.css";
+@import "./web-theme.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

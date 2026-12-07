@@ -78,33 +78,33 @@ export function HeroMapIllustration() {
         berompi kuning di bawahnya.
       </desc>
 
-      <rect x="4" y="4" width="712" height="512" rx="12" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
+      <rect x="4" y="4" width="712" height="512" rx="12" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
       <rect x="24" y="28" width="440" height="420" rx="8" fill="#F4EFE6" stroke="#C8BFAE" strokeWidth="1.5" />
 
       {/* Jalan keliling: dua garis solid, tanpa gradien atau bayangan. */}
-      <rect x="64" y="68" width="360" height="340" rx="18" fill="none" stroke="#1F2430" strokeWidth="28" />
+      <rect x="64" y="68" width="360" height="340" rx="18" fill="none" stroke="#2A1414" strokeWidth="28" />
       <rect x="64" y="68" width="360" height="340" rx="18" fill="none" stroke="#DED6C8" strokeWidth="24" />
 
       {/* Peta bergerak sebagai satu lapisan agar semua elemen tetap sejajar. */}
       <g className="lp-art-rise">
-        <rect x="96" y="106" width="150" height="96" rx="4" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
-        <text x="171" y="160" textAnchor="middle" fontSize="14" fill="#1F2430" style={{ fontFamily: "var(--lp-font-body)" }}>
+        <rect x="96" y="106" width="150" height="96" rx="4" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
+        <text x="171" y="160" textAnchor="middle" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
           Gudang
         </text>
-        <rect x="280" y="106" width="120" height="96" rx="4" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
-        <text x="340" y="160" textAnchor="middle" fontSize="14" fill="#1F2430" style={{ fontFamily: "var(--lp-font-body)" }}>
+        <rect x="280" y="106" width="120" height="96" rx="4" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
+        <text x="340" y="160" textAnchor="middle" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
           Kantor
         </text>
-        <rect x="96" y="270" width="150" height="110" rx="4" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
-        <text x="171" y="330" textAnchor="middle" fontSize="14" fill="#1F2430" style={{ fontFamily: "var(--lp-font-body)" }}>
+        <rect x="96" y="270" width="150" height="110" rx="4" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
+        <text x="171" y="330" textAnchor="middle" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
           Parkir
         </text>
-        <rect x="112" y="344" width="44" height="20" rx="2" fill="#DED6C8" stroke="#1F2430" strokeWidth="1" />
-        <rect x="186" y="344" width="44" height="20" rx="2" fill="#DED6C8" stroke="#1F2430" strokeWidth="1" />
+        <rect x="112" y="344" width="44" height="20" rx="2" fill="#DED6C8" stroke="#2A1414" strokeWidth="1" />
+        <rect x="186" y="344" width="44" height="20" rx="2" fill="#DED6C8" stroke="#2A1414" strokeWidth="1" />
 
         {/* Rute: hijau untuk yang selesai, biru laut putus-putus untuk berikutnya. */}
         <path d="M110 230 H235" fill="none" stroke="#2F7D5B" strokeWidth="5" strokeLinecap="round" />
-        <path d="M235 230 H360 V370" fill="none" stroke="#1F3A5F" strokeWidth="4" strokeDasharray="10 8" strokeLinecap="round" />
+        <path d="M235 230 H360 V370" fill="none" stroke="#8E1C1C" strokeWidth="4" strokeDasharray="10 8" strokeLinecap="round" />
 
         {[
           { x: 110, y: 230, n: "1", done: true },
@@ -118,7 +118,7 @@ export function HeroMapIllustration() {
               cy={point.y}
               r="15"
               fill="#FBF8F2"
-              stroke={point.done ? "#2F7D5B" : "#1F3A5F"}
+              stroke={point.done ? "#2F7D5B" : "#8E1C1C"}
               strokeWidth="2"
             />
             <text
@@ -127,7 +127,7 @@ export function HeroMapIllustration() {
               textAnchor="middle"
               fontSize="14"
               fontWeight="700"
-              fill={point.done ? "#2F7D5B" : "#1F3A5F"}
+              fill={point.done ? "#2F7D5B" : "#8E1C1C"}
               style={{ fontFamily: "var(--lp-font-body)" }}
             >
               {point.n}
@@ -135,11 +135,11 @@ export function HeroMapIllustration() {
           </g>
         ))}
 
-        <circle cx="300" cy="330" r="20" fill="#F2B632" stroke="#1F2430" strokeWidth="1.5" />
-        <circle cx="300" cy="324" r="5" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1" />
-        <path d="M290 340c2-7 18-7 20 0" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1" />
-        <rect x="268" y="360" width="64" height="26" rx="8" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
-        <text x="300" y="378" textAnchor="middle" fontSize="14" fill="#1F2430" style={{ fontFamily: "var(--lp-font-body)" }}>
+        <circle cx="300" cy="330" r="20" fill="#F2B632" stroke="#2A1414" strokeWidth="1.5" />
+        <circle cx="300" cy="324" r="5" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1" />
+        <path d="M290 340c2-7 18-7 20 0" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1" />
+        <rect x="268" y="360" width="64" height="26" rx="8" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
+        <text x="300" y="378" textAnchor="middle" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
           Petugas
         </text>
       </g>
@@ -151,18 +151,18 @@ export function HeroMapIllustration() {
             <rect x="506" y="72" width="162" height="330" rx="10" />
           </clipPath>
         </defs>
-        <rect x="492" y="52" width="190" height="372" rx="18" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
+        <rect x="492" y="52" width="190" height="372" rx="18" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
         <g clipPath="url(#lp-phone-clip)">
           <rect x="506" y="72" width="162" height="330" fill="#F4EFE6" />
-          <rect x="506" y="72" width="162" height="38" fill="#1F3A5F" />
+          <rect x="506" y="72" width="162" height="38" fill="#8E1C1C" />
           <text x="518" y="96" fontSize="14" fontWeight="600" fill="#FBF8F2" style={{ fontFamily: "var(--lp-font-body)" }}>
             Patroli berjalan
           </text>
-          <text x="518" y="136" fontSize="14" fill="#1F2430" style={{ fontFamily: "var(--lp-font-body)" }}>
+          <text x="518" y="136" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
             Progres 3 dari 5
           </text>
           <rect x="518" y="146" width="138" height="8" rx="4" fill="#DED6C8" />
-          <rect x="518" y="146" width="82" height="8" rx="4" fill="#1F3A5F" />
+          <rect x="518" y="146" width="82" height="8" rx="4" fill="#8E1C1C" />
           {[
             { y: 182, label: "Gerbang utara", done: true },
             { y: 220, label: "Gudang A", done: true },
@@ -171,11 +171,11 @@ export function HeroMapIllustration() {
           ].map((row) => (
             <g key={row.label}>
               <rect x="518" y={row.y - 14} width="138" height="30" rx="8" fill="#FBF8F2" stroke="#C8BFAE" strokeWidth="1" />
-              <circle cx="532" cy={row.y + 1} r="8" fill={row.done ? "#2F7D5B" : "#FBF8F2"} stroke={row.done ? "#2F7D5B" : "#1F3A5F"} strokeWidth="1.5" />
+              <circle cx="532" cy={row.y + 1} r="8" fill={row.done ? "#2F7D5B" : "#FBF8F2"} stroke={row.done ? "#2F7D5B" : "#8E1C1C"} strokeWidth="1.5" />
               {row.done ? (
                 <path d={`M528 ${row.y + 1} 531 ${row.y + 4} 536 ${row.y - 3}`} fill="none" stroke="#FBF8F2" strokeWidth="1.8" strokeLinecap="round" />
               ) : null}
-              <text x="548" y={row.y + 5} fontSize="14" fill="#1F2430" style={{ fontFamily: "var(--lp-font-body)" }}>
+              <text x="548" y={row.y + 5} fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
                 {row.label}
               </text>
             </g>
@@ -187,10 +187,10 @@ export function HeroMapIllustration() {
         </g>
 
         {/* Petugas berompi kuning, digambar dengan bentuk geometris datar. */}
-        <circle cx="587" cy="452" r="9" fill="#F4EFE6" stroke="#1F2430" strokeWidth="1.5" />
-        <rect x="574" y="464" width="26" height="30" rx="6" fill="#F2B632" stroke="#1F2430" strokeWidth="1.5" />
-        <path d="M574 470 564 486M600 470 610 486" fill="none" stroke="#1F2430" strokeWidth="4" strokeLinecap="round" />
-        <path d="M582 494 578 508M592 494 596 508" fill="none" stroke="#1F3A5F" strokeWidth="5" strokeLinecap="round" />
+        <circle cx="587" cy="452" r="9" fill="#F4EFE6" stroke="#2A1414" strokeWidth="1.5" />
+        <rect x="574" y="464" width="26" height="30" rx="6" fill="#F2B632" stroke="#2A1414" strokeWidth="1.5" />
+        <path d="M574 470 564 486M600 470 610 486" fill="none" stroke="#2A1414" strokeWidth="4" strokeLinecap="round" />
+        <path d="M582 494 578 508M592 494 596 508" fill="none" stroke="#8E1C1C" strokeWidth="5" strokeLinecap="round" />
         <text x="587" y="516" textAnchor="middle" fontSize="14" fill="#565F6E" style={{ fontFamily: "var(--lp-font-body)" }}>
           Petugas berompi
         </text>
@@ -208,7 +208,7 @@ export function HeroMapIllustration() {
         >
           Selesai
         </text>
-        <path d="M188 474 H212" fill="none" stroke="#1F3A5F" strokeWidth="4" strokeDasharray="8 6" strokeLinecap="round" />
+        <path d="M188 474 H212" fill="none" stroke="#8E1C1C" strokeWidth="4" strokeDasharray="8 6" strokeLinecap="round" />
         <text
           x="220"
           y="479"
@@ -218,7 +218,7 @@ export function HeroMapIllustration() {
         >
           Rute berikutnya
         </text>
-        <circle cx="372" cy="474" r="7" fill="#F2B632" stroke="#1F2430" strokeWidth="1" />
+        <circle cx="372" cy="474" r="7" fill="#F2B632" stroke="#2A1414" strokeWidth="1" />
         <text
           x="386"
           y="479"
@@ -259,8 +259,8 @@ export function PatrolScreen() {
             <p className="lp-screen-muted">Foto bukti</p>
             <div className="mt-2 flex h-20 items-center justify-center border border-[var(--lp-line)] bg-[var(--lp-paper)]">
               <svg viewBox="0 0 80 56" aria-hidden="true" className="h-14 w-20">
-                <rect x="1" y="1" width="78" height="54" fill="#DED6C8" stroke="#1F2430" strokeWidth="1.5" />
-                <circle cx="22" cy="16" r="6" fill="#1F3A5F" />
+                <rect x="1" y="1" width="78" height="54" fill="#DED6C8" stroke="#2A1414" strokeWidth="1.5" />
+                <circle cx="22" cy="16" r="6" fill="#8E1C1C" />
                 <path d="M2 55 28 30 46 45 60 34 78 55Z" fill="#2F7D5B" />
               </svg>
             </div>
@@ -295,12 +295,12 @@ export function AttendanceScreen() {
           <p className="lp-screen-muted">Verifikasi wajah</p>
           <div className="mt-3 flex h-40 items-center justify-center border border-dashed border-[var(--lp-navy)] bg-[var(--lp-paper)]">
             <svg viewBox="0 0 120 140" aria-hidden="true" className="h-32 w-28">
-              <circle cx="60" cy="48" r="26" fill="#DED6C8" stroke="#1F2430" strokeWidth="1.5" />
-              <circle cx="50" cy="45" r="3" fill="#1F2430" />
-              <circle cx="70" cy="45" r="3" fill="#1F2430" />
-              <path d="M50 58c6 6 14 6 20 0" fill="none" stroke="#1F2430" strokeWidth="2" strokeLinecap="round" />
-              <path d="M18 138c4-36 20-54 42-54s38 18 42 54" fill="#1F3A5F" stroke="#1F2430" strokeWidth="1.5" />
-              <path d="M42 88h36v10H42z" fill="#F2B632" stroke="#1F2430" strokeWidth="1.5" />
+              <circle cx="60" cy="48" r="26" fill="#DED6C8" stroke="#2A1414" strokeWidth="1.5" />
+              <circle cx="50" cy="45" r="3" fill="#2A1414" />
+              <circle cx="70" cy="45" r="3" fill="#2A1414" />
+              <path d="M50 58c6 6 14 6 20 0" fill="none" stroke="#2A1414" strokeWidth="2" strokeLinecap="round" />
+              <path d="M18 138c4-36 20-54 42-54s38 18 42 54" fill="#8E1C1C" stroke="#2A1414" strokeWidth="1.5" />
+              <path d="M42 88h36v10H42z" fill="#F2B632" stroke="#2A1414" strokeWidth="1.5" />
             </svg>
           </div>
         </div>
@@ -347,12 +347,12 @@ export function SosScreen() {
           <div className="border border-[var(--lp-line)] p-3">
             <p className="lp-screen-muted">Lokasi kejadian</p>
             <svg viewBox="0 0 200 110" aria-hidden="true" className="mt-2 h-28 w-full">
-              <rect x="1" y="1" width="198" height="108" fill="#F4EFE6" stroke="#1F2430" strokeWidth="1.5" />
-              <rect x="24" y="22" width="60" height="34" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
-              <rect x="116" y="56" width="58" height="32" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
+              <rect x="1" y="1" width="198" height="108" fill="#F4EFE6" stroke="#2A1414" strokeWidth="1.5" />
+              <rect x="24" y="22" width="60" height="34" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
+              <rect x="116" y="56" width="58" height="32" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
               <path d="M20 92 H180" fill="none" stroke="#C8BFAE" strokeWidth="8" />
-              <path d="M84 38c18 0 30 12 30 30" fill="none" stroke="#1F3A5F" strokeWidth="3" strokeDasharray="6 5" />
-              <circle cx="114" cy="68" r="10" fill="#D9532C" stroke="#1F2430" strokeWidth="1.5" />
+              <path d="M84 38c18 0 30 12 30 30" fill="none" stroke="#8E1C1C" strokeWidth="3" strokeDasharray="6 5" />
+              <circle cx="114" cy="68" r="10" fill="#D9532C" stroke="#2A1414" strokeWidth="1.5" />
               <circle cx="114" cy="68" r="3" fill="#FBF8F2" />
             </svg>
           </div>
@@ -383,12 +383,12 @@ export function IncidentScreen() {
         <div className="border border-[var(--lp-line)] p-3">
           <p className="lp-screen-muted">Foto kejadian</p>
           <svg viewBox="0 0 400 150" aria-hidden="true" className="mt-2 h-32 w-full">
-            <rect x="1" y="1" width="398" height="148" fill="#DED6C8" stroke="#1F2430" strokeWidth="1.5" />
-            <rect x="24" y="20" width="120" height="110" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
-            <rect x="170" y="20" width="206" height="110" fill="#F4EFE6" stroke="#1F2430" strokeWidth="1.5" />
-            <circle cx="240" cy="58" r="16" fill="#F2B632" stroke="#1F2430" strokeWidth="1.5" />
-            <path d="M226 108c4-24 22-34 28-34s24 10 28 34" fill="#1F3A5F" stroke="#1F2430" strokeWidth="1.5" />
-            <path d="M338 42 366 42 366 74 338 74Z" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
+            <rect x="1" y="1" width="398" height="148" fill="#DED6C8" stroke="#2A1414" strokeWidth="1.5" />
+            <rect x="24" y="20" width="120" height="110" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
+            <rect x="170" y="20" width="206" height="110" fill="#F4EFE6" stroke="#2A1414" strokeWidth="1.5" />
+            <circle cx="240" cy="58" r="16" fill="#F2B632" stroke="#2A1414" strokeWidth="1.5" />
+            <path d="M226 108c4-24 22-34 28-34s24 10 28 34" fill="#8E1C1C" stroke="#2A1414" strokeWidth="1.5" />
+            <path d="M338 42 366 42 366 74 338 74Z" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
           </svg>
         </div>
         <div className="border border-[var(--lp-line)] p-3">
@@ -523,14 +523,14 @@ export function OperationsDashboard() {
             <div className="border border-[var(--lp-line)] p-3">
               <p className="lp-screen-text font-semibold">Peta patroli</p>
               <svg viewBox="0 0 320 170" aria-hidden="true" className="mt-2 h-auto w-full">
-                <rect x="1" y="1" width="318" height="168" fill="#F4EFE6" stroke="#1F2430" strokeWidth="1.5" />
-                <rect x="24" y="26" width="110" height="52" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
-                <rect x="176" y="90" width="118" height="54" fill="#FBF8F2" stroke="#1F2430" strokeWidth="1.5" />
-                <path d="M48 130 H150 V70 H250" fill="none" stroke="#1F3A5F" strokeWidth="4" strokeDasharray="9 7" strokeLinecap="round" />
+                <rect x="1" y="1" width="318" height="168" fill="#F4EFE6" stroke="#2A1414" strokeWidth="1.5" />
+                <rect x="24" y="26" width="110" height="52" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
+                <rect x="176" y="90" width="118" height="54" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
+                <path d="M48 130 H150 V70 H250" fill="none" stroke="#8E1C1C" strokeWidth="4" strokeDasharray="9 7" strokeLinecap="round" />
                 <path d="M48 130 H150" fill="none" stroke="#2F7D5B" strokeWidth="4" strokeLinecap="round" />
                 <circle cx="48" cy="130" r="9" fill="#FBF8F2" stroke="#2F7D5B" strokeWidth="2" />
-                <circle cx="250" cy="70" r="9" fill="#FBF8F2" stroke="#1F3A5F" strokeWidth="2" />
-                <circle cx="196" cy="42" r="10" fill="#F2B632" stroke="#1F2430" strokeWidth="1.5" />
+                <circle cx="250" cy="70" r="9" fill="#FBF8F2" stroke="#8E1C1C" strokeWidth="2" />
+                <circle cx="196" cy="42" r="10" fill="#F2B632" stroke="#2A1414" strokeWidth="1.5" />
               </svg>
             </div>
             <div className="border border-[var(--lp-line)] p-3">

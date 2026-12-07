@@ -271,13 +271,25 @@ export default function AndroidMapHomePage() {
     }).addTo(map);
   }, [mapType]);
 
-  // Posisi perangkat sendiri (titik biru).
+  // Posisi perangkat sendiri (titik biru). Saat aplikasi dibuka, lokasi hanya
+  // dibaca bila izin sudah pernah diberikan, supaya tidak ada pemberitahuan
+  // GPS ketika masuk. Izin diminta saat tombol "Lokasi saya" diketuk, atau
+  // oleh fitur yang membutuhkannya (absensi, patroli, SOS).
   useEffect(() => {
-    void getCurrentDeviceLocation()
-      .then((loc) => setMyLocation({ lat: loc.lat, lng: loc.lng }))
-      .catch(() => {
-        // izin lokasi ditolak: peta tetap bisa dipakai
-      });
+    let active = true;
+    void (async () => {
+      try {
+        const status = await navigator.permissions?.query?.({ name: "geolocation" });
+        if (status?.state !== "granted") return;
+        const loc = await getCurrentDeviceLocation();
+        if (active) setMyLocation({ lat: loc.lat, lng: loc.lng });
+      } catch {
+        // izin belum ada / GPS mati: peta tetap bisa dipakai
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -484,9 +496,19 @@ export default function AndroidMapHomePage() {
     companies[0]?.name ??
     "Perusahaan";
 
-  const focusMe = () => {
-    if (!myLocation || !mapRef.current) return;
-    mapRef.current.flyTo([myLocation.lat, myLocation.lng], 17, { duration: 0.6 });
+  const focusMe = async () => {
+    if (!mapRef.current) return;
+    let target = myLocation;
+    if (!target) {
+      try {
+        const loc = await getCurrentDeviceLocation();
+        target = { lat: loc.lat, lng: loc.lng };
+        setMyLocation(target);
+      } catch {
+        return;
+      }
+    }
+    mapRef.current?.flyTo([target.lat, target.lng], 17, { duration: 0.6 });
   };
 
   const handleSos = async () => {
@@ -585,7 +607,7 @@ export default function AndroidMapHomePage() {
         <button
           type="button"
           className="lp-map-rail-btn"
-          onClick={focusMe}
+          onClick={() => void focusMe()}
           aria-label="Lokasi saya"
         >
           <Crosshair aria-hidden="true" />

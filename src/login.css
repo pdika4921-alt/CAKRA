@@ -514,7 +514,7 @@
   color: var(--lp-ink);
   font-size: 14px;
   line-height: 1.35;
-  box-shadow: 0 8px 18px rgba(31, 58, 95, 0.12);
+  box-shadow: 0 8px 18px rgba(142, 28, 28, 0.12);
 }
 .lp-login-compact .lp-login-main {
   display: flex;
@@ -661,7 +661,7 @@
   font-weight: 700;
   box-shadow:
     0 0 0 1px rgba(242, 182, 50, 0.25),
-    0 6px 14px rgba(31, 58, 95, 0.12);
+    0 6px 14px rgba(142, 28, 28, 0.12);
 }
 .lp-login-compact .lp-login-submit svg {
   width: 16px;
