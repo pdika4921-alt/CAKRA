@@ -23,6 +23,45 @@ if [ ! -d .git ]; then
   exit 1
 fi
 
+# ---------------------------------------------------------------------------
+# Temukan node/npm. Dijalankan lewat `sudo`, PATH direset oleh aturan
+# secure_path di sudoers sehingga node yang dipasang nvm atau aaPanel tidak
+# terlihat lagi ("npm: command not found") walau tersedia bagi root biasa.
+# ---------------------------------------------------------------------------
+if ! command -v npm >/dev/null 2>&1; then
+  echo "==> npm tidak ada di PATH, mencari lokasi pemasangan"
+  for dir in \
+    /www/server/nodejs/*/bin \
+    "${HOME:-/root}"/.nvm/versions/node/*/bin \
+    /root/.nvm/versions/node/*/bin \
+    /usr/local/node/bin \
+    /opt/node*/bin \
+    /usr/local/bin
+  do
+    if [ -x "$dir/npm" ]; then
+      export PATH="$dir:$PATH"
+      echo "    ditemukan di $dir"
+      break
+    fi
+  done
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  cat >&2 <<'MSG'
+ERROR: npm tidak ditemukan.
+
+Cari lokasi node lalu jalankan ulang dengan PATH yang benar, misalnya:
+  ls -d /www/server/nodejs/*/bin
+  PATH=/www/server/nodejs/v20.x.x/bin:$PATH bash deploy/node/update.sh
+
+Jika login sebagai root, `sudo` tidak diperlukan — jalankan tanpa sudo
+agar PATH milik root tetap dipakai.
+MSG
+  exit 1
+fi
+
+echo "==> node $(node -v 2>/dev/null || echo '?') / npm $(npm -v 2>/dev/null || echo '?')"
+
 STAMP="$(date +%F-%H%M%S)"
 BACKUP_DIR="/root/cakra-backup"
 mkdir -p "$BACKUP_DIR"
@@ -44,6 +83,10 @@ mkdir -p logs
 if command -v pm2 >/dev/null 2>&1; then
   pm2 startOrReload deploy/node/ecosystem.config.cjs --update-env
   pm2 save
+elif [ -x "$(dirname "$(command -v npm)")/pm2" ]; then
+  # pm2 ada di folder bin node yang sama, hanya belum masuk PATH.
+  "$(dirname "$(command -v npm)")/pm2" startOrReload deploy/node/ecosystem.config.cjs --update-env
+  "$(dirname "$(command -v npm)")/pm2" save
 else
   echo "ERROR: pm2 belum terpasang. Jalankan: npm install -g pm2" >&2
   exit 1

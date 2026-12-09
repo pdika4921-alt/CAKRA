@@ -1,5 +1,27 @@
 import { jsPDF } from "jspdf";
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * Versi dibaca langsung dari kode aplikasi, bukan ditulis manual di sini,
+ * supaya panduan tidak pernah lagi menyebut versi yang sudah kedaluwarsa.
+ * Sumbernya sama dengan label versi di layar login & halaman Profil.
+ */
+function readAppVersion() {
+  const file = path.join(ROOT, "src/lib/app-version.ts");
+  const text = fs.readFileSync(file, "utf8");
+  const version = text.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
+  if (!version) {
+    throw new Error(`Tidak dapat membaca APP_VERSION dari ${file}`);
+  }
+  return version;
+}
+
+const APP_VERSION = readAppVersion();
+const EDITION = APP_VERSION.split(".").slice(0, 2).join("."); // 1.1.3 -> 1.1
 
 const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
 const PAGE_W = 210;
@@ -188,7 +210,7 @@ doc.text("Super Admin, Owner, Admin Perusahaan,", PAGE_W / 2, 198, { align: "cen
 doc.text("Kepala Regu (Danru), Petugas, dan Klien", PAGE_W / 2, 204, { align: "center" });
 
 setFont(10, "bold", C.white);
-doc.text("Edisi 1.1  -  sesuai APK v1.1.2", PAGE_W / 2, 245, { align: "center" });
+doc.text(`Edisi ${EDITION}  -  sesuai APK v${APP_VERSION}`, PAGE_W / 2, 245, { align: "center" });
 setFont(9, "normal", [236, 200, 200]);
 doc.text("Desember 2026", PAGE_W / 2, 252, { align: "center" });
 doc.text("Dokumen ini dapat dibagikan kepada seluruh pengguna aplikasi.", PAGE_W / 2, 265, {
@@ -251,7 +273,7 @@ toc.forEach((t, i) => {
 y += 4;
 callout(
   "Cara memakai panduan ini",
-  "Ikuti bab secara berurutan mulai dari bab 1. Setiap langkah diberi nomor agar mudah diikuti. Menu yang tampil di aplikasi berbeda sesuai peran dan izin. Panduan ini sesuai dengan APK versi 1.1.2. Nomor versi terlihat di bagian bawah layar login dan halaman Profil.",
+  `Ikuti bab secara berurutan mulai dari bab 1. Setiap langkah diberi nomor agar mudah diikuti. Menu yang tampil di aplikasi berbeda sesuai peran dan izin. Panduan ini sesuai dengan APK versi ${APP_VERSION}. Nomor versi terlihat di bagian bawah layar login dan halaman Profil.`,
   "info",
 );
 
@@ -327,11 +349,17 @@ callout(
 section(3, "Memasang dan Membuka Aplikasi");
 subheading("3.1 Memasang APK di Android");
 steps([
-  "Minta berkas APK resmi kepada Admin Perusahaan atau Super Admin. Nama berkas memuat nomor versi, misalnya cakra-guard-v1.1.2.apk.",
+  `Minta berkas APK resmi kepada Admin Perusahaan atau Super Admin. Nama berkasnya cakra-guard.apk (selalu versi terbaru) atau memuat nomor versi, misalnya cakra-guard-v${APP_VERSION}-release.apk.`,
+  "Jika HP sudah pernah memasang Cakra Guard sebelum versi 1.1.3, hapus dulu aplikasi lamanya: tekan lama ikon Cakra Guard > Hapus instalasi. Langkah ini hanya perlu sekali.",
   "Buka berkas APK. Jika muncul peringatan, pilih Izinkan dari sumber ini.",
-  "Tekan Instal. Bila versi lama sudah terpasang, pilih Perbarui; data login tetap tersimpan.",
+  "Tekan Instal, lalu tunggu sampai selesai.",
   "Tekan Buka. Pastikan nomor versi di bawah layar login sesuai dengan berkas yang dipasang.",
 ]);
+callout(
+  "Muncul \"Aplikasi tidak terpasang\"?",
+  "Biasanya karena di HP masih ada Cakra Guard versi lama (sebelum 1.1.3) yang dibuat dengan tanda tangan berbeda. Hapus aplikasi lama lebih dahulu, lalu pasang kembali berkas APK. Setelah sekali ini, pembaruan berikutnya cukup pilih Perbarui tanpa menghapus aplikasi dan data login tetap tersimpan.",
+  "warn",
+);
 subheading("3.2 Memberikan izin");
 steps([
   "Lokasi: pilih Izinkan dengan lokasi presisi.",
@@ -341,7 +369,7 @@ steps([
 ]);
 callout(
   "Penting",
-  "Nyalakan GPS sebelum absensi atau patroli. Saat aplikasi dibuka tanpa GPS, akan tampil pesan untuk mengaktifkan lokasi.",
+  "Nyalakan GPS sebelum absensi atau patroli. Sejak versi 1.1.3 tidak ada lagi pesan GPS saat aplikasi dibuka; pemberitahuan baru muncul ketika Anda menekan Absen atau memindai pos patroli.",
   "warn",
 );
 callout(
@@ -834,7 +862,7 @@ for (let p = 2; p <= total; p += 1) {
   doc.setLineWidth(0.3);
   doc.line(M, PAGE_H - 14, PAGE_W - M, PAGE_H - 14);
   setFont(7.5, "normal", C.muted);
-  doc.text("Cakra Guard  |  Panduan Penggunaan Aplikasi  |  Edisi 1.1 (APK v1.1.2)", M, PAGE_H - 9);
+  doc.text(`Cakra Guard  |  Panduan Penggunaan Aplikasi  |  Edisi ${EDITION} (APK v${APP_VERSION})`, M, PAGE_H - 9);
   doc.text(`Halaman ${p} dari ${total}`, PAGE_W - M, PAGE_H - 9, { align: "right" });
 }
 
