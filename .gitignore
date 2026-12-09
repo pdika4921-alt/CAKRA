@@ -36,3 +36,7 @@ android/keystore.properties
 
 # Cache Kotlin dari Gradle.
 android/.kotlin/
+
+# Cadangan lokal berisi rahasia (keystore, .env, path SDK mesin ini).
+# WAJIB ikut saat pindah komputer, tapi JANGAN pernah di-commit.
+_PENTING-JANGAN-HILANG/

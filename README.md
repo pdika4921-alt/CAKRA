@@ -4,6 +4,10 @@ Platform manajemen operasional satuan pengamanan: patroli QR/GPS, absensi
 biometrik ber-geofence, monitoring SOS real-time, insiden, chat operasional,
 shift/roster, dan payroll terpadu (BPJS + PPh 21 TER).
 
+> **Pindah komputer?** Baca [PINDAH-KOMPUTER.md](PINDAH-KOMPUTER.md), lalu jalankan
+> `setup-komputer-baru.ps1`. Jangan tinggalkan folder `_PENTING-JANGAN-HILANG\`
+> (berisi keystore rilis dan `.env` yang tidak ada di GitHub).
+
 ## Teknologi
 
 | Lapisan | Teknologi |
