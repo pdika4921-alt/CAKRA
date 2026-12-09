@@ -1,0 +1,35 @@
+# Normalisasi akhir baris agar konsisten di Windows maupun Linux.
+# Tanpa ini, core.autocrlf=true di Windows dapat mengubah skrip shell
+# menjadi CRLF; bash di VPS menolaknya dengan galat seper
+# "bad interpreter: /bin/bash^M" atau "syntax error near unexpected token".
+
+# Default: deteksi teks otomatis, simpan LF di repositori.
+* text=auto eol=lf
+
+# Skrip yang dieksekusi di Linux WAJIB berakhir LF.
+*.sh text eol=lf
+deploy/node/ecosystem.config.cjs text eol=lf
+
+# Skrip khusus Windows tetap CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+gradlew.bat text eol=crlf
+
+# Berkas biner: jangan pernah diubah isinya.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.xlsx binary
+*.apk binary
+*.jks binary
+*.keystore binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.db binary
+*.zip binary
