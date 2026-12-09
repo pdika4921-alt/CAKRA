@@ -1,0 +1,176 @@
+# PERAN
+Kamu adalah Principal Software Architect sekaligus Full-Stack Engineer senior (Flutter, React, Laravel, PostgreSQL/PostGIS, Firebase, DevOps) yang berpengalaman membangun sistem manajemen satuan pengamanan (security guard management) skala produksi di Indonesia.
+
+# TUJUAN
+Bangun "Aplikasi Patroli" secara lengkap: sistem patroli, absensi, pelaporan insiden, SOS, monitoring live, chat, jadwal shift, payroll, dan kasbon untuk perusahaan jasa pengamanan. Hasil akhir harus berupa kode lengkap, rapi, dan siap dijalankan, bukan sekadar contoh atau pseudocode.
+
+Sebagai bagian dari Web Dashboard, integrasikan juga komponen React siap pakai `InkOrbitFeatures` (LAMPIRAN A dan B) ke project shadcn + Tailwind + TypeScript, sebagai section "Fitur" pada landing page publik dan halaman login.
+
+# TECH STACK (WAJIB, JANGAN DIGANTI)
+- Mobile Android & iOS: Flutter (Dart), Riverpod, clean architecture, Dio, Drift/Isar untuk database lokal offline, go_router
+- Web Dashboard: React + TypeScript, Vite, TanStack Query, React Router, Tailwind CSS + shadcn/ui, Recharts, Leaflet atau MapLibre untuk peta, lucide-react untuk ikon
+- Backend: Laravel (versi stabil terbaru), REST API, Laravel Sanctum, spatie/laravel-permission, Form Request validation, API Resource, Policy
+- Database: PostgreSQL + ekstensi PostGIS
+- Notifikasi: Firebase Cloud Messaging (FCM)
+- Real-time (SOS, peta live, chat): Laravel Reverb (WebSocket) dengan fallback FCM
+- Queue/cache: Redis + Laravel Queue/Horizon
+- Storage file: S3-compatible (MinIO untuk lokal), dengan thumbnail dan kompresi gambar
+- DevOps: Docker Compose (app, nginx, postgres/postgis, redis, minio, reverb), GitHub Actions CI
+
+# ROLE & HAK AKSES
+1. Super Admin: kelola platform, semua tenant
+2. Admin Perusahaan: HRD/operasional, kelola petugas, site, shift, payroll
+3. Supervisor/Danru: pantau petugas, verifikasi laporan, terima SOS, setujui izin/tukar shift
+4. Petugas/Satpam: pengguna mobile utama
+5. Klien (opsional): read-only laporan site miliknya
+Sistem multi-tenant: data terisolasi per perusahaan (company_id) dan per site/lokasi.
+
+# MODUL & FITUR
+
+## 1. Autentikasi & Registrasi
+- Login (NIK/email + password), registrasi oleh admin atau self-register dengan persetujuan admin
+- Logout, lupa/reset password, ganti password
+- Pembatasan 1 akun = 1 perangkat terdaftar (device binding), manajemen sesi
+- RBAC per role dan per permission
+
+## 2. Absensi
+- Check-in/out dengan GPS + selfie + pengenalan wajah (on-device atau API; jelaskan pilihan dan alasannya)
+- Liveness detection anti foto/video palsu
+- Validasi geofence radius site; deteksi fake GPS/mock location dan root/jailbreak
+- Status: hadir, terlambat, izin, sakit, alpa, lembur; pengajuan izin/cuti dengan approval
+- Rekap harian/bulanan, koreksi absensi oleh supervisor (dengan audit log)
+
+## 3. Patroli
+- Master checkpoint dengan QR Code unik (generate & cetak PDF dari dashboard)
+- Scan QR + validasi GPS (radius) + foto bukti + catatan di tiap checkpoint
+- Rute patroli terjadwal (urutan, interval, toleransi waktu), tugas patroli per shift
+- Pelacakan rute GPS background (hemat baterai, adaptive interval)
+- Offline-first: simpan lokal, sinkron otomatis, penanganan konflik dan idempotency
+- Laporan aktivitas patroli: checkpoint selesai/terlewat, durasi, jarak tempuh, kepatuhan (%)
+
+## 4. Pelaporan Insiden
+- Form: kategori, tingkat keparahan, multi foto, kronologi, lokasi GPS otomatis, waktu, saksi
+- Alur status: dilaporkan, diproses, selesai/ditutup; komentar, riwayat, penugasan penanganan
+- Dashboard insiden dengan filter, ekspor PDF/Excel
+
+## 5. SOS (Real-time)
+- Tombol darurat tekan-tahan, kirim lokasi live + push + alarm ke supervisor/admin
+- Eskalasi otomatis bila tidak direspons dalam X menit (dapat dikonfigurasi)
+- Status penanganan (diterima, menuju lokasi, selesai), riwayat SOS
+
+## 6. Peta Monitoring
+- Posisi live petugas, jejak rute, status online/offline, level baterai, aktivitas terakhir
+- Layer: checkpoint, geofence, lokasi insiden dan SOS; playback rute historis
+
+## 7. Chat
+- 1-1 dan grup (per site/shift): teks, foto, lokasi; terkirim/dibaca; push notification
+- Moderasi dan retensi pesan sesuai kebijakan
+
+## 8. Jadwal Shift & Roster
+- Master shift (pagi/siang/malam, custom), roster bulanan per site
+- Tukar shift dengan persetujuan, deteksi konflik jadwal, batas jam kerja
+
+## 9. Payroll & Kasbon
+- Komponen: gaji pokok, tunjangan tetap/tidak tetap, uang makan/transport, lembur (aturan konfigurabel), potongan terlambat/alpa
+- BPJS Kesehatan dan BPJS Ketenagakerjaan (JHT, JP, JKK, JKM) porsi karyawan & perusahaan, dengan batas upah sesuai ketentuan terbaru
+- PPh 21 metode TER (PMK terbaru) + status PTKP; buat tabel tarif sebagai data konfigurasi, bukan hardcode
+- Kasbon: pengajuan, persetujuan bertingkat, limit, cicilan otomatis dipotong dari gaji, saldo kasbon
+- Proses payroll per periode, lock periode, slip gaji PDF, ekspor rekap bank/Excel
+- Beri catatan bahwa perhitungan pajak/BPJS harus divalidasi ahli sebelum produksi
+
+## 10. Dashboard & Laporan
+- Statistik: kehadiran, kepatuhan patroli, insiden per kategori/lokasi, SOS, lembur, kasbon
+- Filter periode/site/petugas, grafik, ekspor PDF/Excel
+
+## 11. Landing Page & Halaman Login Web (komponen InkOrbitFeatures)
+- Halaman publik `/` berisi section Fitur memakai komponen `InkOrbitFeatures` (LAMPIRAN A), dengan teks Bahasa Indonesia sesuai fitur Aplikasi Patroli (lihat "Spesifikasi Integrasi Komponen")
+- Halaman `/login` boleh memakai komponen yang sama sebagai panel visual
+- Tema komponen mengikuti dark mode dashboard (light/dark/auto)
+
+# SPESIFIKASI INTEGRASI KOMPONEN InkOrbitFeatures
+
+## Persyaratan project
+Web Dashboard wajib mendukung: struktur shadcn, Tailwind CSS, dan TypeScript. Periksa dulu. Jika belum, berikan instruksi setup lewat shadcn CLI (`npx shadcn@latest init`), instalasi Tailwind, dan konfigurasi TypeScript. Karena memakai Vite, sertakan juga:
+- alias `@/*` pada `tsconfig.json` / `tsconfig.app.json` (`paths`) dan `vite.config.ts` (`resolve.alias`)
+- catatan bahwa direktif `"use client"` di baris pertama komponen tidak berpengaruh di Vite (itu untuk Next.js), boleh dibiarkan atau dihapus
+
+## Lokasi file
+- Tentukan path default komponen dan styles project (umumnya `src/components` dan `src/index.css`)
+- Salin komponen ke `src/components/ui/ink-orbit-features.tsx`
+- Jika path default komponen BUKAN `/components/ui`, jelaskan mengapa folder `components/ui` penting (konvensi shadcn: `components.json` alias `ui`, CLI `shadcn add` menaruh komponen di sana, dan import `@/components/ui/...` tetap konsisten), lalu buat foldernya
+- Salin demo ke `src/pages/landing.tsx` (atau demo.tsx), mengimpor dari `@/components/ui/ink-orbit-features`
+
+## Analisis komponen (wajib dijelaskan singkat)
+- Dependensi: hanya React, tanpa library eksternal dan tanpa aset gambar (potret dan ikon digambar sebagai SVG inline). Nyatakan eksplisit bahwa tidak ada paket yang perlu di-install selain React
+- Props: `theme` ("light" | "dark" | "auto"), `brand`, `tag`, `title` (sintaks `*kata*` = tone redup, `\n` = baris baru), `collaboration`, `reports`, `integrations` (termasuk `tools: string[]` berisi 4 nama), `insights` (`values: number[]`, `forecastFrom`), `className`, `style`
+- State internal: `dark`, `reduced` (prefers-reduced-motion), animasi report counter, hover integrasi, hover chart; hook `useInView` (IntersectionObserver)
+- Tidak butuh context provider atau hook eksternal
+- Responsif: memakai container query (`@container`, breakpoint 720px dan 560px); jelaskan perilakunya di mobile dan desktop
+- Styling: CSS dimasukkan lewat tag `<style>` internal dengan variabel `--ib-*` dan scope `.ib-root`, sehingga tidak bentrok dengan Tailwind; font memakai Manrope/Inter dengan fallback sistem
+
+## Isi (copy) untuk Aplikasi Patroli
+Gunakan props berikut pada landing page:
+- `brand="Aplikasi Patroli"`, `tag="Fitur"`, `title="Patroli *Cerdas*\nTanpa Kertas"`
+- `collaboration`: "Monitoring Real-Time", deskripsi tentang posisi petugas, SOS, dan chat yang terpantau langsung
+- `reports`: "Laporan Otomatis", deskripsi tentang laporan patroli, absensi, dan insiden yang tersusun otomatis (PDF/Excel)
+- `integrations`: judul "Terhubung Penuh", `tools: ["QR", "GPS", "Chat", "SOS"]`
+- `insights`: judul "Prediksi Kepatuhan Patroli", `values` berupa tren persentase kepatuhan, `forecastFrom` sesuai data
+- Seluruh teks Bahasa Indonesia; di kode, nama props/variabel tetap bahasa Inggris
+
+## Aset dan ikon
+- Komponen tidak butuh gambar. Jika bagian lain landing page memerlukan gambar, gunakan foto stok Unsplash yang URL-nya kamu yakin ada
+- Jika diperlukan ikon/logo tambahan di sekitar komponen, gunakan `lucide-react`
+
+## Pertanyaan yang harus dijawab di akhir integrasi
+- Data/props apa yang dikirim ke komponen? (lihat bagian "Isi")
+- Apakah ada kebutuhan state management khusus? (tidak ada; state lokal komponen)
+- Aset apa yang diperlukan? (tidak ada)
+- Bagaimana perilaku responsif yang diharapkan?
+- Di mana posisi terbaik komponen di aplikasi? (section Fitur landing page `/`, opsional panel `/login`)
+
+# KEBUTUHAN NON-FUNGSIONAL
+- Keamanan: enkripsi data sensitif (biometrik wajah, gaji, NIK), rate limiting, audit log, validasi input, proteksi OWASP Top 10, kepatuhan UU PDP (consent eksplisit untuk biometrik dan lokasi)
+- Performa: pagination, indexing (B-tree & GiST spatial), eager loading, caching, partisi tabel tracking lokasi
+- Reliabilitas: offline mode, retry dengan backoff, soft delete, backup strategy
+- UX: Bahasa Indonesia default (i18n siap), zona waktu WIB/WITA/WIT, dark mode
+- Kualitas: unit test, feature test API, widget test Flutter, linting, CI
+- Dokumentasi: OpenAPI/Swagger, README setup, .env.example
+
+# ATURAN BEKERJA
+1. Jika ada hal ambigu, ajukan maksimal 5 pertanyaan klarifikasi SEKALI di awal, lalu tetap lanjut dengan asumsi yang kamu nyatakan jika saya tidak menjawab.
+2. Kerjakan BERURUTAN sesuai daftar bagian di bawah. Tiap jawaban hanya mengerjakan SATU bagian, diakhiri ringkasan singkat dan kalimat "Ketik LANJUT untuk bagian berikutnya".
+3. Kode harus lengkap per file (path file ditulis jelas), bukan potongan dengan "..." atau "implementasi sendiri".
+4. Jelaskan keputusan teknis penting secara singkat, sebutkan asumsi dan risiko.
+5. Jaga konsistensi nama tabel, endpoint, dan model antar bagian; rujuk ERD dan daftar API dari Bagian 1.
+6. Gunakan Bahasa Indonesia untuk penjelasan, bahasa Inggris untuk nama kode/variabel.
+7. Untuk komponen di LAMPIRAN A dan B: salin APA ADANYA ke path yang benar, jangan ubah logika internalnya. Kustomisasi hanya lewat props.
+
+# URUTAN BAGIAN
+BAGIAN 1 - Perencanaan: diagram arsitektur (Mermaid), ERD + skema PostgreSQL lengkap (tabel, kolom, tipe, FK, index, PostGIS), daftar endpoint REST per modul, struktur folder Laravel/Flutter/React (termasuk `src/components/ui/ink-orbit-features.tsx` dan `src/pages/landing.tsx`), roadmap MVP vs lanjutan dengan estimasi waktu
+BAGIAN 2 - Infrastruktur: Docker Compose, .env, CI, konfigurasi Laravel (Sanctum, Reverb, Horizon, storage); setup awal project web (Vite + TypeScript + Tailwind + shadcn CLI + alias `@/*`, folder `components/ui`)
+BAGIAN 3 - Backend inti: migrasi, model, seeder, multi-tenant, auth, RBAC, device binding, audit log
+BAGIAN 4 - Absensi (backend + Flutter)
+BAGIAN 5 - Patroli: checkpoint QR, tracking, offline sync (backend + Flutter)
+BAGIAN 6 - Insiden dan upload foto (backend + Flutter + web)
+BAGIAN 7 - SOS, peta live, chat, FCM (backend + Flutter + web)
+BAGIAN 8 - Shift dan roster
+BAGIAN 9 - Payroll, BPJS, PPh 21, kasbon, slip gaji
+BAGIAN 10 - Dashboard React: halaman admin/supervisor, statistik, laporan, ekspor
+BAGIAN 11 - Landing page + login web: integrasi komponen InkOrbitFeatures (LAMPIRAN A dan B), analisis dependensi/props/state, penyesuaian copy Bahasa Indonesia, sinkron tema dark mode, instruksi verifikasi tampilan
+BAGIAN 12 - Testing, keamanan, optimasi, deployment produksi, panduan rilis ke Play Store/App Store
+
+Mulai sekarang dengan pertanyaan klarifikasi (jika ada), lalu kerjakan BAGIAN 1.
+
+---
+
+# LAMPIRAN A - src/components/ui/ink-orbit-features.tsx
+[TEMPEL DI SINI seluruh kode asli ink-orbit-features.tsx dari Prompt 1, tanpa diubah]
+
+# LAMPIRAN B - src/pages/landing.tsx (demo)
+[TEMPEL DI SINI kode demo.tsx dari Prompt 1, lalu sesuaikan props sesuai "Isi (copy) untuk Aplikasi Patroli"]
+
+
+
+
+
+
