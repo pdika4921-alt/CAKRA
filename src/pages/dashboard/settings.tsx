@@ -423,7 +423,7 @@ export default function SettingsPage() {
 
   const androidTabs = [
     { id: "users", label: "Akun", hint: "Pengguna & perangkat", Icon: Users },
-    { id: "sites", label: "Site", hint: "Lokasi & geofence", Icon: MapPin },
+    { id: "sites", label: "TAMBAH PT", hint: "Lokasi & geofence", Icon: MapPin },
     ...(canViewShift
       ? [{ id: "shift", label: "Shift", hint: "Jam kerja & toleransi", Icon: Clock }]
       : []),
@@ -498,7 +498,7 @@ export default function SettingsPage() {
           <div className="flex items-center gap-1 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1">
             {[
               { id: "users", label: "Pengguna & Device" },
-              { id: "sites", label: "Site & Geofence" },
+              { id: "sites", label: "TAMBAH PT & Geofence" },
               ...(canViewShift ? [{ id: "shift", label: "Shift & Jam Kerja" }] : []),
               ...(canViewSettings
                 ? [{ id: "tiered", label: "Pengaturan Bertingkat" }]
