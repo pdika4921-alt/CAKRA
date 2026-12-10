@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Modul 1.6 — keterangan widget SOS.
+
+  minWidth/minHeight 2x2 sel supaya tombolnya cukup besar ditekan dalam
+  keadaan panik. updatePeriodMillis=0 karena widget tidak menampilkan data
+  yang berubah; tidak ada pembaruan berkala yang membuang baterai.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/widget_sos"
+    android:previewLayout="@layout/widget_sos"
+    android:resizeMode="none"
+    android:widgetCategory="home_screen"
+    android:description="@string/widget_sos_deskripsi" />

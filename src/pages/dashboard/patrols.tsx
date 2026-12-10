@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
-import { ArrowLeft, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, Wifi, WifiOff } from "lucide-react";
+import { ArrowLeft, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, SwitchCamera, Wifi, WifiOff } from "lucide-react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { saveAndShareFile } from "@/lib/file-export";
 import { currentRound, hhmm, nextRound, roundTitle, useMyPatrolRounds } from "@/lib/patrol-rounds";
@@ -71,6 +71,63 @@ interface PatrolResponse {
   // Penyimpanan lokal antrean scan offline (bertahan setelah restart APK).
   const OFFLINE_QUEUE_KEY = "lp-patrol-offline-queue";
 
+/**
+ * Modul 8 — pemindai barcode banyak format.
+ *
+ * jsQR HANYA bisa membaca QR code. Karena itu barcode satu dimensi
+ * (code_128, code_39, ean_13) dibaca memakai BarcodeDetector bawaan
+ * browser/WebView bila tersedia, dengan jsQR sebagai cadangan untuk QR.
+ *
+ * Kejujuran yang perlu dicatat: BarcodeDetector TIDAK ada di semua perangkat.
+ * Di Android biasanya tersedia lewat Google Play Services, tetapi di WebView
+ * lama atau HP tanpa Play Services tidak ada sama sekali. Pada perangkat
+ * seperti itu hanya QR yang bisa dipindai, dan layar scan mengatakannya
+ * terang-terangan alih-alih gagal diam-diam.
+ */
+type HasilPindai = { data: string } | null;
+
+async function buatPendeteksi(format: string[]): Promise<{
+  pindai: (kanvas: HTMLCanvasElement, data: ImageData) => Promise<HasilPindai>;
+  satuDimensiDidukung: boolean;
+}> {
+  const satuDimensi = format.filter((f) => f !== "qr_code");
+  const BD = (window as any).BarcodeDetector;
+
+  if (satuDimensi.length > 0 && typeof BD === "function") {
+    try {
+      const didukung: string[] = await BD.getSupportedFormats();
+      const dipakai = format.filter((f) => didukung.includes(f));
+      if (dipakai.length > 0) {
+        const detektor = new BD({ formats: dipakai });
+        const adaSatuDimensi = dipakai.some((f) => f !== "qr_code");
+        return {
+          satuDimensiDidukung: adaSatuDimensi,
+          pindai: async (kanvas, data) => {
+            try {
+              const hasil = await detektor.detect(kanvas);
+              if (hasil?.length && hasil[0]?.rawValue) return { data: String(hasil[0].rawValue) };
+            } catch {
+              /* lanjut ke cadangan jsQR di bawah */
+            }
+            const qr = jsQR(data.data, data.width, data.height, { inversionAttempts: "dontInvert" });
+            return qr?.data ? { data: qr.data } : null;
+          },
+        };
+      }
+    } catch {
+      /* turun ke jsQR */
+    }
+  }
+
+  return {
+    satuDimensiDidukung: false,
+    pindai: async (_kanvas, data) => {
+      const qr = jsQR(data.data, data.width, data.height, { inversionAttempts: "dontInvert" });
+      return qr?.data ? { data: qr.data } : null;
+    },
+  };
+}
+
 export default function PatrolsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -100,6 +157,7 @@ export default function PatrolsPage() {
       accuracyM: number | null;
       qrPayload: string;
       photoUrl?: string | null;
+      offline?: boolean;
     }>
   >([]);
 
@@ -144,6 +202,104 @@ export default function PatrolsPage() {
   const qrCanvasRef = useRef<HTMLCanvasElement>(null);
   const qrStreamRef = useRef<MediaStream | null>(null);
   const [qrActive, setQrActive] = useState(false);
+
+  /*
+    Modul 8 — perpindahan kamera.
+
+    Kamera yang dipakai ditentukan tiga hal, berurutan:
+      1. pilihan terakhir petugas di HP ini (localStorage),
+      2. pengaturan "Kamera default layar scan" dari server (per lokasi/PT),
+      3. kamera belakang.
+
+    Pilihan petugas disimpan di HP, bukan di server, karena ini preferensi
+    perangkat: satu HP bisa dipakai bergiliran dan kamera depannya bisa rusak
+    pada unit tertentu. Yang WAJIB dari server adalah apakah berpindah kamera
+    diizinkan sama sekali (checkpoint.izinkan_ganti_kamera).
+  */
+  const KAMERA_KEY = "lp-patrol-kamera";
+  const [kamera, setKamera] = useState<"belakang" | "depan">(() => {
+    try {
+      const simpan = window.localStorage.getItem(KAMERA_KEY);
+      return simpan === "depan" ? "depan" : "belakang";
+    } catch {
+      return "belakang";
+    }
+  });
+  const [kameraSiap, setKameraSiap] = useState(false);
+  /*
+    Apakah barcode satu dimensi benar-benar bisa dipindai di perangkat ini.
+    Dipisah dari pengaturan admin dengan sengaja: admin boleh menyalakan
+    code_128, tetapi bila BarcodeDetector tidak ada di HP itu kemampuannya
+    memang tidak ada — dan petugas harus diberi tahu, bukan dibiarkan
+    mengarahkan kamera ke barcode yang tidak akan pernah terbaca.
+  */
+  const [satuDimensiDidukung, setSatuDimensiDidukung] = useState(false);
+  const [adaDuaKamera, setAdaDuaKamera] = useState(false);
+  const [galatKamera, setGalatKamera] = useState<string | null>(null);
+  const kameraDisetPengguna = useRef(false);
+
+  /*
+    Pengaturan checkpoint dari server. Dibaca lewat endpoint khusus petugas
+    (/api/checkpoints/config) karena /api/settings/values butuh izin admin.
+    Nilai di sini TIDAK boleh dihitung ulang di aplikasi — radius, jeda, dan
+    kewajiban foto tetap ditegakkan server saat scan dikirim.
+  */
+  const { data: cpConfig } = useQuery<{
+    kameraDefault: "belakang" | "depan";
+    izinkanGantiKamera: boolean;
+    formatBarcode: string[];
+    radiusMeter: number;
+    jedaScanUlangDetik: number;
+    wajibSelfie: boolean;
+    wajibFotoArea: boolean;
+    wajibCatatan: boolean;
+    izinkanOffline: boolean;
+  }>({
+    queryKey: ["checkpoints-config", selectedSiteId ?? user?.site_id ?? null],
+    queryFn: () =>
+      apiFetch("/api/checkpoints/config" + (selectedSiteId ? `?siteId=${selectedSiteId}` : "")),
+    enabled: Boolean(user),
+    staleTime: 60_000,
+  });
+
+  // Kamera default dari server dipakai HANYA bila petugas belum pernah
+  // memilih sendiri di HP ini. Pilihan petugas tidak boleh ditimpa tiap
+  // kali pengaturan tersegarkan.
+  useEffect(() => {
+    if (!cpConfig?.kameraDefault) return;
+    if (kameraDisetPengguna.current) return;
+    try {
+      if (window.localStorage.getItem(KAMERA_KEY)) return;
+    } catch {
+      /* penyimpanan tidak tersedia; pakai nilai server */
+    }
+    setKamera(cpConfig.kameraDefault === "depan" ? "depan" : "belakang");
+  }, [cpConfig?.kameraDefault]);
+
+  const bolehGantiKamera = cpConfig?.izinkanGantiKamera !== false;
+
+  /*
+    Format yang dipindai berasal dari pengaturan admin. QR selalu disertakan
+    sebagai jaring pengaman: seluruh checkpoint yang sudah dibuat memakai QR,
+    jadi mematikan qr_code di pengaturan tidak boleh membuat semua pos lama
+    mendadak tidak bisa dipindai.
+  */
+  const formatAktif = React.useMemo(() => {
+    const dari = cpConfig?.formatBarcode?.length ? cpConfig.formatBarcode : ["qr_code"];
+    return Array.from(new Set(["qr_code", ...dari]));
+  }, [cpConfig?.formatBarcode]);
+
+  const gantiKamera = () => {
+    if (!bolehGantiKamera) return;
+    const berikut = kamera === "belakang" ? "depan" : "belakang";
+    kameraDisetPengguna.current = true;
+    setKamera(berikut);
+    try {
+      window.localStorage.setItem(KAMERA_KEY, berikut);
+    } catch {
+      /* mode privat: pilihan tetap berlaku untuk sesi ini */
+    }
+  };
 
   const captureCheckpointLocation = async () => {
     setCpLocationLoading(true);
@@ -305,21 +461,73 @@ export default function PatrolsPage() {
     const cps = () => (data?.checkpoints || []);
     const start = async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" },
-          audio: false,
-        });
+        /*
+          Modul 8 — membuka kamera sesuai pilihan, dengan mundur bertahap.
+
+          "exact" dipakai lebih dulu supaya kamera yang diminta benar-benar
+          yang terpakai; beberapa HP mengabaikan facingMode tanpa "exact" dan
+          selalu memberi kamera depan. Bila kamera itu tidak ada (mis. tablet
+          tanpa kamera depan), permintaan diulang tanpa "exact", lalu terakhir
+          tanpa facingMode sama sekali — lebih baik memindai dengan kamera apa
+          pun daripada layar scan yang gelap.
+        */
+        const arah = kamera === "depan" ? "user" : "environment";
+        const urutanCoba: MediaStreamConstraints[] = [
+          { video: { facingMode: { exact: arah } }, audio: false },
+          { video: { facingMode: arah }, audio: false },
+          { video: true, audio: false },
+        ];
+        let stream: MediaStream | null = null;
+        let galatTerakhir: unknown = null;
+        for (const syarat of urutanCoba) {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia(syarat);
+            break;
+          } catch (e) {
+            galatTerakhir = e;
+          }
+        }
+        if (!stream) throw galatTerakhir ?? new Error("Kamera tidak dapat dibuka");
+
         qrStreamRef.current = stream;
         if (qrVideoRef.current) {
           qrVideoRef.current.srcObject = stream;
           await qrVideoRef.current.play().catch(() => {});
         }
         setQrActive(true);
+        setKameraSiap(true);
+        setGalatKamera(null);
+
+        /*
+          Daftar kamera baru bisa dibaca SETELAH izin diberikan — sebelum itu
+          enumerateDevices menyembunyikan labelnya dan kadang jumlahnya. Karena
+          itu tombol "balik kamera" baru ditampilkan di sini, bukan di awal:
+          menampilkan tombol yang tidak berfungsi lebih buruk daripada
+          tombol yang muncul sedetik kemudian.
+        */
+        try {
+          const perangkat = await navigator.mediaDevices.enumerateDevices();
+          setAdaDuaKamera(perangkat.filter((d) => d.kind === "videoinput").length > 1);
+        } catch {
+          setAdaDuaKamera(false);
+        }
+        /*
+          Pendeteksi dibuat sekali per sesi kamera, bukan setiap frame:
+          membuat BarcodeDetector baru 30x per detik membuat layar scan tersendat.
+        */
+        const pendeteksi = await buatPendeteksi(formatAktif);
+        setSatuDimensiDidukung(pendeteksi.satuDimensiDidukung);
+
+        // Mencegah dua pemindaian berjalan bersamaan: detect() asinkron, dan
+        // tanpa penanda ini frame berikutnya sudah masuk sebelum yang
+        // sebelumnya selesai, sehingga antreannya menumpuk.
+        let sedangPindai = false;
+
         const tick = () => {
           if (stopped) return;
           const video = qrVideoRef.current;
           const canvas = qrCanvasRef.current;
-          if (video && canvas && video.readyState >= 2) {
+          if (video && canvas && video.readyState >= 2 && !sedangPindai) {
             const w = video.videoWidth;
             const h = video.videoHeight;
             canvas.width = w;
@@ -328,62 +536,92 @@ export default function PatrolsPage() {
             if (ctx) {
               ctx.drawImage(video, 0, 0, w, h);
               const img = ctx.getImageData(0, 0, w, h);
-              const code = jsQR(img.data, w, h, { inversionAttempts: "dontInvert" });
-              if (code?.data) {
-                const raw = code.data.trim();
-                let parsed: { id?: number; code?: string; secret?: string; name?: string } | null = null;
-                try {
-                  parsed = JSON.parse(raw);
-                } catch {
-                  parsed = { code: raw };
-                }
-                const list = cps();
-                // Checkpoint hanya valid jika payload QR cocok dengan secret
-                // atau kode checkpoint. ID saja tidak cukup: foto / teks biasa
-                // tidak boleh dianggap sebagai hasil scan QR.
-                const match = list.find((cp) => {
-                  if (parsed?.secret) {
-                    return (
-                      cp.qr_secret === parsed.secret &&
-                      (parsed.id === undefined || cp.id === parsed.id)
+              sedangPindai = true;
+              void pendeteksi
+                .pindai(canvas, img)
+                .then((code) => {
+                  if (stopped || !code?.data) return;
+                  const raw = code.data.trim();
+                  let parsed: { id?: number; code?: string; secret?: string; name?: string } | null =
+                    null;
+                  try {
+                    parsed = JSON.parse(raw);
+                  } catch {
+                    parsed = { code: raw };
+                  }
+                  const list = cps();
+                  // Checkpoint hanya valid jika payload hasil pindai cocok dengan
+                  // secret atau kode checkpoint. ID saja tidak cukup: foto / teks
+                  // biasa tidak boleh dianggap sebagai hasil scan.
+                  const match = list.find((cp) => {
+                    if (parsed?.secret) {
+                      return (
+                        cp.qr_secret === parsed.secret &&
+                        (parsed.id === undefined || cp.id === parsed.id)
+                      );
+                    }
+                    if (parsed?.code) return cp.code === parsed.code;
+                    return cp.code === raw || cp.qr_secret === raw;
+                  });
+                  if (match) {
+                    lastRejectedQrRef.current = null;
+                    setDetectedCp({ id: match.id, code: match.code, name: match.name });
+                    setDetectedQrPayload(raw);
+                    setQrWarning(null);
+                    setLocationError(null);
+                  } else if (lastRejectedQrRef.current !== raw) {
+                    // Tampilkan peringatan sekali per payload agar frame kamera
+                    // yang berulang tidak membanjiri layar.
+                    lastRejectedQrRef.current = raw;
+                    setQrWarning(
+                      "Kode tidak dikenali atau bukan checkpoint site ini. Checkpoint tidak ditandai. Pindai kode resmi Cakra Guard.",
                     );
                   }
-                  if (parsed?.code) return cp.code === parsed.code;
-                  return cp.code === raw || cp.qr_secret === raw;
+                })
+                .finally(() => {
+                  sedangPindai = false;
                 });
-                if (match) {
-                  lastRejectedQrRef.current = null;
-                  setDetectedCp({ id: match.id, code: match.code, name: match.name });
-                  setDetectedQrPayload(raw);
-                  setQrWarning(null);
-                  setLocationError(null);
-                } else if (lastRejectedQrRef.current !== raw) {
-                  // Tampilkan peringatan sekali per payload agar frame kamera
-                  // yang berulang tidak membanjiri layar.
-                  lastRejectedQrRef.current = raw;
-                  setQrWarning(
-                    "QR tidak dikenali atau bukan checkpoint site ini. Checkpoint tidak ditandai. Pindai QR resmi Cakra Guard.",
-                  );
-                }
-              }
             }
           }
           raf = requestAnimationFrame(tick);
         };
         raf = requestAnimationFrame(tick);
-      } catch {
+      } catch (e) {
         setQrActive(false);
+        setKameraSiap(false);
+        /*
+          Pesan dibedakan karena tindakan petugas berbeda: izin ditolak harus
+          dibuka di pengaturan HP, sedangkan kamera dipakai aplikasi lain cukup
+          ditutup aplikasinya. Pesan "gagal" tanpa penjelasan membuat petugas
+          mengira aplikasinya rusak.
+        */
+        const nama = e instanceof Error ? e.name : "";
+        setGalatKamera(
+          nama === "NotAllowedError"
+            ? "Izin kamera belum diberikan. Buka Pengaturan HP > Aplikasi > Cakra Guard > Izin > Kamera."
+            : nama === "NotFoundError"
+              ? "Kamera tidak ditemukan di perangkat ini."
+              : nama === "NotReadableError"
+                ? "Kamera sedang dipakai aplikasi lain. Tutup aplikasi kamera lain lalu coba lagi."
+                : "Kamera tidak dapat dibuka. Coba tutup dan buka ulang layar ini.",
+        );
       }
     };
     void start();
     return () => {
       stopped = true;
       cancelAnimationFrame(raf);
+      /*
+        WAJIB menghentikan track lama sebelum kamera baru dibuka. Bila tidak,
+        banyak HP menolak permintaan kedua ("NotReadableError") karena kamera
+        masih dipegang stream sebelumnya, dan lampu kamera tetap menyala.
+      */
       qrStreamRef.current?.getTracks().forEach((t) => t.stop());
       qrStreamRef.current = null;
+      setKameraSiap(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [IS_ANDROID_BUILD, barcodeMode, data?.checkpoints]);
+  }, [IS_ANDROID_BUILD, barcodeMode, data?.checkpoints, kamera, formatAktif]);
 
   const patrolStatusLabel = (status: string) =>
     status === "on_time"
@@ -718,8 +956,23 @@ export default function PatrolsPage() {
         );
         return;
       }
-      if (!reportPhoto) {
+      /*
+        Kewajiban foto & catatan mengikuti pengaturan admin. Pemeriksaan di
+        sini hanya agar petugas tahu lebih awal; yang menentukan tetap server
+        (aplikasi versi lama tidak boleh bisa melewatinya).
+      */
+      if ((cpConfig?.wajibFotoArea ?? true) && !reportPhoto) {
         setLocationError("Foto lapangan wajib diambil sebelum laporan patroli dikirim.");
+        return;
+      }
+      if (cpConfig?.wajibCatatan && !reportNotes.trim()) {
+        setLocationError("Catatan wajib diisi sebelum laporan patroli dikirim.");
+        return;
+      }
+      if (patrolOffline && cpConfig?.izinkanOffline === false) {
+        setLocationError(
+          "Scan offline dinonaktifkan admin untuk lokasi ini. Sambungkan internet lalu kirim ulang.",
+        );
         return;
       }
       setSubmitting(true);
@@ -748,6 +1001,9 @@ export default function PatrolsPage() {
               accuracyM: location.accuracyM,
               qrPayload: detectedQrPayload,
               photoUrl: reportPhoto,
+              // Penanda jujur bahwa scan ini dibuat saat offline. Server
+              // memakainya untuk menolak bila admin mematikan scan offline.
+              offline: true,
             },
           ]);
           setDetectedCp(null);
@@ -765,7 +1021,7 @@ export default function PatrolsPage() {
         const location = await getCurrentDeviceLocation();
         const key = `patrol-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
         const response = await apiFetch<{
-          results?: Array<{ status?: string; inserted?: boolean }>;
+          results?: Array<{ status?: string; inserted?: boolean; tungguDetik?: number }>;
         }>("/api/patrols/sync", {
           method: "POST",
           body: JSON.stringify({
@@ -785,17 +1041,36 @@ export default function PatrolsPage() {
             photoUrl: reportPhoto,
           }),
         });
+        /*
+          Pesan penolakan dari server diterjemahkan ke bahasa yang bisa
+          ditindaklanjuti petugas. Daftar ini harus mengikuti status yang
+          dikirim /api/patrols/sync; status yang tidak dikenali tetap
+          memunculkan pesan, bukan diam-diam dianggap berhasil.
+        */
+        const PESAN_TOLAK: Record<string, string> = {
+          qr_required: "QR checkpoint belum dipindai. Pindai QR resmi Cakra Guard lebih dulu.",
+          qr_invalid: "QR checkpoint tidak valid atau tidak cocok. Pindai ulang QR yang benar.",
+          location_invalid: "Lokasi GPS perangkat tidak valid. Aktifkan GPS lalu coba lagi.",
+          photo_required: "Foto area wajib diambil sebelum laporan dikirim (diatur admin).",
+          selfie_required: "Selfie wajib diambil sebelum laporan dikirim (diatur admin).",
+          notes_required: "Catatan wajib diisi sebelum laporan dikirim (diatur admin).",
+          offline_disabled:
+            "Scan offline dinonaktifkan admin untuk lokasi ini. Laporan harus dikirim saat online.",
+        };
         const rejected = response.results?.find(
-          (result) =>
-            result.status === "qr_required" ||
-            result.status === "qr_invalid" ||
-            result.status === "location_invalid",
+          (result) => result.status && result.status !== "on_time" && result.status !== "late" &&
+            result.status !== "out_of_radius",
         );
         if (rejected) {
+          const kode = String(rejected.status);
+          if (kode === "too_soon") {
+            const menit = Math.ceil(Number(rejected.tungguDetik || 0) / 60);
+            throw new Error(
+              `Checkpoint ini baru saja dicatat. Tunggu sekitar ${menit} menit sebelum memindai lagi.`,
+            );
+          }
           throw new Error(
-            rejected.status === "qr_required" || rejected.status === "qr_invalid"
-              ? "QR checkpoint tidak valid atau tidak cocok. Pindai ulang QR yang benar."
-              : "Lokasi GPS perangkat tidak valid. Aktifkan GPS lalu coba lagi.",
+            PESAN_TOLAK[kode] || `Laporan ditolak server (${kode}). Hubungi admin bila berulang.`,
           );
         }
         const savedStatus = response.results?.[0]?.status;
@@ -859,8 +1134,36 @@ export default function PatrolsPage() {
 
         {/* Viewfinder QR */}
         <div className="lp-patrol-viewfinder">
-          <video ref={qrVideoRef} className="lp-patrol-video" autoPlay muted playsInline />
+          {/*
+            Kamera depan DICERMINKAN (is-depan) supaya gerakan tangan petugas
+            terasa benar, seperti bercermin. Kamera belakang tidak dicerminkan.
+            Pencerminan hanya di tampilan — gambar yang dibaca pemindai diambil
+            dari video asli, jadi QR tetap terbaca.
+          */}
+          <video
+            ref={qrVideoRef}
+            className={`lp-patrol-video ${kamera === "depan" ? "is-depan" : ""}`}
+            autoPlay
+            muted
+            playsInline
+          />
           <canvas ref={qrCanvasRef} style={{ display: "none" }} />
+
+          {bolehGantiKamera && (adaDuaKamera || kamera === "depan") ? (
+            <button
+              type="button"
+              className="lp-patrol-kamera-btn"
+              onClick={gantiKamera}
+              aria-label={
+                kamera === "belakang"
+                  ? "Ganti ke kamera depan"
+                  : "Ganti ke kamera belakang"
+              }
+            >
+              <SwitchCamera aria-hidden="true" />
+              <span>{kamera === "belakang" ? "Kamera Depan" : "Kamera Belakang"}</span>
+            </button>
+          ) : null}
           <div className="lp-patrol-scan-frame">
             <span className="lp-patrol-corner tl" />
             <span className="lp-patrol-corner tr" />
@@ -889,6 +1192,22 @@ export default function PatrolsPage() {
           </span>
           <p className="lp-patrol-qr-note">
             Checkpoint hanya terbaca dari scan QR yang cocok. Foto lapang tidak menggantikan scan QR.
+          </p>
+          <p className="lp-patrol-kamera-info">
+            {galatKamera
+              ? galatKamera
+              : kameraSiap
+                ? `Kamera ${kamera === "depan" ? "depan" : "belakang"} aktif${
+                    bolehGantiKamera ? "" : " (penggantian kamera dinonaktifkan admin)"
+                  }${
+                    // Kejujuran soal kemampuan perangkat: bila admin menyalakan
+                    // barcode 1D tetapi HP ini tidak mendukungnya, katakan
+                    // apa adanya daripada membiarkan petugas mencoba terus.
+                    formatAktif.length > 1 && !satuDimensiDidukung
+                      ? " - perangkat ini hanya dapat memindai QR"
+                      : ""
+                  }`
+                : "Menyiapkan kamera..."}
           </p>
         </div>
 

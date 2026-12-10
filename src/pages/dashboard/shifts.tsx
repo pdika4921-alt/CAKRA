@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { ShiftPatternPlanner, type BulkResult } from "@/components/shifts/shift-pattern-planner";
 import { jakartaDateIso } from "@/lib/format";
 import { addDaysIso, mondayOf } from "@/lib/shift-patterns";
+import { HARI_SINGKAT, hariKe, labelPeriodeSingkat } from "@/lib/tanggal-id";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowLeftRight, CalendarRange, Check, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
@@ -177,12 +178,11 @@ export default function ShiftsPage() {
     const rosters = data?.rosters || [];
     const swaps = data?.swaps || [];
     const shifts = data?.shifts || [];
-    const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+    // Modul 5: nama hari dari tanggal-id.ts, bukan salinan array di berkas ini.
     const weekStart = mondayOf(selectedDate);
     const week = Array.from({ length: 7 }, (_, i) => {
       const iso = addDaysIso(weekStart, i);
-      const d = new Date(`${iso}T00:00:00Z`);
-      return { iso, name: dayNames[d.getUTCDay()], num: d.getUTCDate() };
+      return { iso, name: HARI_SINGKAT[hariKe(iso)], num: Number(iso.slice(8)) };
     });
     const dayRosters = rosters.filter((r) => r.roster_date === selectedDate);
     const shiftClass = (code: string) => {
@@ -247,7 +247,13 @@ export default function ShiftsPage() {
           <button type="button" aria-label="Minggu sebelumnya" onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}>
             <ChevronLeft aria-hidden="true" />
           </button>
-          <span>{week[0].num}–{week[6].num} · {new Date(`${weekStart}T00:00:00Z`).toLocaleDateString("id-ID", { month: "long", year: "numeric", timeZone: "UTC" })}</span>
+          {/*
+            Modul 5: label minggu memakai labelPeriodeSingkat supaya minggu yang
+            melintasi dua bulan tertulis benar ("30 Nov – 6 Des 2026"). Bentuk
+            lama "30–6 · November 2026" menyebut bulan yang salah untuk enam
+            dari tujuh harinya.
+          */}
+          <span>{labelPeriodeSingkat(week[0].iso, week[6].iso)}</span>
           <button type="button" aria-label="Minggu berikutnya" onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}>
             <ChevronRight aria-hidden="true" />
           </button>

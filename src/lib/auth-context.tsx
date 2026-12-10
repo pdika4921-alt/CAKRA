@@ -5,10 +5,13 @@ import {
   clearAuthTokens,
   getAuthToken,
   getRefreshToken,
+  muatTokenDariPenyimpananAman,
+  segarkanTokenBilaHampirHabis,
   setAuthToken,
   setRefreshToken,
 } from "./api";
 import type { IndonesiaTimezone } from "./format";
+import { lupakanTokenPush } from "./push";
 import type { SubscriptionState } from "./subscription";
 
 export type AppTheme = "dark" | "light" | "auto";
@@ -123,11 +126,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     const bootstrap = async () => {
       try {
+        // Modul 1.2: ambil token dari Android Keystore / iOS Keychain dulu.
+        // Pembacaan awal di api.ts bersifat sinkron (cermin lokal); langkah
+        // ini memastikan token yang dipakai adalah milik penyimpanan aman,
+        // sehingga sesi tetap hidup walau cermin lokal dibersihkan sistem.
+        await muatTokenDariPenyimpananAman();
+        if (cancelled) return;
+
         const hasAccess = Boolean(getAuthToken());
         const hasRefresh = Boolean(getRefreshToken());
         if (!hasAccess && !hasRefresh) return;
 
-        if (hasAccess) {
+        // Perbarui token lebih dini bila hampir habis, supaya request pertama
+        // setelah aplikasi dibuka tidak pernah kena 401.
+        await segarkanTokenBilaHampirHabis();
+        if (cancelled) return;
+
+        if (getAuthToken()) {
           try {
             await refreshProfile();
             return;
@@ -141,15 +156,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         try {
-          const result = await apiFetch<{ token: string }>("/api/auth/refresh", {
-            method: "POST",
-            body: JSON.stringify({ refreshToken: getRefreshToken() }),
-          });
+          const result = await apiFetch<{ token: string; refreshToken?: string }>(
+            "/api/auth/refresh",
+            {
+              method: "POST",
+              body: JSON.stringify({ refreshToken: getRefreshToken() }),
+            },
+          );
           if (cancelled) return;
           setAuthToken(result.token);
+          // Server merotasi refresh token; generasi baru wajib disimpan.
+          if (result.refreshToken) setRefreshToken(result.refreshToken);
           await refreshProfile();
-        } catch {
-          if (!cancelled) clearAuthTokens();
+        } catch (error) {
+          // Hanya bersihkan sesi bila server benar-benar menolak. Saat
+          // offline, token dibiarkan agar pengguna tidak ter-logout.
+          const ditolakServer =
+            typeof error === "object" &&
+            error !== null &&
+            "status" in error &&
+            Number((error as { status: number }).status) >= 400 &&
+            Number((error as { status: number }).status) < 500;
+          if (!cancelled && ditolakServer) clearAuthTokens();
         }
       } finally {
         if (!cancelled) setIsBootstrapping(false);
@@ -161,6 +189,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /**
+   * Modul 1.2 & 1.4: saat aplikasi kembali dari latar belakang, segarkan
+   * token lebih dini dan kirim heartbeat agar dashboard tidak salah menandai
+   * petugas sebagai "Tidak terhubung".
+   */
+  useEffect(() => {
+    if (!user) return;
+    const saatKembali = () => {
+      if (document.visibilityState !== "visible") return;
+      void segarkanTokenBilaHampirHabis();
+    };
+    document.addEventListener("visibilitychange", saatKembali);
+    window.addEventListener("focus", saatKembali);
+    // Jaring pengaman bila peristiwa visibilitas tidak terkirim di WebView.
+    const timer = window.setInterval(() => {
+      void segarkanTokenBilaHampirHabis();
+    }, 10 * 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", saatKembali);
+      window.removeEventListener("focus", saatKembali);
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   // apiFetch memancarkan event ini saat refresh token ditolak. Sesi lokal
   // dibersihkan dan RequireAuth otomatis mengarahkan pengguna ke Login.
@@ -227,6 +280,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
     clearAuthTokens();
+    // Modul 1.4: token push harus didaftarkan ulang saat pengguna berikutnya
+    // login di perangkat ini, jadi cache "sudah terkirim" dibuang.
+    lupakanTokenPush();
     setUser(null);
     setSubscription(null);
     setCompanies([]);

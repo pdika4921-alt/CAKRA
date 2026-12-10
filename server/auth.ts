@@ -1,10 +1,59 @@
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import type { NextFunction, Request, Response } from "express";
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString("hex");
+/**
+ * Kunci HMAC token sesi.
+ *
+ * PENTING (penyebab "ter-logout sendiri"): bila SESSION_SECRET kosong, server
+ * dahulu membuat kunci acak setiap start sehingga SEMUA sesi dan refresh token
+ * hangus tiap kali server di-restart/deploy — pengguna yang aplikasinya ada di
+ * latar belakang langsung terlempar ke layar login. Di produksi ini sekarang
+ * dianggap salah konfigurasi dan server menolak jalan, bukan diam-diam
+ * membuat kunci acak.
+ */
+function resolveSessionSecret(): string {
+  const fromEnv = process.env.SESSION_SECRET;
+  if (fromEnv && fromEnv.length >= 16) return fromEnv;
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SESSION_SECRET wajib diisi minimal 16 karakter di produksi. " +
+        "Tanpa kunci tetap, semua sesi pengguna hangus setiap server di-restart " +
+        "sehingga petugas ter-logout sendiri. Isi SESSION_SECRET di file .env " +
+        "server, lalu jalankan ulang. Membuat kunci acak: " +
+        "node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"",
+    );
+  }
+
+  // Mode pengembangan: kunci disimpan di data/.session-secret agar sesi tetap
+  // hidup setelah restart `npm run dev`, tanpa perlu menyiapkan .env lebih dulu.
+  try {
+    const dir = path.resolve(process.cwd(), "data");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, ".session-secret");
+    if (fs.existsSync(file)) {
+      const saved = fs.readFileSync(file, "utf8").trim();
+      if (saved.length >= 16) return saved;
+    }
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(file, generated, { mode: 0o600 });
+    console.warn(
+      "[auth] SESSION_SECRET belum diisi. Memakai kunci pengembangan di " +
+        "data/.session-secret. Isi SESSION_SECRET di .env sebelum produksi.",
+    );
+    return generated;
+  } catch {
+    console.warn(
+      "[auth] SESSION_SECRET belum diisi dan kunci pengembangan tidak dapat " +
+        "disimpan. Sesi akan hangus setiap server di-restart.",
+    );
+    return crypto.randomBytes(32).toString("hex");
+  }
+}
+
+const SESSION_SECRET = resolveSessionSecret();
 
 export type UserRole =
   | "super_admin"
@@ -51,6 +100,8 @@ export interface SessionTokenPayload {
   companyId: number;
   role: UserRole;
   type?: "session" | "refresh";
+  /** Generasi refresh token aktif (hanya ada pada token bertipe refresh). */
+  tokenId?: string;
   iat?: number;
   exp: number;
 }
@@ -75,24 +126,51 @@ function signToken(
   return `${data}.${sig}`;
 }
 
-export function signSessionToken(payload: {
-  sessionId: string;
-  userId: number;
-  companyId: number;
-  role: UserRole;
-}): string {
-  return signToken(payload, "session", 1000 * 60 * 60 * 12); // 12 jam
+/** Umur bawaan bila pemanggil tidak memberi nilai dari Pengaturan. */
+export const DEFAULT_ACCESS_TOKEN_HOURS = 12;
+export const DEFAULT_REFRESH_TOKEN_DAYS = 30;
+
+export function signSessionToken(
+  payload: {
+    sessionId: string;
+    userId: number;
+    companyId: number;
+    role: UserRole;
+  },
+  /** Umur access token (jam). Diambil dari Pengaturan: sesi.access_token_jam. */
+  ttlHours = DEFAULT_ACCESS_TOKEN_HOURS,
+): string {
+  const jam = Number(ttlHours) > 0 ? Number(ttlHours) : DEFAULT_ACCESS_TOKEN_HOURS;
+  return signToken(payload, "session", 1000 * 60 * 60 * jam);
 }
 
-// Refresh token berumur panjang dan hanya boleh dipakai di /auth/refresh.
-// Token ini tidak dapat dipakai sebagai Bearer token API biasa.
-export function signRefreshToken(payload: {
-  sessionId: string;
-  userId: number;
-  companyId: number;
-  role: UserRole;
-}): string {
-  return signToken(payload, "refresh", 1000 * 60 * 60 * 24 * 30); // 30 hari
+/**
+ * Refresh token berumur panjang, hanya boleh dipakai di /auth/refresh dan
+ * tidak dapat dipakai sebagai Bearer token API biasa.
+ *
+ * `tokenId` dipakai untuk ROTASI: setiap kali refresh dipakai, token baru
+ * diterbitkan dengan tokenId baru dan tokenId lama tidak berlaku lagi. Dengan
+ * begitu refresh token yang dicuri hanya berguna sekali dan pemakaian ulang
+ * token lama bisa dideteksi.
+ */
+export function signRefreshToken(
+  payload: {
+    sessionId: string;
+    userId: number;
+    companyId: number;
+    role: UserRole;
+    tokenId?: string;
+  },
+  /** Umur refresh token (hari). Dari Pengaturan: sesi.refresh_token_hari. */
+  ttlDays = DEFAULT_REFRESH_TOKEN_DAYS,
+): string {
+  const hari = Number(ttlDays) > 0 ? Number(ttlDays) : DEFAULT_REFRESH_TOKEN_DAYS;
+  return signToken(payload, "refresh", 1000 * 60 * 60 * 24 * hari);
+}
+
+/** Membuat pengenal acak untuk satu generasi refresh token. */
+export function newRefreshTokenId(): string {
+  return crypto.randomBytes(16).toString("hex");
 }
 
 function verifyToken(

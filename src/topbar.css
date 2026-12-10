@@ -143,8 +143,23 @@
   font-size: 11.5px;
   font-weight: 500;
   color: var(--pf-ink-soft);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  /*
+    Modul 5 - nama bulan tidak boleh terpotong.
+    Aturan lama (white-space: nowrap + text-overflow: ellipsis) memotong
+    subjudul di tengah kata, sehingga "Rekapan bulanan - September 2026"
+    terbaca "Rekapan bulanan - Septe..." di layar 320px. Subjudul sekarang
+    boleh turun ke baris kedua dan hanya berpindah baris di SPASI (word-break:
+    keep-all), jadi nama bulan terpanjang tetap utuh. Dibatasi 2 baris supaya
+    bar tidak melebar tanpa batas pada skala huruf 1,3.
+  */
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: keep-all;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .lp-topbar-actions {

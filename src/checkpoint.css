@@ -1,0 +1,90 @@
+/*
+  Modul 8 — layar scan checkpoint: perpindahan kamera & status kamera.
+
+  Ditaruh di berkas sendiri (bukan menumpuk di android-dashboard.css yang
+  sudah memuat bundel Tailwind) supaya aturan Modul 8 mudah ditemukan dan
+  dicabut kembali bila perlu.
+
+  Catatan tampilan yang disengaja:
+  - Tidak ada `text-overflow: ellipsis` di mana pun — label kamera dan pesan
+    galat harus terbaca utuh, termasuk di layar 320px (aturan Modul 5).
+  - Target sentuh minimal 44px karena petugas sering bersarung tangan.
+*/
+
+/* Kamera depan dicerminkan agar gerakan tangan terasa benar, seperti bercermin.
+   Hanya tampilannya; gambar yang dibaca pemindai diambil dari video asli. */
+.lp-patrol-video.is-depan {
+  transform: scaleX(-1);
+}
+
+/* Tombol balik kamera: di pojok kanan atas viewfinder, tidak menutupi
+   kotak pemindai di tengah. */
+.lp-patrol-kamera-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 12px;
+  background: rgba(18, 4, 4, 0.72);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  /* Label kamera tidak boleh terpotong. */
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.lp-patrol-kamera-btn:active {
+  background: rgba(18, 4, 4, 0.9);
+}
+
+.lp-patrol-kamera-btn svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+/* Status kamera / pesan galat. Diletakkan di bawah catatan QR, bukan menimpa
+   gambar, supaya pesan izin kamera yang panjang tetap terbaca penuh. */
+.lp-patrol-kamera-info {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(18, 4, 4, 0.72);
+  color: #ffe9c7;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  /* Pesan panjang dipatahkan, tidak dipotong. */
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 360px) {
+  /* Di layar sempit, label tombol disembunyikan dan hanya ikonnya tampil;
+     makna tombol tetap terbaca pembaca layar lewat aria-label. */
+  .lp-patrol-kamera-btn span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lp-patrol-kamera-btn {
+    padding: 0;
+    width: 44px;
+    justify-content: center;
+  }
+}

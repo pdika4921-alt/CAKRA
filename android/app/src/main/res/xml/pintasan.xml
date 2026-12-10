@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Modul 1.6 — "SOS tanpa buka aplikasi".
+
+  Pintasan statis yang muncul saat ikon Cakra Guard DITEKAN LAMA di layar
+  utama. Satu ketukan langsung memicu SOS (lewat AKSI_SOS di MainActivity)
+  tanpa petugas perlu menunggu aplikasi terbuka dan mencari tombolnya.
+
+  Catatan: pintasan statis tersedia sejak Android 7.1 (API 25). Pada versi
+  lebih lama, jalur SOS cepat tetap ada lewat widget layar utama dan tombol
+  di notifikasi "Sedang bertugas".
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="sos"
+        android:enabled="true"
+        android:icon="@drawable/ic_sos"
+        android:shortcutShortLabel="@string/pintasan_sos_pendek"
+        android:shortcutLongLabel="@string/pintasan_sos_panjang">
+        <intent
+            android:action="com.aplikasipatroli.patroli.SOS_DARI_NOTIFIKASI"
+            android:targetPackage="com.aplikasipatroli.patroli"
+            android:targetClass="com.aplikasipatroli.patroli.MainActivity" />
+    </shortcut>
+</shortcuts>

@@ -2,15 +2,39 @@ import { useEffect, useRef } from "react";
 import { apiFetch } from "./api";
 import { useAuth } from "./auth-context";
 import { findMyAttendance } from "./format";
+import {
+  hentikanLayananTugas,
+  layananTugasBerjalan,
+  mulaiLayananTugas,
+} from "./layanan-tugas";
 import { IS_ANDROID_BUILD } from "./platform";
 
+interface AttendanceLog {
+  user_id: number;
+  attendance_date: string;
+  check_in_at?: string | null;
+  check_out_at?: string | null;
+  site_name?: string | null;
+  shift_name?: string | null;
+  shift_start_time?: string | null;
+  shift_end_time?: string | null;
+}
+
 interface AttendanceSessionResponse {
-  logs: Array<{
-    user_id: number;
-    attendance_date: string;
-    check_in_at?: string | null;
-    check_out_at?: string | null;
-  }>;
+  logs: AttendanceLog[];
+}
+
+/** "08:00:00" → "08:00"; jam kosong tidak ditampilkan. */
+function jamSingkat(nilai: string | null | undefined): string {
+  const cocok = String(nilai || "").match(/^(\d{1,2}):(\d{2})/);
+  return cocok ? `${cocok[1].padStart(2, "0")}:${cocok[2]}` : "";
+}
+
+function rentangJamShift(log: AttendanceLog | undefined): string {
+  const mulai = jamSingkat(log?.shift_start_time);
+  const selesai = jamSingkat(log?.shift_end_time);
+  if (mulai && selesai) return `${mulai} – ${selesai}`;
+  return mulai || selesai || "";
 }
 
 const SEND_INTERVAL_MS = 12_000;
@@ -100,6 +124,42 @@ export function useGuardTracking() {
       }, SEND_INTERVAL_MS);
     };
 
+    /**
+     * Modul 1.4 — menyelaraskan foreground service dengan sesi absensi.
+     *
+     * Service-nya native dan hidup di luar WebView, jadi ia TIDAK dimatikan
+     * saat komponen dilepas (unmount bukan absen pulang). Ia hanya dinyalakan
+     * saat sesi aktif dan dimatikan saat server bilang sesi sudah selesai.
+     */
+    const selaraskanLayananTugas = async (
+      aktif: boolean,
+      log: AttendanceLog | undefined,
+    ) => {
+      try {
+        const berjalan = await layananTugasBerjalan();
+        if (cancelled) return;
+        if (aktif && !berjalan) {
+          const hasil = await mulaiLayananTugas({
+            namaShift: log?.shift_name || "Tugas",
+            namaLokasi: log?.site_name || "lokasi tugas",
+            jamShift: rentangJamShift(log),
+          });
+          if (!hasil.berjalan && hasil.galat) {
+            // Android 12+ bisa menolak start dari latar belakang. Beri tahu
+            // lewat event supaya UI bisa memunculkan peringatan, bukan gagal
+            // diam-diam.
+            window.dispatchEvent(
+              new CustomEvent("tugas:layanan-gagal", { detail: hasil.galat }),
+            );
+          }
+        } else if (!aktif && berjalan) {
+          await hentikanLayananTugas();
+        }
+      } catch {
+        // Plugin tidak tersedia / APK versi lama: tracking WebView tetap jalan.
+      }
+    };
+
     const syncSession = async () => {
       try {
         const params = new URLSearchParams();
@@ -109,14 +169,18 @@ export function useGuardTracking() {
           `/api/attendance?${params.toString()}`,
         );
         if (cancelled) return;
-        const active = findMyAttendance(data.logs, userId).hasActiveSession;
+        const milikSaya = findMyAttendance(data.logs, userId);
+        const active = milikSaya.hasActiveSession;
         if (active) {
           startTracking();
         } else {
           stopTracking();
         }
+        void selaraskanLayananTugas(active, milikSaya.log);
       } catch {
         // Biarkan tracking berjalan bila pengecekan sesi gagal sementara.
+        // Layanan tugas juga TIDAK dimatikan: jaringan putus bukan absen
+        // pulang (sejalan dengan aturan "offline jangan logout").
       }
     };
 

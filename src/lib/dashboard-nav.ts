@@ -3,6 +3,7 @@ import {
   ClipboardCheck,
   LayoutDashboard,
   Map as MapIcon,
+  Headset,
   MessageSquare,
   QrCode,
   Settings,
@@ -107,6 +108,16 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     androidLabel: "Chat",
     icon: MessageSquare,
     permissions: ["chat.use"],
+    roles: ALL_ROLES,
+  },
+  {
+    // Modul 7: bantuan dijawab asisten AI lebih dulu, lalu diteruskan ke CS.
+    to: "/dashboard/cs",
+    label: "Bantuan / CS",
+    mobileLabel: "Bantuan",
+    androidLabel: "Bantuan",
+    icon: Headset,
+    permissions: ["cs.use", "cs.manage", "cs.view_all"],
     roles: ALL_ROLES,
   },
   {

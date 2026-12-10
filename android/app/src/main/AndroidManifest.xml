@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="true"
@@ -26,7 +27,58 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!--
+              Modul 1.6 — pintasan SOS saat ikon aplikasi ditekan lama.
+              Dideklarasikan pada activity LAUNCHER, sesuai syarat Android.
+            -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/pintasan" />
+
         </activity>
+
+        <!--
+          Modul 1.6 — widget SOS di layar utama.
+          exported="true" wajib: yang membuat dan menampilkan widget adalah
+          launcher (aplikasi lain), bukan aplikasi ini.
+        -->
+        <receiver
+            android:name=".WidgetSos"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_sos_info" />
+        </receiver>
+
+        <!--
+          Modul 1.6 (opsional) — Quick Settings Tile "SOS".
+          Izin BIND_QUICK_SETTINGS_TILE dipegang sistem, bukan diminta ke
+          pengguna; tanpa itu sistem menolak mengikat service-nya.
+        -->
+        <service
+            android:name=".TileSos"
+            android:exported="true"
+            android:icon="@drawable/ic_sos"
+            android:label="@string/tile_sos_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!--
+          Modul 1.4 — layanan tetap aktif selama shift.
+          foregroundServiceType="location" wajib dinyatakan karena service ini
+          mengirim posisi berkala; tanpa itu Android 14+ menolak menjalankannya.
+        -->
+        <service
+            android:name=".LayananTugas"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -47,4 +99,63 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <!--
+      Modul 1.4 — tetap aktif selama shift.
+      ACCESS_BACKGROUND_LOCATION membuat lokasi tetap terkirim saat aplikasi
+      di latar belakang. Wajib disertai foreground service tipe "location",
+      dan pengguna harus memilih "Izinkan sepanjang waktu" di pengaturan HP
+      (Pemeriksaan Kesiapan HP memandu langkah ini).
+    -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Layanan tugas dinyalakan ulang otomatis setelah HP restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!--
+      Modul 1.4 & 6.3 — notifikasi.
+      POST_NOTIFICATIONS wajib diminta saat runtime pada Android 13+.
+      USE_FULL_SCREEN_INTENT dipakai SOS agar alarm tampil layar penuh walau
+      HP terkunci. Sejak Android 14, izin ini hanya diberikan otomatis untuk
+      aplikasi panggilan/alarm; untuk aplikasi lain pengguna harus
+      mengizinkannya manual, jadi notifikasi SOS memakai channel prioritas
+      tertinggi sebagai cadangan.
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!--
+      Modul 1.5 — tombol menuju pengaturan HP yang tepat.
+      Dipakai hanya untuk MENGARAHKAN pengguna ke halaman pengecualian hemat
+      baterai; aplikasi tidak pernah mengubahnya sendiri tanpa persetujuan.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Modul 6.4 — tawaran SMS darurat bila internet gagal total. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
+    <!-- Modul 6.2 — rekam audio 30 detik saat SOS (opsional, diatur admin). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!--
+      Modul 6.4 — telepon cepat 110 (Polisi), 113 (Damkar), 119 (Ambulans).
+      Level baterai pengirim SOS dibaca tanpa izin khusus lewat API baterai
+      sistem, jadi BATTERY_STATS (izin level-signature) tidak dipakai.
+    -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+
+    <!--
+      Modul 8.1 — senter hanya tersedia di kamera belakang.
+      Semua fitur kamera ditandai required="false" agar APK tetap dapat
+      dipasang di perangkat tanpa kamera depan / tanpa flash; ketersediaannya
+      diperiksa saat aplikasi berjalan (tombol ganti kamera & senter
+      disembunyikan bila perangkat tidak mendukung).
+    -->
+    <uses-permission android:name="android.permission.FLASHLIGHT" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 </manifest>

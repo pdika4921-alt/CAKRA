@@ -11,6 +11,7 @@ import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { IS_ANDROID_BUILD, IS_NATIVE_APP, MENU_HOME_PATH } from "@/lib/platform";
 import { WsProvider } from "@/lib/ws-context";
 import { applyDisplayScale, readDisplayScale } from "@/lib/display-prefs";
+import PenjagaIdle from "@/components/auth/penjaga-idle";
 
 // Judul WebView APK mengikuti nama aplikasi; web tetap memakai judul index.html.
 if (IS_ANDROID_BUILD && typeof document !== "undefined") {
@@ -40,6 +41,7 @@ const AttendancePage = React.lazy(() => import("@/pages/dashboard/attendance"));
 const PatrolsPage = React.lazy(() => import("@/pages/dashboard/patrols"));
 const IncidentsPage = React.lazy(() => import("@/pages/dashboard/incidents"));
 const ApprovalPage = React.lazy(() => import("@/pages/dashboard/approval"));
+const BantuanPage = React.lazy(() => import("@/pages/dashboard/bantuan"));
 const ReportsPage = React.lazy(() => import("@/pages/dashboard/reports"));
 const SubscriptionPage = React.lazy(() => import("@/pages/dashboard/subscription"));
 const ChatPage = React.lazy(() => import("@/pages/dashboard/chat"));
@@ -117,9 +119,18 @@ function RequirePermission({
   return <>{children}</>;
 }
 
-/** Titik masuk APK: selalu tampilkan menu login saat aplikasi dibuka. */
+/**
+ * Titik masuk APK.
+ *
+ * Modul 1.2: tunggu pemulihan sesi selesai dulu. Jika refresh token masih
+ * berlaku, pengguna langsung masuk dashboard — tidak login ulang walau
+ * aplikasi sempat dimatikan sistem atau HP baru restart. Form login hanya
+ * tampil bila memang tidak ada sesi yang bisa dipulihkan.
+ */
 function NativeEntry() {
-  return <Navigate to="/login" replace />;
+  const { user, isBootstrapping } = useAuth();
+  if (isBootstrapping) return <AuthGate />;
+  return <Navigate to={user ? "/dashboard" : "/login"} replace />;
 }
 
 export default function App() {
@@ -178,7 +189,14 @@ export default function App() {
                   path="/dashboard"
                   element={
                     <RequireAuth>
-                      <DashboardLayout />
+                      {/*
+                        Modul 1.3: setelah idle, cukup PIN/biometrik untuk
+                        melanjutkan (bukan login penuh). Tombol SOS pada layar
+                        kunci tetap dapat ditekan tanpa memasukkan PIN.
+                      */}
+                      <PenjagaIdle>
+                        <DashboardLayout />
+                      </PenjagaIdle>
                     </RequireAuth>
                   }
                 >
@@ -196,6 +214,7 @@ export default function App() {
                   <Route path="reports" element={<ReportsPage />} />
                   <Route path="subscription" element={<SubscriptionPage />} />
                   <Route path="chat" element={<RequirePermission permissions={["chat.use"]}><ChatPage /></RequirePermission>} />
+                  <Route path="cs" element={<RequirePermission permissions={["cs.use", "cs.manage", "cs.view_all"]}><BantuanPage /></RequirePermission>} />
                   <Route path="shifts" element={<RequirePermission permissions={["shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"]}><ShiftsPage /></RequirePermission>} />
                   <Route path="payroll" element={<RequirePermission permissions={["payroll.self", "payroll.view_all", "payroll.manage"]}><PayrollV2Page /></RequirePermission>} />
                   <Route path="kasbon" element={<RequirePermission permissions={["kasbon.self", "kasbon.view_all", "kasbon.approve", "kasbon.approve_final"]}><KasbonPage /></RequirePermission>} />

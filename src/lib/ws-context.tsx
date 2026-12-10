@@ -15,18 +15,30 @@ interface SosAlarmState {
   escalation_level: number;
 }
 
+export type SosBannerPayload = {
+  id: number;
+  ticket_no?: string | null;
+  guard_name?: string;
+  guard_phone?: string | null;
+  site_name?: string;
+  escalation_level?: number;
+  note?: string;
+  status?: string;
+  emergency_type?: string | null;
+  lat?: number;
+  lng?: number;
+  user_id?: number;
+  recipient_count?: number;
+  recipients?: Array<{ id: number; name: string; role?: string; reason?: string; lat?: number | null; lng?: number | null; last_action?: string | null; phone?: string | null }>;
+  responders?: Array<{ user_id: number; user_name: string; action: string; created_at?: string; response_seconds?: number | null }>;
+  dispatchSettings?: { gpsIntervalSeconds?: number; allowSilent?: boolean };
+  message?: string;
+};
+
 interface WsContextValue {
   connected: boolean;
   lastEvent: WsEventMessage | null;
-  activeSosBanner: {
-    id: number;
-    ticket_no?: string | null;
-    guard_name: string;
-    site_name: string;
-    escalation_level: number;
-    note?: string;
-    status: string;
-  } | null;
+  activeSosBanner: SosBannerPayload | null;
   /** Alarm yang belum direspon. Dipakai untuk bunyi berulang. */
   sosAlarm: SosAlarmState | null;
   dismissSosBanner: () => void;
@@ -78,9 +90,7 @@ export function WsProvider({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(evt.data) as WsEventMessage;
           setLastEvent(parsed);
           if (parsed.event === "sos:triggered") {
-            const payload = parsed.payload as NonNullable<
-              WsContextValue["activeSosBanner"]
-            >;
+            const payload = parsed.payload as SosBannerPayload;
             setActiveSosBanner(payload);
             setSosAlarm({
               id: payload.id,
@@ -88,28 +98,27 @@ export function WsProvider({ children }: { children: React.ReactNode }) {
               escalation_level: payload.escalation_level || 1,
             });
           } else if (parsed.event === "sos:updated") {
-            const p = parsed.payload as {
-              id: number;
-              status?: string;
-              escalation_level?: number;
-            };
+            const p = parsed.payload as SosBannerPayload & { status?: string; escalation_level?: number };
             if (p.status === "resolved") {
               setActiveSosBanner((prev) => (prev?.id === p.id ? null : prev));
             } else {
-              setActiveSosBanner((prev) =>
-                prev && prev.id === p.id ? { ...prev, ...p } : prev,
-              );
+              setActiveSosBanner((prev) => (prev && prev.id === p.id ? { ...prev, ...p } : prev));
             }
-            // Status selain "active" berarti sudah ada yang merespon.
             if (p.status && p.status !== "active") {
               setSosAlarm((prev) => (prev?.id === p.id ? null : prev));
             } else if (p.escalation_level) {
-              setSosAlarm((prev) =>
-                prev && prev.id === p.id
-                  ? { ...prev, escalation_level: p.escalation_level! }
-                  : prev,
-              );
+              setSosAlarm((prev) => (prev && prev.id === p.id ? { ...prev, escalation_level: p.escalation_level! } : prev));
             }
+          } else if (parsed.event === "sos:location") {
+            const p = parsed.payload as { id: number; lat: number; lng: number; user_id: number; role: string; at?: string };
+            setActiveSosBanner((prev) => {
+              if (!prev || prev.id !== p.id) return prev;
+              if (p.role === "sender") return { ...prev, lat: p.lat, lng: p.lng };
+              return {
+                ...prev,
+                recipients: (prev.recipients || []).map((r) => Number(r.id) === Number(p.user_id) ? { ...r, lat: p.lat, lng: p.lng } : r),
+              };
+            });
           }
         } catch {
           // ignore malformed ws frame

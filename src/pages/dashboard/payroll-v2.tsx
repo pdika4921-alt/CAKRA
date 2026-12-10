@@ -79,8 +79,12 @@ interface PayrollPeriod {
   bulan: string;
   tahun: number;
   site_lokasi: string;
-  status: "DRAFT" | "FINAL";
+  status: "DRAFT" | "FINAL" | "PUBLISHED";
   created_at: string;
+  cutoff_mulai?: string | null;
+  cutoff_selesai?: string | null;
+  finalized_at?: string | null;
+  published_at?: string | null;
 }
 
 interface PayrollDetail {
@@ -88,6 +92,9 @@ interface PayrollDetail {
   payroll_id: number;
   user_id: number;
   full_name: string;
+  nik?: string;
+  join_date?: string;
+  lokasi_tugas?: string;
   jabatan: string;
   gaji_pokok: number;
   ikut_bpjs: number;
@@ -99,6 +106,21 @@ interface PayrollDetail {
   potongan_bpjs: number;
   potongan_kasbon: number;
   total_thp: number;
+  hari_tidak_hadir?: number;
+  hari_cuti?: number;
+  hari_izin?: number;
+  hari_sakit?: number;
+  kali_terlambat?: number;
+  kali_pulang_cepat?: number;
+  kali_lupa_absen?: number;
+  kali_izin_setengah_hari?: number;
+  kali_izin_tengah_jam?: number;
+  kali_shift_malam?: number;
+  persen_checkpoint?: number;
+  jam_lembur_terbobot?: number;
+  total_pendapatan?: number;
+  total_potongan?: number;
+  komponen?: Array<{ nama: string; tipe: "PENDAPATAN"|"POTONGAN"; jumlah: number; dasar_hitung?: string | null }>;
 }
 
 interface KasbonApprovalRow {
@@ -116,7 +138,7 @@ interface KasbonApprovalRow {
 
 export default function PayrollV2Page() {
   const navigate = useNavigate();
-  const { user, sites, selectedCompanyId } = useAuth();
+  const { user, sites, selectedCompanyId, can } = useAuth();
   const qc = useQueryClient();
 
   const [bulan, setBulan] = useState(String(new Date().getMonth() + 1));
@@ -202,23 +224,26 @@ export default function PayrollV2Page() {
     }
   };
 
+  const { data: companyProfile } = useQuery({
+    queryKey: ["payroll-v2-company-profile", selectedCompanyId],
+    queryFn: () => apiFetch<any>(`/api/payroll/v2/company-profile?companyId=${selectedCompanyId || ""}`),
+    enabled: Boolean(selectedCompanyId),
+  });
+
   const exportSlip = async (detail: PayrollDetail, format: "pdf" | "csv") => {
     setDownloadingSlip(format);
     setDownloadState(null);
     try {
-      // Pakai nilai yang sedang tampil (termasuk edit yang belum selesai
-      // disimpan otomatis) agar slip tidak memakai angka lama.
       const pending = draftInputs[detail.id];
       const tunjangan = Number(pending?.tunjangan ?? detail.tunjangan_progresif);
       const kasbon = Number(pending?.kasbon ?? detail.potongan_kasbon);
-      const totalThp =
-        detail.gaji_absen +
-        detail.nominal_lembur +
-        tunjangan -
-        (detail.potongan_bpjs + kasbon);
+      const totalThp = detail.gaji_absen + detail.nominal_lembur + tunjangan - (detail.potongan_bpjs + kasbon);
       const slip: PayrollSlipData = {
         full_name: detail.full_name,
+        nik: (detail as any).nik,
         jabatan: detail.jabatan,
+        join_date: (detail as any).join_date,
+        lokasi_tugas: (detail as any).lokasi_tugas,
         gaji_pokok: detail.gaji_pokok,
         total_hadir: detail.total_hadir,
         gaji_absen: detail.gaji_absen,
@@ -228,42 +253,44 @@ export default function PayrollV2Page() {
         potongan_bpjs: detail.potongan_bpjs,
         potongan_kasbon: kasbon,
         total_thp: totalThp,
+        total_pendapatan: (detail as any).total_pendapatan,
+        total_potongan: (detail as any).total_potongan,
+        gaji_bersih: totalThp,
+        komponen: Array.isArray((detail as any).komponen) ? (detail as any).komponen : undefined,
+        attendance: {
+          hari_hadir: detail.total_hadir,
+          hari_tidak_hadir: (detail as any).hari_tidak_hadir,
+          hari_cuti: (detail as any).hari_cuti,
+          hari_izin: (detail as any).hari_izin,
+          hari_sakit: (detail as any).hari_sakit,
+          kali_terlambat: (detail as any).kali_terlambat,
+          kali_pulang_cepat: (detail as any).kali_pulang_cepat,
+          kali_lupa_absen: (detail as any).kali_lupa_absen,
+          kali_izin_setengah_hari: (detail as any).kali_izin_setengah_hari,
+          kali_izin_tengah_jam: (detail as any).kali_izin_tengah_jam,
+          kali_shift_malam: (detail as any).kali_shift_malam,
+          persen_checkpoint: (detail as any).persen_checkpoint,
+          jam_lembur_terbobot: (detail as any).jam_lembur_terbobot ?? detail.total_jam_lembur,
+        },
       };
       const meta = {
         periodLabel: currentPeriodLabel,
+        cutoffLabel: period?.cutoff_mulai && period?.cutoff_selesai ? `${period.cutoff_mulai} s/d ${period.cutoff_selesai}` : undefined,
         status: period?.status || "DRAFT",
-        companyName: "Cakra Guard",
+        companyName: companyProfile?.name || "Cakra Guard",
+        companyAddress: companyProfile?.address || undefined,
+        companyCity: companyProfile?.city || undefined,
+        companyLogoUrl: companyProfile?.logo_url || undefined,
+        hrdName: companyProfile?.hrd_name || undefined,
+        hrdSignatureUrl: companyProfile?.hrd_signature_url || undefined,
       };
       const filename = payrollSlipFilename(slip, currentPeriodLabel, format);
-      const saved =
-        format === "pdf"
-          ? await downloadPdf({
-              filename,
-              blob: await createPayrollSlipPdf(slip, meta),
-              title: `Slip Gaji ${detail.full_name}`,
-            })
-          : await (() => {
-              const csv = payrollSlipCsv(slip, meta);
-              return downloadCsv({
-                filename,
-                headers: csv.headers,
-                rows: csv.rows,
-                title: `Slip Gaji ${detail.full_name}`,
-              });
-            })();
-      setDownloadState({
-        tone: "success",
-        message: `${saved.filename} berhasil dibuat (${saved.location}). ${
-          saved.shared ? "Dialog buka/simpan sudah dibuka." : "Buka lewat aplikasi Files/PDF."
-        }`,
-      });
+      const saved = format === "pdf"
+        ? await downloadPdf({ filename, blob: await createPayrollSlipPdf(slip, meta), title: `Slip Gaji ${detail.full_name}` })
+        : await (() => { const csv = payrollSlipCsv(slip, meta); return downloadCsv({ filename, headers: csv.headers, rows: csv.rows, title: `Slip Gaji ${detail.full_name}` }); })();
+      setDownloadState({ tone: "success", message: `${saved.filename} berhasil dibuat (${saved.location}). ${saved.shared ? "Dialog buka/simpan sudah dibuka." : "Buka lewat aplikasi Files/PDF."}` });
     } catch (error) {
-      setDownloadState({
-        tone: "error",
-        message: `Gagal mengunduh slip ${format.toUpperCase()}: ${
-          error instanceof Error ? error.message : "terjadi kesalahan"
-        }`,
-      });
+      setDownloadState({ tone: "error", message: `Gagal mengunduh slip ${format.toUpperCase()}: ${error instanceof Error ? error.message : "terjadi kesalahan"}` });
     } finally {
       setDownloadingSlip(null);
     }
@@ -319,7 +346,17 @@ export default function PayrollV2Page() {
   const finalizeMutation = useMutation({
     mutationFn: () =>
       apiFetch(`/api/payroll/v2/periods/${selectedPeriodId}/finalize`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] });
+      qc.invalidateQueries({ queryKey: ["payroll-v2-periods"] });
+    },
+  });
+  const publishMutation = useMutation({
+    mutationFn: () => apiFetch(`/api/payroll/v2/periods/${selectedPeriodId}/publish`, { method: "POST" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] });
+      qc.invalidateQueries({ queryKey: ["payroll-v2-periods"] });
+    },
   });
 
   const updateSettingsMutation = useMutation({
@@ -382,7 +419,10 @@ export default function PayrollV2Page() {
   }, [details]);
 
   if (IS_ANDROID_BUILD) {
-    const isFinal = period?.status === "FINAL";
+    const isFinal = period?.status === "FINAL" || period?.status === "PUBLISHED";
+  const isPublished = period?.status === "PUBLISHED";
+  const canManagePayroll = can("payroll.manage");
+  const canViewAllPayroll = can("payroll.view_all") || canManagePayroll;
 
     const handleSaveDetail = (d: PayrollDetail) => {
       const input = getInput(d);
@@ -518,7 +558,15 @@ export default function PayrollV2Page() {
               onClick={() => (isFinal ? null : finalizeMutation.mutate())}
               disabled={isFinal || finalizeMutation.isPending || !selectedPeriodId}
             >
-              {isFinal ? "Dikunci" : "Finalisasi & Kunci"}
+              {isFinal ? "Sudah Final" : (finalizeMutation.isPending ? "Memfinalisasi..." : "Finalisasi & Kunci")}
+            </button>
+            <button
+              type="button"
+              className="lp-payroll-btn-outline"
+              onClick={() => publishMutation.mutate()}
+              disabled={!isFinal || publishMutation.isPending || !selectedPeriodId || period?.status === "PUBLISHED"}
+            >
+              {period?.status === "PUBLISHED" ? "Sudah Terbit" : (publishMutation.isPending ? "Menerbitkan..." : "Terbitkan Slip")}
             </button>
           </div>
         </div>
@@ -699,7 +747,10 @@ export default function PayrollV2Page() {
     );
   }
 
-  const isFinal = period?.status === "FINAL";
+  const isFinal = period?.status === "FINAL" || period?.status === "PUBLISHED";
+  const isPublished = period?.status === "PUBLISHED";
+  const canManagePayroll = can("payroll.manage");
+  const canViewAllPayroll = can("payroll.view_all") || canManagePayroll;
 
   return (
     <div className="space-y-4">
@@ -1046,16 +1097,21 @@ export default function PayrollV2Page() {
         </div>
       </Dialog>
 
-      {!IS_ANDROID_BUILD && (
-        <div className="flex gap-2">
+      {!IS_ANDROID_BUILD && canManagePayroll && (
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setMasterOpen(true)}>
             Master Gaji
           </Button>
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
             Pengaturan Acuan
           </Button>
+          <span className="text-xs text-[var(--lp-ink-soft)]">
+            Status periode: {period?.status || "-"} {period?.status === "PUBLISHED" ? "(slip sudah tampil ke satpam)" : ""}
+          </span>
         </div>
       )}
     </div>
   );
 }
+
+

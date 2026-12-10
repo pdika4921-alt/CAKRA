@@ -27,8 +27,20 @@ import {
   verifySessionToken,
 } from "./auth.ts";
 import { db, initDatabase } from "./db.ts";
+import { createSettingsResolver, registerSettingsRoutes } from "./settings.ts";
+import { buatPenerbitSesi, registerDurableSessions } from "./sessions-durable.ts";
+import {
+  buatPembacaShift,
+  melewatiTengahMalam,
+  registerShiftMaster,
+} from "./shifts-master.ts";
+import { registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
+import { registerCustomerService } from "./cs-service.ts";
+import { bukaRahasia } from "./rahasia.ts";
+import { kirimPesan, teksAman } from "./telegram.ts";
 import { isOtpDevModeEnabled, sendOtpEmail } from "./mailer.ts";
 import { calculateEmployeePayroll } from "./payroll_calc.ts";
+import { hitungSlip, type Komponen, type DasarGaji, type RekapKehadiran, type AturanPeriode } from "./payroll-komponen.ts";
 import {
   POSTGRES_POSTGIS_SCHEMA_SQL,
   REST_ENDPOINTS_SPEC,
@@ -45,6 +57,26 @@ import {
 } from "../src/lib/rbac.ts";
 
 initDatabase();
+
+/**
+ * Pengaturan bertingkat: Default Global (Super Admin) -> Per PT -> Per Lokasi.
+ * SEMUA nilai yang dulu ditulis langsung di kode (jam shift, tarif, radius,
+ * durasi, batas waktu) dibaca lewat resolver ini.
+ */
+const settings = createSettingsResolver(db);
+
+/**
+ * Penerbit sesi terpusat (Modul 1): semua jalur login memakai ini agar
+ * refresh token, umur sesi, dan aturan multi-perangkat konsisten.
+ */
+const terbitkanSesi = buatPenerbitSesi({ db, settings });
+
+/**
+ * Pembaca jam shift yang BERLAKU pada suatu tanggal (Modul 2).
+ * Absensi (Modul 3), jadwal (Modul 4), dan slip gaji (Modul 9) wajib memakai
+ * pembaca yang sama agar laporan tidak saling bertentangan.
+ */
+const pembacaShift = buatPembacaShift(db);
 
 // Port default 3001: port 3000 sudah dipakai aplikasi lain di mesin ini
 // (terikat di IPv6, sehingga "localhost:3000" mengarah ke aplikasi lama).
@@ -293,11 +325,29 @@ function requireAuth(
     return res.status(401).json({ error: "Sesi tidak valid atau kedaluwarsa." });
   }
   const session = db
-    .prepare(`SELECT id, expires_at FROM sessions WHERE id = ? AND user_id = ?`)
+    .prepare(
+      `SELECT id, expires_at, revoked_at, revoke_reason
+         FROM sessions WHERE id = ? AND user_id = ?`,
+    )
     .get(payload.sessionId, payload.userId) as
-    | { id: string; expires_at: number }
+    | {
+        id: string;
+        expires_at: number;
+        revoked_at: string | null;
+        revoke_reason: string | null;
+      }
     | undefined;
-  if (!session || Date.now() > session.expires_at) {
+  if (!session) {
+    return res.status(401).json({ error: "Sesi telah berakhir." });
+  }
+  // Modul 1.7: perangkat yang di-"Paksa Logout" admin langsung kehilangan akses.
+  if (session.revoked_at) {
+    return res.status(401).json({
+      error: session.revoke_reason || "Sesi dihentikan oleh admin. Silakan login ulang.",
+      code: "SESSION_REVOKED",
+    });
+  }
+  if (Date.now() > session.expires_at) {
     return res.status(401).json({ error: "Sesi telah berakhir." });
   }
   const user = db
@@ -603,41 +653,33 @@ async function startServer() {
   setInterval(() => {
     const activeSos = db
       .prepare(
-        `SELECT s.id, s.company_id, s.escalation_level, s.created_at, s.ticket_no, c.sos_escalation_minutes
-         FROM sos_alerts s
-         JOIN companies c ON c.id = s.company_id
-         WHERE s.status = 'active'`,
+        `SELECT s.id, s.company_id, s.site_id, s.user_id, s.escalation_level, s.created_at, s.ticket_no, s.status
+           FROM sos_alerts s
+          WHERE s.status IN ('active','acknowledged','en_route')`,
       )
-      .all() as Array<{
-      id: number;
-      company_id: number;
-      escalation_level: number;
-      created_at: string;
-      ticket_no: string | null;
-      sos_escalation_minutes: number;
-    }>;
+      .all() as Array<any>;
 
     const nowMs = Date.now();
     for (const sos of activeSos) {
-      const createdMs = Date.parse(sos.created_at.replace(" ", "T") + "Z");
-      const minsElapsed = (nowMs - createdMs) / 60000;
-      if (
-        !Number.isNaN(minsElapsed) &&
-        minsElapsed >= sos.sos_escalation_minutes * sos.escalation_level &&
-        sos.escalation_level < 3
-      ) {
-        const nextLevel = sos.escalation_level + 1;
-        db.prepare(`UPDATE sos_alerts SET escalation_level = ? WHERE id = ?`).run(
-          nextLevel,
-          sos.id,
-        );
-        broadcastToCompany(sos.company_id, "sos:updated", {
-          id: sos.id,
-          ticket_no: sos.ticket_no,
-          escalation_level: nextLevel,
-          autoEscalated: true,
-        });
-      }
+      const createdMs = Date.parse(String(sos.created_at).replace(" ", "T") + "Z");
+      if (Number.isNaN(createdMs)) continue;
+      const elapsedSec = (nowMs - createdMs) / 1000;
+      const cfg = sosSetting(Number(sos.company_id), Number(sos.site_id));
+      const targetLevel = elapsedSec >= cfg.escalationSeconds ? 2 : 1;
+      if (targetLevel <= Number(sos.escalation_level || 1)) continue;
+
+      db.prepare(`UPDATE sos_alerts SET escalation_level = ? WHERE id = ?`).run(targetLevel, sos.id);
+      const fresh = getSosAlert(Number(sos.company_id), Number(sos.id));
+      const dispatch = dispatchSosAlert(fresh || { ...sos, escalation_level: targetLevel }, 2);
+      void notifySosEscalationTelegram(fresh || sos, targetLevel, (dispatch.payload?.recipient_count ?? 0));
+      logAudit(Number(sos.company_id), undefined, "SOS_ESCALATED", "sos_alert", Number(sos.id), `Eskalasi otomatis ke level ${targetLevel}; penerima total ${dispatch.payload?.recipient_count ?? 0}`);
+      broadcastToCompany(Number(sos.company_id), "sos:updated", {
+        id: sos.id,
+        ticket_no: sos.ticket_no,
+        escalation_level: targetLevel,
+        autoEscalated: true,
+        recipient_count: dispatch.payload?.recipient_count ?? 0,
+      });
     }
   }, 15000);
 
@@ -859,11 +901,18 @@ async function startServer() {
       );
     }
 
-    const sessionId = crypto.randomUUID();
-    const expiresAt = Date.now() + 1000 * 60 * 60 * 12;
-    db.prepare(
-      `INSERT INTO sessions (id, user_id, device_fingerprint, expires_at) VALUES (?, ?, ?, ?)`,
-    ).run(sessionId, user.id, fp, expiresAt);
+    // Modul 1.2: login password sebelumnya hanya menerbitkan access token 12
+    // jam tanpa refresh token, sehingga pengguna web/APK yang login dengan
+    // kata sandi dipaksa login ulang setiap 12 jam. Sekarang memakai penerbit
+    // sesi terpusat agar ikut mendapat refresh token berumur panjang.
+    const sesi = terbitkanSesi({
+      user,
+      deviceFingerprint: fp,
+      deviceModel: String(deviceModel || "Web Browser").slice(0, 100),
+      osVersion: req.body?.osVersion ? String(req.body.osVersion).slice(0, 60) : null,
+      appVersion: req.body?.appVersion ? String(req.body.appVersion).slice(0, 40) : null,
+      loginMethod: "password",
+    });
 
     logAudit(
       user.company_id,
@@ -874,15 +923,11 @@ async function startServer() {
       `Login dari perangkat ${fp}`,
     );
 
-    const token = signSessionToken({
-      sessionId,
-      userId: user.id,
-      companyId: user.company_id,
-      role: user.role,
-    });
-
     res.json({
-      token,
+      token: sesi.token,
+      accessToken: sesi.accessToken,
+      refreshToken: sesi.refreshToken,
+      expiresInSeconds: sesi.accessTokenJam * 3600,
       user: {
         id: user.id,
         company_id: user.company_id,
@@ -1128,21 +1173,16 @@ async function startServer() {
       ).run(activeDevice.id);
     }
 
-    const sessionId = crypto.randomUUID();
-    // Sesi 30 hari agar refresh token bisa memperpanjang akses tanpa login ulang.
-    const expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30;
-    db.prepare(
-      `INSERT INTO sessions (id, user_id, device_fingerprint, expires_at) VALUES (?, ?, ?, ?)`,
-    ).run(sessionId, user.id, fp, expiresAt);
-
-    const tokenPayload = {
-      sessionId,
-      userId: user.id,
-      companyId: user.company_id,
-      role: user.role,
-    };
-    const token = signSessionToken(tokenPayload);
-    const refreshToken = signRefreshToken(tokenPayload);
+    // Umur sesi & refresh token diambil dari Pengaturan (per PT), bukan angka
+    // tetap di kode. Refresh token generasi pertama ikut diterbitkan di sini.
+    const sesi = terbitkanSesi({
+      user,
+      deviceFingerprint: fp,
+      deviceModel,
+      osVersion: req.body?.osVersion ? String(req.body.osVersion).slice(0, 60) : null,
+      appVersion: req.body?.appVersion ? String(req.body.appVersion).slice(0, 40) : null,
+      loginMethod: "otp",
+    });
 
     logAudit(
       user.company_id,
@@ -1154,9 +1194,10 @@ async function startServer() {
     );
 
     res.json({
-      token,
-      accessToken: token,
-      refreshToken,
+      token: sesi.token,
+      accessToken: sesi.accessToken,
+      refreshToken: sesi.refreshToken,
+      expiresInSeconds: sesi.accessTokenJam * 3600,
       user: {
         id: user.id,
         company_id: user.company_id,
@@ -1169,33 +1210,77 @@ async function startServer() {
     });
   });
 
-  app.post("/api/auth/refresh", rateLimit(60, 60_000), (req, res) => {
-    const refreshToken = String(req.body?.refreshToken || "");
-    const payload = verifyRefreshToken(refreshToken);
-    if (!payload) {
-      return res.status(401).json({ error: "Refresh token tidak valid atau kedaluwarsa." });
-    }
-    const session = db
-      .prepare(
-        `SELECT id, expires_at FROM sessions WHERE id = ? AND user_id = ?`,
-      )
-      .get(payload.sessionId, payload.userId) as
-      | { id: string; expires_at: number }
-      | undefined;
-    if (!session || Date.now() > session.expires_at) {
-      return res.status(401).json({ error: "Sesi telah berakhir. Silakan login ulang." });
-    }
-    const token = signSessionToken({
-      sessionId: payload.sessionId,
-      userId: payload.userId,
-      companyId: payload.companyId,
-      role: payload.role,
-    });
-    res.json({ token, accessToken: token });
+  // Modul 1 — sesi awet: /api/auth/refresh dengan ROTASI refresh token,
+  // kunci PIN idle, heartbeat, token push, kesiapan HP, daftar perangkat,
+  // dan "Paksa Logout" per perangkat/pengguna.
+  registerDurableSessions({
+    app,
+    db,
+    settings,
+    terbitkanSesi,
+    requireAuth,
+    requirePermission,
+    rateLimit,
+    logAudit,
+    resolveCompanyScope,
+  });
+
+  // Modul 2 — master shift & jam kerja: CRUD shift, riwayat versi jam dengan
+  // tanggal "Berlaku mulai", dan aturan absen khusus per shift.
+  registerShiftMaster({
+    app,
+    db,
+    settings,
+    pembacaShift,
+    requireAuth,
+    requirePermission,
+    logAudit,
+    resolveCompanyScope,
+  });
+
+  // Modul 3 — daftar shift yang boleh dipilih saat absen masuk + validasinya.
+  // Hasilnya dipakai /api/attendance/check-in: aturan di daftar pilihan dan
+  // aturan saat menyimpan HARUS berasal dari satu tempat yang sama.
+  const absensiShift = registerAttendanceShift({
+    app,
+    db,
+    settings,
+    pembacaShift,
+    requireAuth,
+    requirePermission,
+    resolveCompanyScope,
   });
 
   // Langganan per perusahaan + registrasi perusahaan baru (trial).
   registerSubscriptions({ app, requireAuth, logAudit });
+
+  // Pengaturan bertingkat Global -> PT -> Lokasi (katalog di server/settings.ts).
+  registerSettingsRoutes({
+    app,
+    db,
+    settings,
+    requireAuth,
+    requirePermission,
+    logAudit,
+  });
+
+  // Modul 7: Customer Service (asisten AI lalu 3 CS di Telegram).
+  // punyaIzin memakai getEffectivePermissions agar perubahan izin per PT oleh
+  // Super Admin juga berlaku di modul CS, bukan daftar peran terpisah.
+  registerCustomerService({
+    app,
+    db,
+    settings,
+    requireAuth,
+    requirePermission,
+    resolveCompanyScope,
+    logAudit,
+    broadcastToCompany,
+    punyaIzin: (req, izin) =>
+      getEffectivePermissions(permissionCompanyId(req), req.user!.role)[izin] === true,
+    zonaLokasi,
+    direktoriUnggah: UPLOAD_DIR,
+  });
 
   app.post("/api/auth/register", rateLimit(10, 60_000), (req, res) => {
     const { companyId, siteId, nik, fullName, email, phone, password, biometricConsent, faceEnrollmentUrl, faceEmbedding } =
@@ -2019,7 +2104,11 @@ async function startServer() {
     const total = countResult?.total || 0;
 
     const dataSql = `
-      SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name
+      SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name,
+        (SELECT COUNT(*) FROM sos_recipients r WHERE r.sos_id = sa.id) as recipient_count,
+        (SELECT COUNT(*) FROM sos_responders r WHERE r.sos_id = sa.id AND r.action IN ('menuju','selesai')) as responder_count,
+        (SELECT MIN(response_seconds) FROM sos_responders r WHERE r.sos_id = sa.id AND r.action IN ('menuju','melihat','selesai')) as first_response_seconds,
+        CASE WHEN sa.resolved_at IS NOT NULL THEN CAST((julianday(sa.resolved_at) - julianday(sa.created_at)) * 86400 AS INTEGER) ELSE NULL END as resolution_seconds
       FROM sos_alerts sa
       JOIN users u ON u.id = sa.user_id
       JOIN sites s ON s.id = sa.site_id
@@ -2036,6 +2125,30 @@ async function startServer() {
       page_size: pageSize,
       total_pages: Math.ceil(total / pageSize) || 1,
     });
+  });
+
+  app.get("/api/sos/metrics", requireAuth, requirePermission("monitoring.view", "sos.respond"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    let siteIdNum = req.query.site_id ? Number(req.query.site_id) : (req.user!.site_id || null);
+    if (req.user!.role === "client" && req.user!.site_id) siteIdNum = req.user!.site_id;
+    const conditions = ["company_id = ?"];
+    const params: any[] = [companyId];
+    if (siteIdNum) { conditions.push("site_id = ?"); params.push(siteIdNum); }
+    const where = conditions.join(" AND ");
+    const summary = db.prepare(`
+      SELECT
+        COUNT(*) as total,
+        SUM(CASE WHEN status != 'resolved' THEN 1 ELSE 0 END) as active_count,
+        SUM(CASE WHEN closure_status = 'false_alarm' THEN 1 ELSE 0 END) as false_alarm_count,
+        AVG(CASE WHEN first_response_at IS NOT NULL THEN (julianday(first_response_at) - julianday(created_at)) * 86400 END) as avg_first_response_seconds,
+        AVG(CASE WHEN resolved_at IS NOT NULL THEN (julianday(resolved_at) - julianday(created_at)) * 86400 END) as avg_resolution_seconds
+      FROM sos_alerts WHERE ${where}`).get(...params) as any;
+    const falseAlarmsByGuard = db.prepare(`
+      SELECT sa.user_id, u.full_name as guard_name, COUNT(*) as false_alarm_count
+      FROM sos_alerts sa JOIN users u ON u.id = sa.user_id
+      WHERE ${where.replace(/company_id/g, 'sa.company_id').replace(/site_id/g, 'sa.site_id')} AND sa.closure_status = 'false_alarm'
+      GROUP BY sa.user_id, u.full_name ORDER BY false_alarm_count DESC LIMIT 10`).all(...params) as any[];
+    res.json({ ...summary, false_alarms_by_guard: falseAlarmsByGuard });
   });
 
   app.post("/api/monitoring/position", requireAuth, requirePermission("attendance.self"), (req: AuthenticatedRequest, res) => {
@@ -2115,6 +2228,338 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // ==================== CHECKPOINT (Modul 8) ====================
+
+  /** Format barcode yang didukung pemindai. Dipakai juga untuk validasi. */
+  const FORMAT_BARCODE = ["qr_code", "code_128", "code_39", "ean_13", "ean_8", "itf", "codabar"] as const;
+  const KAMERA_SAH = ["belakang", "depan"] as const;
+
+  /**
+   * Pengaturan checkpoint yang berlaku untuk satu lokasi.
+   *
+   * Semua nilai dibaca dari katalog pengaturan (lokasi -> PT -> global ->
+   * default pabrik), tidak ada yang ditulis langsung di kode. Itu syarat A2:
+   * Super Admin harus bisa mengubah radius, jeda, dan kewajiban foto tanpa
+   * menyentuh kode atau me-restart server.
+   */
+  function checkpointSetting(companyId: number, siteId: number | null) {
+    const sid = siteId && siteId > 0 ? siteId : 0;
+    /*
+      Pembaca angka. Mengembalikan fallback HANYA bila nilainya benar-benar
+      tidak ada atau bukan angka — BUKAN bila nilainya 0.
+
+      Ini penting: untuk "jeda scan ulang", 0 berarti "dimatikan admin" dan itu
+      nilai yang sah. Memakai `Number(x) || fallback` membuat 0 berubah
+      menjadi 300 detik, sehingga mematikan fitur justru menyalakannya.
+    */
+    const n = (key: string, fallback: number) => {
+      try {
+        const nilai = Number(settings.num(key, companyId, sid));
+        return Number.isFinite(nilai) ? nilai : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+    const b = (key: string, fallback: boolean) => {
+      try { return Boolean(settings.bool(key, companyId, sid)); } catch { return fallback; }
+    };
+    const t = (key: string, fallback: string) => {
+      try { return String(settings.str(key, companyId, sid) || fallback); } catch { return fallback; }
+    };
+
+    /*
+      Kamera default: nilai di luar daftar (mis. salah ketik "blkg") diperlakukan
+      sebagai "belakang", bukan membuat layar scan gagal terbuka. Kamera
+      belakang adalah pilihan yang benar untuk memindai QR di dinding.
+    */
+    const kameraMentah = t("checkpoint.kamera_default", "belakang").toLowerCase().trim();
+    const kameraDefault = (KAMERA_SAH as readonly string[]).includes(kameraMentah)
+      ? kameraMentah
+      : "belakang";
+
+    /*
+      Format barcode disimpan sebagai JSON. Bila isinya rusak atau kosong,
+      kembali ke QR saja — lebih baik memindai sedikit format yang pasti
+      daripada layar scan yang tidak mengenali apa pun.
+    */
+    let format: string[] = ["qr_code"];
+    try {
+      const mentah = settings.str("checkpoint.format_barcode", companyId, sid);
+      const urai = JSON.parse(String(mentah || "[]"));
+      if (Array.isArray(urai)) {
+        const bersih = urai
+          .map((x) => String(x).toLowerCase().trim())
+          .filter((x) => (FORMAT_BARCODE as readonly string[]).includes(x));
+        if (bersih.length) format = Array.from(new Set(bersih));
+      }
+    } catch {
+      /* biarkan default qr_code */
+    }
+
+    return {
+      kameraDefault,
+      izinkanGantiKamera: b("checkpoint.izinkan_ganti_kamera", true),
+      formatBarcode: format,
+      radiusMeter: Math.max(5, Math.min(1000, Math.round(n("checkpoint.radius_meter", 35)))),
+      // 0 = dimatikan admin; sengaja TIDAK dipaksa ke nilai default.
+      jedaScanUlangDetik: Math.max(0, Math.min(7200, Math.round(n("checkpoint.jeda_scan_ulang_detik", 300)))),
+      wajibSelfie: b("checkpoint.wajib_selfie", false),
+      wajibFotoArea: b("checkpoint.wajib_foto_area", false),
+      wajibCatatan: b("checkpoint.wajib_catatan", false),
+      izinkanOffline: b("checkpoint.izinkan_offline", true),
+    };
+  }
+
+  /**
+   * Radius yang dipakai untuk satu checkpoint.
+   *
+   * Urutannya penting dan disengaja: radius per checkpoint (kolom radius_m)
+   * MENANG atas pengaturan lokasi. Alasannya nyata — satu pos bisa berada di
+   * basement parkir dengan GPS buruk sehingga butuh radius lebih longgar
+   * daripada pos lain di lokasi yang sama. Radius dari pengaturan dipakai bila
+   * checkpoint belum punya nilai sendiri.
+   */
+  function radiusCheckpoint(cp: { radius_m?: number | null }, companyId: number, siteId: number | null): number {
+    const milikSendiri = Number(cp.radius_m);
+    if (Number.isFinite(milikSendiri) && milikSendiri > 0) return milikSendiri;
+    return checkpointSetting(companyId, siteId).radiusMeter;
+  }
+
+  /**
+   * Pengaturan checkpoint untuk aplikasi HP.
+   *
+   * Dibuat terpisah dari /api/settings/values (yang butuh izin settings.view
+   * dan hanya untuk panel admin) karena petugas WAJIB bisa membacanya tanpa
+   * izin admin — tanpa ini layar scan tidak tahu kamera mana yang dipakai.
+   */
+  app.get("/api/checkpoints/config", requireAuth, (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const siteId = req.query.siteId ? Number(req.query.siteId) : (req.user!.site_id || null);
+    res.json({
+      ...checkpointSetting(companyId, siteId),
+      siteId: siteId ?? null,
+      formatTersedia: FORMAT_BARCODE,
+      kameraTersedia: KAMERA_SAH,
+      /* Waktu server dikirim agar aplikasi tidak memakai jam HP. */
+      jamServer: new Date().toISOString(),
+      catatanPlatform: {
+        android:
+          "APK memakai kamera lewat WebView. Daftar kamera bisa berbeda tiap HP; bila kamera depan tidak ada, aplikasi tetap memakai kamera belakang.",
+        web:
+          "Browser hanya mengizinkan kamera pada HTTPS atau localhost. Beberapa browser desktop tidak punya kamera belakang.",
+      },
+    });
+  });
+
+  // ==================== SOS (Modul 6) ====================
+  const SOS_EMERGENCY_TYPES = [
+    "Darurat Umum",
+    "Pencurian / Penyusupan",
+    "Kebakaran",
+    "Kecelakaan / Medis",
+    "Perkelahian / Ancaman",
+    "Lainnya",
+  ] as const;
+
+  function sosSetting(companyId: number, siteId: number | null) {
+    const sid = siteId && siteId > 0 ? siteId : 0;
+    const n = (key: string, fallback: number) => {
+      try { return Number(settings.num(key, companyId, sid)); } catch { return fallback; }
+    };
+    const b = (key: string, fallback: boolean) => {
+      try { return Boolean(settings.bool(key, companyId, sid)); } catch { return fallback; }
+    };
+    return {
+      holdSeconds: Math.max(1, Math.min(10, Math.round(n("sos.durasi_tahan_detik", 3) || 3))),
+      escalationSeconds: Math.max(10, Math.min(900, Math.round(n("sos.jeda_eskalasi_detik", 60) || 60))),
+      includeOtherLocationsNow: b("sos.sertakan_lokasi_lain_langsung", false),
+      includeCommander: b("sos.sertakan_komandan", true),
+      includeAdmin: b("sos.sertakan_admin_pt", true),
+      includeSuperAdmin: b("sos.sertakan_super_admin", false),
+      allowSilent: b("sos.mode_diam", true),
+      allowAudio: b("sos.rekam_audio", false),
+      allowPhoto: b("sos.foto_otomatis", false),
+      gpsIntervalSeconds: Math.max(5, Math.min(120, Math.round(n("sos.interval_gps_detik", 15) || 15))),
+    };
+  }
+
+  function sosResponseSeconds(createdAt: string | null | undefined): number | null {
+    if (!createdAt) return null;
+    const ms = Date.parse(String(createdAt).replace(" ", "T") + "Z");
+    if (Number.isNaN(ms)) return null;
+    return Math.max(0, Math.round((Date.now() - ms) / 1000));
+  }
+
+  function broadcastToUsers(userIds: number[], event: string, payload: unknown) {
+    const uniq = Array.from(new Set(userIds.filter((id) => Number.isFinite(id) && id > 0)));
+    if (uniq.length === 0) return;
+    const set = new Set(uniq);
+    const message = JSON.stringify({ event, payload, timestamp: new Date().toISOString() });
+    for (const client of wsClients) {
+      if (client.ws.readyState === WebSocket.OPEN && set.has(client.userId)) client.ws.send(message);
+    }
+  }
+
+  function getSosAlert(companyId: number, sosId: number) {
+    return db.prepare(`SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name
+      FROM sos_alerts sa JOIN users u ON u.id = sa.user_id JOIN sites s ON s.id = sa.site_id WHERE sa.id = ? AND sa.company_id = ?`).get(sosId, companyId) as any;
+  }
+
+  function isUserOnDuty(companyId: number, userId: number): boolean {
+    const row = db.prepare(`SELECT 1 FROM attendance_logs WHERE company_id = ? AND user_id = ? AND attendance_date IN (?, ?) AND check_in_at IS NOT NULL AND check_out_at IS NULL ORDER BY id DESC LIMIT 1`).get(companyId, userId, jakartaDateIso(), jakartaDateIso(-1));
+    return Boolean(row);
+  }
+
+  type SosRecipientRow = { user_id: number; user_name: string; user_role: string; site_id: number | null; reason: string; escalation_level: number; };
+
+  function resolveSosRecipients(params: { companyId: number; senderUserId: number; senderSiteId: number; level: 1 | 2; settings: ReturnType<typeof sosSetting>; }): SosRecipientRow[] {
+    const { companyId, senderUserId, senderSiteId, level, settings: s } = params;
+    const recipients = new Map<number, SosRecipientRow>();
+    const add = (row: SosRecipientRow) => { if (row.user_id === senderUserId) return; if (!recipients.has(row.user_id)) recipients.set(row.user_id, row); };
+    const activeGuards = db.prepare(`SELECT u.id as user_id, u.full_name as user_name, u.role as user_role, COALESCE(a.site_id, u.site_id) as site_id
+      FROM users u
+      JOIN (SELECT user_id, MAX(id) as id FROM attendance_logs WHERE company_id = ? AND attendance_date IN (?, ?) AND check_in_at IS NOT NULL AND check_out_at IS NULL GROUP BY user_id) last_a ON last_a.user_id = u.id
+      JOIN attendance_logs a ON a.id = last_a.id
+      WHERE u.company_id = ? AND u.is_active = 1 AND u.approval_status = 'approved' AND u.role IN ('guard','supervisor')`).all(companyId, jakartaDateIso(), jakartaDateIso(-1), companyId) as Array<{user_id:number;user_name:string;user_role:string;site_id:number|null}>;
+    for (const g of activeGuards) {
+      const sameSite = Number(g.site_id || 0) === Number(senderSiteId);
+      if (level === 1) { if (sameSite) add({ ...g, site_id: g.site_id ?? null, reason: "bertugas", escalation_level: 1 }); }
+      else { if (sameSite) add({ ...g, site_id: g.site_id ?? null, reason: "bertugas", escalation_level: 1 }); else add({ ...g, site_id: g.site_id ?? null, reason: "lokasi_lain", escalation_level: 2 }); }
+    }
+    if (s.includeCommander) {
+      const commanders = db.prepare(`SELECT id as user_id, full_name as user_name, role as user_role, site_id FROM users WHERE company_id = ? AND is_active = 1 AND approval_status = 'approved' AND role = 'supervisor'`).all(companyId) as any[];
+      for (const c of commanders) if (isUserOnDuty(companyId, c.user_id)) add({ ...c, reason: "komandan", escalation_level: level });
+    }
+    if (s.includeAdmin) {
+      const admins = db.prepare(`SELECT id as user_id, full_name as user_name, role as user_role, site_id FROM users WHERE company_id = ? AND is_active = 1 AND approval_status = 'approved' AND role IN ('company_admin','owner')`).all(companyId) as any[];
+      for (const a of admins) add({ ...a, reason: "admin_pt", escalation_level: level });
+    }
+    if (s.includeSuperAdmin) {
+      const supers = db.prepare(`SELECT id as user_id, full_name as user_name, role as user_role, site_id FROM users WHERE role = 'super_admin' AND is_active = 1`).all() as any[];
+      for (const a of supers) add({ ...a, reason: "super_admin", escalation_level: level });
+    }
+    return Array.from(recipients.values());
+  }
+
+  function persistSosRecipients(sosId: number, companyId: number, recipients: SosRecipientRow[]) {
+    const insert = db.prepare(`INSERT OR IGNORE INTO sos_recipients (company_id, sos_id, user_id, user_name, user_role, site_id, reason, escalation_level, was_online) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const existing = new Set((db.prepare(`SELECT user_id FROM sos_recipients WHERE sos_id = ?`).all(sosId) as Array<{user_id:number}>).map((r) => r.user_id));
+    const onlineUserIds = new Set(Array.from(wsClients).filter((c) => c.ws.readyState === WebSocket.OPEN).map((c) => c.userId));
+    for (const r of recipients) { if (existing.has(r.user_id)) continue; insert.run(companyId, sosId, r.user_id, r.user_name, r.user_role, r.site_id ?? null, r.reason, r.escalation_level, onlineUserIds.has(r.user_id) ? 1 : 0); }
+    db.prepare(`UPDATE sos_alerts SET recipient_count = (SELECT COUNT(*) FROM sos_recipients WHERE sos_id = ?) WHERE id = ?`).run(sosId, sosId);
+  }
+
+  function listSosRecipients(sosId: number) {
+    return db.prepare(`SELECT r.user_id as id, r.user_name as name, r.user_role as role, r.site_id, s.name as site_name, r.reason, r.escalation_level, r.was_online, r.notified_at, r.seen_at,
+      gp.lat, gp.lng, COALESCE(gp.captured_at, gp.updated_at) as last_seen,
+      u.phone,
+      (SELECT action FROM sos_responders sr WHERE sr.sos_id = r.sos_id AND sr.user_id = r.user_id ORDER BY sr.id DESC LIMIT 1) as last_action
+      FROM sos_recipients r
+      LEFT JOIN sites s ON s.id = r.site_id
+      LEFT JOIN guard_positions gp ON gp.user_id = r.user_id
+      LEFT JOIN users u ON u.id = r.user_id
+      WHERE r.sos_id = ? ORDER BY CASE r.reason WHEN 'bertugas' THEN 0 WHEN 'komandan' THEN 1 WHEN 'admin_pt' THEN 2 WHEN 'lokasi_lain' THEN 3 ELSE 4 END, r.user_name ASC`).all(sosId);
+  }
+  function listSosResponders(sosId: number) {
+    return db.prepare(`SELECT sr.*, (SELECT phone FROM users u WHERE u.id = sr.user_id) as phone FROM sos_responders sr WHERE sr.sos_id = ? ORDER BY sr.id ASC`).all(sosId);
+  }
+  function sosDetailPayload(companyId: number, sosId: number) {
+    const sos = getSosAlert(companyId, sosId); if (!sos) return null;
+    const recipients = listSosRecipients(sosId);
+    const responders = listSosResponders(sosId);
+    const trail = db.prepare(`SELECT id, lat, lng, accuracy_m, battery_level, created_at FROM sos_location_trail WHERE sos_id = ? ORDER BY id DESC LIMIT 200`).all(sosId);
+    return { ...sos, recipients, responders, trail, recipient_count: recipients.length };
+  }
+  /**
+   * Notifikasi eskalasi SOS lewat Telegram.
+   *
+   * Dulu memakai satu TELEGRAM_BOT_TOKEN + SOS_TELEGRAM_CHAT_IDS global dari
+   * .env untuk SEMUA PT. Itu melanggar aturan A2 "multi-PT terisolasi": SOS
+   * milik PT A akan terkirim ke grup Telegram PT B, lengkap dengan nama
+   * petugas dan koordinat lokasinya. Selain itu nomor chat harus diubah lewat
+   * berkas .env dan restart server, bukan dari halaman Pengaturan.
+   *
+   * Sekarang memakai ulang infrastruktur Modul 7: token bot milik PT itu
+   * sendiri (terenkripsi di cs_secrets) dan hanya dikirim ke petugas CS PT itu
+   * yang sudah menghubungkan akun Telegram-nya.
+   *
+   * Isi pesan sengaja ringkas: nama petugas, jenis, dan koordinat saja. Tidak
+   * ada NIK, nomor rekening, atau rincian gaji (aturan 7.6) - detail dibuka di
+   * dashboard yang butuh login.
+   */
+  async function notifySosEscalationTelegram(sos: any, level: number, recipientCount: number) {
+    try {
+      const companyId = Number(sos?.company_id);
+      if (!(companyId > 0)) return;
+
+      const rahasia = db
+        .prepare(
+          `SELECT value_encrypted FROM cs_secrets WHERE company_id = ? AND name = 'telegram_bot_token'`,
+        )
+        .get(companyId) as { value_encrypted: string } | undefined;
+      const token = rahasia ? bukaRahasia(rahasia.value_encrypted) : null;
+      if (!token) return;
+
+      const penerima = db
+        .prepare(
+          `SELECT telegram_chat_id FROM cs_agents
+            WHERE company_id = ? AND is_active = 1 AND telegram_chat_id IS NOT NULL`,
+        )
+        .all(companyId) as Array<{ telegram_chat_id: string }>;
+      if (penerima.length === 0) return;
+
+      const teks = [
+        "🚨 *ESKALASI SOS*",
+        "Tiket: " + teksAman(sos.ticket_no || sos.id),
+        "Petugas: " + teksAman(sos.guard_name || sos.user_id),
+        "Lokasi: " + teksAman(sos.site_name || sos.site_id),
+        "Jenis: " + teksAman(sos.emergency_type || "Darurat Umum"),
+        "Level eskalasi: " + teksAman(String(level)),
+        "Penerima di aplikasi: " + teksAman(String(recipientCount)),
+        "Peta: " + teksAman("https://maps.google.com/?q=" + String(sos.lat) + "," + String(sos.lng)),
+      ].join("\n");
+
+      // Kegagalan satu CS tidak boleh menghentikan pengiriman ke CS lain.
+      await Promise.all(
+        penerima.map(async (a) => {
+          const hasil = await kirimPesan(token, a.telegram_chat_id, teks);
+          if (!hasil.ok) console.warn(`[sos] Telegram gagal ke ${a.telegram_chat_id}: ${hasil.galat}`);
+        }),
+      );
+    } catch (e) {
+      // Notifikasi tambahan tidak boleh menggagalkan eskalasi SOS itu sendiri.
+      console.warn("[sos] notifikasi Telegram gagal:", e instanceof Error ? e.message : e);
+    }
+  }
+
+  /**
+   * Apakah pengguna ini punya izin tertentu?
+   *
+   * WAJIB memakai ini, jangan membaca (req.user as any).permissions: field itu
+   * tidak pernah diisi requireAuth, sehingga selalu undefined dan pemeriksaan
+   * izin apa pun yang memakainya akan selalu menolak. Bug itu sempat membuat
+   * komandan regu tidak bisa menutup SOS anggotanya.
+   */
+  function izinPengguna(req: AuthenticatedRequest, izin: string): boolean {
+    if (!req.user) return false;
+    return getEffectivePermissions(permissionCompanyId(req), req.user.role)[izin] === true;
+  }
+
+  function dispatchSosAlert(sos: any, level: 1 | 2) {
+    const companyId = Number(sos.company_id); const s = sosSetting(companyId, Number(sos.site_id));
+    const effectiveLevel: 1 | 2 = (level === 2 || s.includeOtherLocationsNow) ? 2 : 1;
+    let recipients = resolveSosRecipients({ companyId, senderUserId: Number(sos.user_id), senderSiteId: Number(sos.site_id), level: effectiveLevel, settings: s });
+    const hasOnDutyGuard = recipients.some((r) => r.reason === 'bertugas' || r.reason === 'lokasi_lain');
+    if (!hasOnDutyGuard) {
+      recipients = resolveSosRecipients({ companyId, senderUserId: Number(sos.user_id), senderSiteId: Number(sos.site_id), level: 2, settings: { ...s, includeCommander: true, includeAdmin: true } });
+    }
+    persistSosRecipients(Number(sos.id), companyId, recipients);
+    const payload = { ...sosDetailPayload(companyId, Number(sos.id)), dispatchLevel: effectiveLevel, dispatchSettings: { escalationSeconds: s.escalationSeconds, gpsIntervalSeconds: s.gpsIntervalSeconds, allowSilent: s.allowSilent } };
+    broadcastToUsers(recipients.map((r) => r.user_id), 'sos:triggered', payload);
+    broadcastToCompany(companyId, 'sos:updated', { id: sos.id, ticket_no: sos.ticket_no, status: sos.status, escalation_level: sos.escalation_level, recipient_count: payload?.recipient_count ?? recipients.length, event: 'dispatch' });
+    return { recipients, payload };
+  }
+
   function generateTicketNo(createdAtIso: string): string {
     // Tanggal WIB (YYYYMMDD) menentukan prefix dan reset harian tiket.
     const parts = new Intl.DateTimeFormat("en-CA", {
@@ -2144,76 +2589,184 @@ async function startServer() {
     requirePermission("sos.trigger"),
     rateLimit(15, 60_000),
     (req: AuthenticatedRequest, res) => {
-    if (req.user!.role === "client") {
-      return res.status(403).json({ error: "Klien tidak dapat memicu SOS petugas." });
-    }
+    if (req.user!.role === "client") return res.status(403).json({ error: "Klien tidak dapat memicu SOS petugas." });
     const location = readDeviceLocation(req.body);
-    if (!location) {
-      return res
-        .status(400)
-        .json({ error: "SOS hanya dapat dipicu dengan koordinat GPS perangkat yang asli." });
-    }
+    if (!location) return res.status(400).json({ error: "SOS hanya dapat dipicu dengan koordinat GPS perangkat yang asli." });
     const companyId = resolveCompanyScope(req);
-    const { siteId, note } = req.body || {};
+    const { siteId, note, emergencyType, silentMode, batteryLevel, evidencePhotoUrl, evidenceAudioUrl } = req.body || {};
     const sid = Number(siteId) || req.user!.site_id || 1;
-    const site = db
-      .prepare(`SELECT name FROM sites WHERE id = ? AND company_id = ?`)
-      .get(sid, companyId) as { name: string } | undefined;
-
+    const site = db.prepare(`SELECT name FROM sites WHERE id = ? AND company_id = ?`).get(sid, companyId) as { name: string } | undefined;
+    const settingsSos = sosSetting(companyId, sid);
+    const chosenType = SOS_EMERGENCY_TYPES.includes(String(emergencyType) as any) ? String(emergencyType) : "Darurat Umum";
+    const silent = settingsSos.allowSilent && Boolean(silentMode);
+    const battery = typeof batteryLevel === "number" && Number.isFinite(batteryLevel) ? Math.max(0, Math.min(100, Math.round(batteryLevel))) : null;
+    const senderPhotoUrl = (req.user as any)?.profile_photo_url ?? null;
     let ticketNo = generateTicketNo(new Date().toISOString());
-
-    const insertSos = db.prepare(
-      `INSERT INTO sos_alerts
-        (company_id, site_id, user_id, lat, lng, accuracy_m, location_source, status, escalation_level, note, ticket_no)
-       VALUES (?, ?, ?, ?, ?, ?, 'device_gps', 'active', 1, ?, ?)`,
-    );
+    const insertSos = db.prepare(`INSERT INTO sos_alerts
+      (company_id, site_id, user_id, lat, lng, accuracy_m, location_source, status, escalation_level, note, ticket_no,
+       emergency_type, silent_mode, battery_level, sender_photo_url, evidence_photo_url, evidence_audio_url, dispatch_mode, last_location_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'device_gps', 'active', 1, ?, ?, ?, ?, ?, ?, ?, ?, 'targeted', datetime('now'))`);
     let result: { lastInsertRowid: number | bigint } | undefined;
-    // Unique index ticket_no menjaga duplikasi; ulangi dengan nomor berikutnya
-    // bila ada dua SOS masuk bersamaan.
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
-        result = insertSos.run(
-          companyId,
-          sid,
-          req.user!.id,
-          location.lat,
-          location.lng,
-          location.accuracyM,
-          String(note || "Sinyal darurat ditekan dari perangkat petugas"),
-          ticketNo,
-        );
+        result = insertSos.run(companyId, sid, req.user!.id, location.lat, location.lng, location.accuracyM,
+          String(note || "Sinyal darurat ditekan dari perangkat petugas"), ticketNo, chosenType, silent ? 1 : 0, battery,
+          senderPhotoUrl, typeof evidencePhotoUrl === "string" ? evidencePhotoUrl : null, typeof evidenceAudioUrl === "string" ? evidenceAudioUrl : null);
         break;
       } catch (error) {
         const message = error instanceof Error ? error.message : "";
-        if (attempt < 4 && message.includes("UNIQUE constraint failed: sos_alerts.ticket_no")) {
-          ticketNo = generateTicketNo(new Date().toISOString());
-          continue;
-        }
+        if (attempt < 4 && message.includes("UNIQUE constraint failed: sos_alerts.ticket_no")) { ticketNo = generateTicketNo(new Date().toISOString()); continue; }
         throw error;
       }
     }
     if (!result) throw new Error("Gagal membuat tiket SOS.");
+    const sosId = Number(result.lastInsertRowid);
+    db.prepare(`INSERT INTO sos_location_trail (company_id, sos_id, user_id, lat, lng, accuracy_m, battery_level) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(companyId, sosId, req.user!.id, location.lat, location.lng, location.accuracyM, battery);
+    const sos = getSosAlert(companyId, sosId);
+    const dispatch = dispatchSosAlert(sos, 1);
+    logAudit(companyId, req.user, "SOS_TRIGGERED", "sos_alert", sosId, `SOS ${chosenType} dipicu di ${site?.name || sid}, tiket ${ticketNo}, penerima ${dispatch.payload?.recipient_count ?? 0}`);
+    res.status(201).json({ ...dispatch.payload, message: `SOS terkirim ke ${dispatch.payload?.recipient_count ?? 0} petugas`, settings: { holdSeconds: settingsSos.holdSeconds, gpsIntervalSeconds: settingsSos.gpsIntervalSeconds, allowSilent: settingsSos.allowSilent, allowAudio: settingsSos.allowAudio, allowPhoto: settingsSos.allowPhoto } });
+  });
 
-    const sos = db
-      .prepare(
-        `SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name
-         FROM sos_alerts sa
-         JOIN users u ON u.id = sa.user_id
-         JOIN sites s ON s.id = sa.site_id
-         WHERE sa.id = ?`,
-      )
-      .get(result.lastInsertRowid) as { ticket_no?: string };
+  app.post("/api/sos/upload-evidence", requireAuth, requirePermission("sos.trigger","sos.respond"), upload.single("file"), (req: AuthenticatedRequest, res) => {
+    const file = (req as any).file as { filename?: string; mimetype?: string } | undefined;
+    if (!file?.filename) return res.status(400).json({ error: "File bukti wajib diunggah." });
+    const kind = String((req.body as any)?.kind || "evidence");
+    const safeKind = ["photo","audio","other"].includes(kind) ? kind : "evidence";
+    res.status(201).json({ ok: true, kind: safeKind, url: `/uploads/${file.filename}`, mime: file.mimetype || null });
+  });
 
-    logAudit(
-      companyId,
-      req.user,
-      "SOS_TRIGGERED",
-      "sos_alert",
-      Number(result.lastInsertRowid),
-      `SOS dipicu di ${site?.name || sid}, tiket ${sos.ticket_no}`,
-    );
-    broadcastToCompany(companyId, "sos:triggered", sos);
-    res.status(201).json(sos);
+  app.get("/api/sos/config", requireAuth, (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const siteId = req.query.siteId ? Number(req.query.siteId) : (req.user!.site_id || null);
+    const cfg = sosSetting(companyId, siteId);
+    res.json({
+      ...cfg,
+      emergencyTypes: SOS_EMERGENCY_TYPES,
+      quickCallNumbers: [
+        { label: "Polisi", number: "110" },
+        { label: "Ambulans", number: "118/119" },
+        { label: "Pemadam", number: "113" },
+      ],
+      platformNotes: {
+        web: "Browser/PWA tidak bisa menjamin alarm berbunyi saat HP silent atau aplikasi di background. Izinkan notifikasi dan suara.",
+        android: "Android memakai notification channel prioritas tinggi. Untuk bunyi saat mode senyap butuh izin/fitur sistem; full-screen intent disiapkan di APK.",
+        ios: "iOS Critical Alerts butuh entitlement Apple khusus. Tanpa itu, notifikasi pakai mode time-sensitive/biasa.",
+      },
+    });
+  });
+
+  app.get("/api/sos/:id", requireAuth, requirePermission("monitoring.view", "sos.respond", "sos.trigger"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const sosId = Number(req.params.id);
+    const detail = sosDetailPayload(companyId, sosId);
+    if (!detail) return res.status(404).json({ error: "SOS tidak ditemukan." });
+    const user = req.user!;
+    const isRecipient = (detail.recipients || []).some((r: any) => Number(r.id) === Number(user.id));
+    const canManage = izinPengguna(req, "sos.respond") || izinPengguna(req, "monitoring.view");
+    if (!isRecipient && !canManage && Number(detail.user_id) !== Number(user.id)) return res.status(403).json({ error: "Anda tidak termasuk penerima SOS ini." });
+    res.json(detail);
+  });
+
+  app.post("/api/sos/:id/location", requireAuth, requirePermission("sos.trigger", "sos.respond"), rateLimit(120, 60_000), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
+    if (String(sos.status) === "resolved") return res.status(409).json({ error: "SOS sudah ditutup." });
+    const isSender = Number(sos.user_id) === Number(req.user!.id);
+    const isRecipient = Boolean(db.prepare(`SELECT 1 FROM sos_recipients WHERE sos_id = ? AND user_id = ?`).get(sosId, req.user!.id));
+    const canManage = izinPengguna(req, "sos.respond");
+    if (!isSender && !isRecipient && !canManage) return res.status(403).json({ error: "Tidak berhak memperbarui lokasi SOS ini." });
+    const location = readDeviceLocation(req.body); if (!location) return res.status(400).json({ error: "Koordinat GPS perangkat wajib dikirim." });
+    const battery = typeof req.body?.batteryLevel === "number" && Number.isFinite(req.body.batteryLevel) ? Math.max(0, Math.min(100, Math.round(req.body.batteryLevel))) : null;
+    db.prepare(`INSERT INTO sos_location_trail (company_id, sos_id, user_id, lat, lng, accuracy_m, battery_level) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(companyId, sosId, req.user!.id, location.lat, location.lng, location.accuracyM, battery);
+    if (isSender) db.prepare(`UPDATE sos_alerts SET lat = ?, lng = ?, accuracy_m = ?, battery_level = COALESCE(?, battery_level), last_location_at = datetime('now') WHERE id = ? AND company_id = ?`).run(location.lat, location.lng, location.accuracyM, battery, sosId, companyId);
+    const payload = { id: sosId, lat: location.lat, lng: location.lng, accuracy_m: location.accuracyM, battery_level: battery, user_id: req.user!.id, role: isSender ? "sender" : "responder", at: new Date().toISOString() };
+    const recipientIds = (db.prepare(`SELECT user_id FROM sos_recipients WHERE sos_id = ?`).all(sosId) as Array<{user_id:number}>).map((r) => r.user_id);
+    broadcastToUsers([...recipientIds, Number(sos.user_id)], "sos:location", payload);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/sos/:id/respond", requireAuth, requirePermission("sos.respond"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
+    if (String(sos.status) === "resolved") return res.status(409).json({ error: "SOS sudah ditutup." });
+    const action = String(req.body?.action || "melihat"); if (!["melihat", "menuju", "selesai"].includes(action)) return res.status(400).json({ error: "Aksi respons tidak valid." });
+    const recipient = db.prepare(`SELECT 1 FROM sos_recipients WHERE sos_id = ? AND user_id = ?`).get(sosId, req.user!.id);
+    if (!recipient && Number(sos.user_id) !== Number(req.user!.id)) {
+      db.prepare(`INSERT OR IGNORE INTO sos_recipients (company_id, sos_id, user_id, user_name, user_role, site_id, reason, escalation_level, was_online) VALUES (?, ?, ?, ?, ?, ?, 'admin_pt', ?, 1)`)
+        .run(companyId, sosId, req.user!.id, req.user!.full_name, req.user!.role, req.user!.site_id ?? null, Number(sos.escalation_level || 1));
+    }
+    const responseSeconds = sosResponseSeconds(sos.created_at);
+    db.prepare(`INSERT INTO sos_responders (company_id, sos_id, user_id, user_name, user_role, action, note, lat, lng, response_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(companyId, sosId, req.user!.id, req.user!.full_name, req.user!.role, action, req.body?.note ? String(req.body.note).slice(0, 500) : null, typeof req.body?.lat === "number" ? req.body.lat : null, typeof req.body?.lng === "number" ? req.body.lng : null, responseSeconds);
+    if (!sos.first_response_at && action !== "melihat") db.prepare(`UPDATE sos_alerts SET first_response_at = datetime('now') WHERE id = ? AND company_id = ?`).run(sosId, companyId);
+    if (action === "menuju" && String(sos.status) === "active") db.prepare(`UPDATE sos_alerts SET status = 'en_route', acknowledged_by_name = COALESCE(acknowledged_by_name, ?), acknowledged_at = COALESCE(acknowledged_at, datetime('now')) WHERE id = ? AND company_id = ?`).run(req.user!.full_name, sosId, companyId);
+    else if (action === "melihat" && String(sos.status) === "active") db.prepare(`UPDATE sos_alerts SET status = 'acknowledged', acknowledged_by_name = COALESCE(acknowledged_by_name, ?), acknowledged_at = COALESCE(acknowledged_at, datetime('now')) WHERE id = ? AND company_id = ?`).run(req.user!.full_name, sosId, companyId);
+    const detail = sosDetailPayload(companyId, sosId);
+    const recipientIds = (detail?.recipients || []).map((r: any) => Number(r.id));
+    broadcastToUsers([...recipientIds, Number(sos.user_id)], "sos:updated", { ...detail, responder_action: action, responder_name: req.user!.full_name });
+    broadcastToCompany(companyId, "sos:updated", { id: sosId, ticket_no: sos.ticket_no, status: detail?.status, escalation_level: detail?.escalation_level, responder_action: action, responder_name: req.user!.full_name });
+    logAudit(companyId, req.user, "SOS_RESPONDED", "sos_alert", sosId, `Respons SOS: ${action}`);
+    res.json(detail);
+  });
+
+  app.post("/api/sos/:id/cancel", requireAuth, requirePermission("sos.trigger", "sos.respond"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
+    const canManage = izinPengguna(req, "sos.respond");
+    if (Number(sos.user_id) !== Number(req.user!.id) && !canManage) return res.status(403).json({ error: "Hanya pengirim atau admin yang dapat membatalkan SOS." });
+    const reason = String(req.body?.reason || "").trim(); if (reason.length < 3) return res.status(400).json({ error: "Alasan pembatalan wajib diisi." });
+    db.prepare(`UPDATE sos_alerts SET status='resolved', closure_status='false_alarm', cancel_reason=?, resolution_note=?, resolved_by_name=?, resolved_at=datetime('now'), closed_by_name=?, closed_at=datetime('now') WHERE id=? AND company_id=?`).run(reason, reason, req.user!.full_name, req.user!.full_name, sosId, companyId);
+    const detail = sosDetailPayload(companyId, sosId);
+    const recipientIds = (detail?.recipients || []).map((r: any) => Number(r.id));
+    broadcastToUsers([...recipientIds, Number(sos.user_id)], "sos:updated", { ...detail, cancelled: true });
+    broadcastToCompany(companyId, "sos:updated", { id: sosId, status: "resolved", closure_status: "false_alarm", ticket_no: sos.ticket_no });
+    logAudit(companyId, req.user, "SOS_CANCELLED", "sos_alert", sosId, `SOS dibatalkan: ${reason}`);
+    res.json(detail);
+  });
+
+  app.post("/api/sos/:id/evidence", requireAuth, requirePermission("sos.trigger","sos.respond"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
+    const isSender = Number(sos.user_id) === Number(req.user!.id);
+    const canManage = izinPengguna(req, "sos.respond");
+    if (!isSender && !canManage) return res.status(403).json({ error: "Tidak berhak mengunggah bukti SOS ini." });
+    const { evidencePhotoUrl, evidenceAudioUrl, note } = req.body ?? {};
+    const nextPhoto = typeof evidencePhotoUrl === "string" && evidencePhotoUrl.startsWith("/uploads/") ? evidencePhotoUrl : (sos.evidence_photo_url || null);
+    const nextAudio = typeof evidenceAudioUrl === "string" && evidenceAudioUrl.startsWith("/uploads/") ? evidenceAudioUrl : (sos.evidence_audio_url || null);
+    const nextNote = typeof note === "string" && note.trim() ? String(note).slice(0, 1000) : (sos.note || "");
+    db.prepare("UPDATE sos_alerts SET evidence_photo_url=?, evidence_audio_url=?, note=? WHERE id=?").run(nextPhoto, nextAudio, nextNote, sosId);
+    const detail = sosDetailPayload(companyId, sosId);
+    if (detail) {
+      // listSosRecipients memberi alias kolomnya menjadi "id"; memakai
+      // r.user_id di sini menghasilkan NaN dan broadcastToUsers membuang
+      // seluruh penerima, sehingga bukti baru tidak pernah sampai.
+      const targetUserIds = listSosRecipients(sosId).map((r: any) => Number(r.id));
+      broadcastToUsers(targetUserIds, "sos:updated", detail);
+      broadcastToCompany(companyId, "sos:updated", { id: sosId, status: sos.status, event: "evidence", detail });
+    }
+    res.json({ ok: true, evidence_photo_url: nextPhoto, evidence_audio_url: nextAudio, detail });
+  });
+
+  app.post("/api/sos/:id/close", requireAuth, requirePermission("sos.respond", "sos.trigger"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
+    const canManage = izinPengguna(req, "sos.respond");
+    const isSender = Number(sos.user_id) === Number(req.user!.id);
+    if (!isSender && !canManage) return res.status(403).json({ error: "Hanya pengirim, responder, atau admin yang dapat menutup SOS." });
+    const closureStatus = String(req.body?.closureStatus || "handled");
+    const allowed = ["handled", "false_alarm", "forwarded_police", "forwarded_fire", "forwarded_medical"];
+    if (!allowed.includes(closureStatus)) return res.status(400).json({ error: "Status akhir SOS tidak valid." });
+    const note = String(req.body?.note || req.body?.resolutionNote || "").trim();
+    const evidencePhotoUrl = typeof req.body?.evidencePhotoUrl === "string" ? req.body.evidencePhotoUrl : null;
+    db.prepare(`UPDATE sos_alerts SET status='resolved', closure_status=?, resolution_note=?, resolved_by_name=?, resolved_at=datetime('now'), closed_by_name=?, closed_at=datetime('now'), evidence_photo_url=COALESCE(?, evidence_photo_url) WHERE id=? AND company_id=?`).run(closureStatus, note || null, req.user!.full_name, req.user!.full_name, evidencePhotoUrl, sosId, companyId);
+    db.prepare(`INSERT INTO sos_responders (company_id, sos_id, user_id, user_name, user_role, action, note, response_seconds) VALUES (?, ?, ?, ?, ?, 'selesai', ?, ?)`).run(companyId, sosId, req.user!.id, req.user!.full_name, req.user!.role, note || closureStatus, sosResponseSeconds(sos.created_at));
+    const detail = sosDetailPayload(companyId, sosId);
+    const recipientIds = (detail?.recipients || []).map((r: any) => Number(r.id));
+    broadcastToUsers([...recipientIds, Number(sos.user_id)], "sos:updated", detail);
+    broadcastToCompany(companyId, "sos:updated", { id: sosId, status: "resolved", closure_status: closureStatus, ticket_no: sos.ticket_no });
+    logAudit(companyId, req.user, "SOS_CLOSED", "sos_alert", sosId, `SOS ditutup: ${closureStatus}. ${note}`);
+    res.json(detail);
   });
 
   app.patch(
@@ -2221,54 +2774,33 @@ async function startServer() {
     requireAuth,
     requirePermission("sos.respond"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req);
-      const sosId = Number(req.params.id);
+      const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
       const { status, resolutionNote } = req.body || {};
-      if (!["acknowledged", "en_route", "resolved"].includes(status)) {
-        return res.status(400).json({ error: "Status SOS tidak valid." });
+      if (!["acknowledged", "en_route", "resolved"].includes(status)) return res.status(400).json({ error: "Status SOS tidak valid." });
+      if (status === "resolved") {
+        const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
+        db.prepare(`UPDATE sos_alerts SET status='resolved', closure_status=COALESCE(closure_status,'handled'), resolution_note=?, resolved_by_name=?, resolved_at=datetime('now'), closed_by_name=?, closed_at=datetime('now') WHERE id=? AND company_id=?`).run(String(resolutionNote || "Situasi aman terkendali"), req.user!.full_name, req.user!.full_name, sosId, companyId);
+        db.prepare(`INSERT INTO sos_responders (company_id, sos_id, user_id, user_name, user_role, action, note, response_seconds) VALUES (?, ?, ?, ?, ?, 'selesai', ?, ?)`).run(companyId, sosId, req.user!.id, req.user!.full_name, req.user!.role, String(resolutionNote || "Situasi aman terkendali"), sosResponseSeconds(sos.created_at));
+        const detail = sosDetailPayload(companyId, sosId);
+        const recipientIds = (detail?.recipients || []).map((r: any) => Number(r.id));
+        broadcastToUsers([...recipientIds, Number(sos.user_id)], "sos:updated", detail);
+        broadcastToCompany(companyId, "sos:updated", { id: sosId, ticket_no: sos.ticket_no, status: 'resolved' });
+        logAudit(companyId, req.user, "SOS_RESOLVED", "sos_alert", sosId, `Status SOS diperbarui menjadi resolved`);
+        return res.json(detail);
       }
-
-      if (status === "acknowledged" || status === "en_route") {
-        db.prepare(
-          `UPDATE sos_alerts
-           SET status = ?, acknowledged_by_name = COALESCE(acknowledged_by_name, ?),
-               acknowledged_at = COALESCE(acknowledged_at, datetime('now'))
-           WHERE id = ? AND company_id = ?`,
-        ).run(status, req.user!.full_name, sosId, companyId);
-      } else {
-        db.prepare(
-          `UPDATE sos_alerts
-           SET status = 'resolved', resolved_by_name = ?, resolved_at = datetime('now'),
-               resolution_note = ?
-           WHERE id = ? AND company_id = ?`,
-        ).run(
-          req.user!.full_name,
-          String(resolutionNote || "Situasi aman terkendali"),
-          sosId,
-          companyId,
-        );
-      }
-
-      const updated = db
-        .prepare(
-          `SELECT sa.*, u.full_name as guard_name, s.name as site_name
-           FROM sos_alerts sa
-           JOIN users u ON u.id = sa.user_id
-           JOIN sites s ON s.id = sa.site_id
-           WHERE sa.id = ?`,
-        )
-        .get(sosId);
-
-      logAudit(
-        companyId,
-        req.user,
-        `SOS_${String(status).toUpperCase()}`,
-        "sos_alert",
-        sosId,
-        `Status SOS diperbarui menjadi ${status}`,
-      );
-      broadcastToCompany(companyId, "sos:updated", updated);
-      res.json(updated);
+      const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
+      const action = status === "en_route" ? "menuju" : "melihat";
+      const recipient = db.prepare(`SELECT 1 FROM sos_recipients WHERE sos_id = ? AND user_id = ?`).get(sosId, req.user!.id);
+      if (!recipient && Number(sos.user_id) !== Number(req.user!.id)) db.prepare(`INSERT OR IGNORE INTO sos_recipients (company_id, sos_id, user_id, user_name, user_role, site_id, reason, escalation_level, was_online) VALUES (?, ?, ?, ?, ?, ?, 'admin_pt', ?, 1)`).run(companyId, sosId, req.user!.id, req.user!.full_name, req.user!.role, req.user!.site_id ?? null, Number(sos.escalation_level || 1));
+      db.prepare(`INSERT INTO sos_responders (company_id, sos_id, user_id, user_name, user_role, action, note, response_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(companyId, sosId, req.user!.id, req.user!.full_name, req.user!.role, action, null, sosResponseSeconds(sos.created_at));
+      if (!sos.first_response_at) db.prepare(`UPDATE sos_alerts SET first_response_at = datetime('now') WHERE id = ? AND company_id = ?`).run(sosId, companyId);
+      db.prepare(`UPDATE sos_alerts SET status = ?, acknowledged_by_name = COALESCE(acknowledged_by_name, ?), acknowledged_at = COALESCE(acknowledged_at, datetime('now')) WHERE id = ? AND company_id = ?`).run(status, req.user!.full_name, sosId, companyId);
+      const detail = sosDetailPayload(companyId, sosId);
+      const recipientIds = (detail?.recipients || []).map((r: any) => Number(r.id));
+      broadcastToUsers([...recipientIds, Number(sos.user_id)], "sos:updated", { ...detail, responder_action: action, responder_name: req.user!.full_name });
+      broadcastToCompany(companyId, "sos:updated", { id: sosId, ticket_no: sos.ticket_no, status, responder_action: action, responder_name: req.user!.full_name });
+      logAudit(companyId, req.user, `SOS_${String(status).toUpperCase()}`, "sos_alert", sosId, `Status SOS diperbarui menjadi ${status}`);
+      return res.json(detail);
     },
   );
 
@@ -2430,20 +2962,41 @@ async function startServer() {
         if (!match) return null;
         return Number(match[1]) * 60 + Number(match[2]);
       };
-      const roster = db
-        .prepare(
-          `SELECT sh.start_time, sh.end_time
-             FROM shift_rosters sr
-             JOIN shifts sh ON sh.id = sr.shift_id
-            WHERE sr.user_id = ? AND sr.roster_date = ?`,
-        )
-        .get(row.user_id, row.attendance_date) as
-        | { start_time: string; end_time: string }
-        | undefined;
+      // Modul 3 — jam acuan diambil dari SNAPSHOT shift yang dibekukan saat
+      // absen masuk. Membaca ulang dari master shift akan membuat laporan
+      // keterlambatan bulan lalu berubah setiap admin memperbaiki jam shift.
+      // Absensi lama yang belum punya snapshot jatuh ke roster tanggal itu.
+      const roster =
+        row.shift_start_time && row.shift_end_time
+          ? {
+              name: String(row.shift_name || ""),
+              start_time: String(row.shift_start_time),
+              end_time: String(row.shift_end_time),
+            }
+          : (db
+              .prepare(
+                `SELECT sh.name, sh.start_time, sh.end_time
+                   FROM shift_rosters sr
+                   JOIN shifts sh ON sh.id = sr.shift_id
+                  WHERE sr.user_id = ? AND sr.roster_date = ?`,
+              )
+              .get(row.user_id, row.attendance_date) as
+              | { name: string; start_time: string; end_time: string }
+              | undefined);
+
       const startMin = roster ? parseHm(roster.start_time) : null;
       const endMin = roster ? parseHm(roster.end_time) : null;
+      // Keterlambatan yang DIHITUNG server saat absen masuk lebih dipercaya:
+      // ia sudah memperhitungkan toleransi dan shift lintas tengah malam.
+      const minutesLateTersimpan =
+        row.minutes_late === null || row.minutes_late === undefined
+          ? null
+          : Number(row.minutes_late);
       const minutesLate =
-        start != null && startMin != null ? Math.max(0, localMinutes(start) - startMin) : null;
+        minutesLateTersimpan ??
+        (start != null && startMin != null
+          ? Math.max(0, localMinutes(start) - startMin)
+          : null);
       const earlyLeaveMinutes =
         end != null && endMin != null ? Math.max(0, endMin - localMinutes(end)) : null;
 
@@ -2453,6 +3006,11 @@ async function startServer() {
         work_duration_minutes: workDurationMinutes,
         minutes_late: minutesLate,
         early_leave_minutes: earlyLeaveMinutes,
+        // Modul 1.4 — teks notifikasi "Sedang bertugas" di APK memakai nama
+        // shift & jamnya. Dikirim dari server supaya aplikasi tidak menebak.
+        shift_name: row.shift_name ?? roster?.name ?? null,
+        shift_start_time: roster?.start_time ?? null,
+        shift_end_time: roster?.end_time ?? null,
       };
     });
 
@@ -2548,6 +3106,9 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
           geofence_radius_m: number;
           name: string;
           location_source?: string | null;
+          // Modul 3: zona waktu lokasi dipakai menilai keterlambatan, supaya
+          // lokasi WITA/WIT tidak dihitung dengan jam Jakarta.
+          timezone?: string | null;
         }
       | undefined;
     if (!site) return res.status(404).json({ error: "Site tidak ditemukan." });
@@ -2638,16 +3199,33 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
       });
     }
 
-    const nowHour = jakartaHour();
-    const status = nowHour > 8 && nowHour < 13 ? "terlambat" : "hadir";
+    // Modul 3 — shift WAJIB dipilih, dan statusnya dihitung terhadap jam shift
+    // yang berlaku pada tanggal ini. Sebelumnya status ditentukan satu baris
+    // `nowHour > 8 && nowHour < 13`, yang menganggap semua orang shift pagi:
+    // petugas shift malam yang terlambat 2 jam tetap tercatat "hadir".
+    const pilihan = absensiShift.validasiPilihanShift({
+      companyId,
+      siteId: sid,
+      userId: req.user!.id,
+      zona: zonaLokasi(site.timezone),
+      shiftId: req.body?.shiftId,
+    });
+    if (!pilihan.ok) {
+      return res.status(pilihan.status).json({ error: pilihan.pesan, code: pilihan.kode });
+    }
+    const status = pilihan.status;
 
     const result = db
       .prepare(
         `INSERT INTO attendance_logs
           (company_id, site_id, user_id, attendance_date, status, check_in_at,
            lat, lng, accuracy_m, location_source, distance_m, liveness_score,
-           face_match_score, is_geofence_valid, is_mock_location, is_rooted_device, selfie_url, type)
-         VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, 'device_gps', ?, ?, ?, ?, 0, 0, ?, 'check_in')`,
+           face_match_score, is_geofence_valid, is_mock_location, is_rooted_device, selfie_url, type,
+           shift_id, shift_code, shift_name, shift_start_time, shift_end_time,
+           shift_break_minutes, shift_crosses_midnight, shift_wage_multiplier,
+           late_tolerance_minutes, minutes_late, shift_source)
+         VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, 'device_gps', ?, ?, ?, ?, 0, 0, ?, 'check_in',
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         companyId,
@@ -2663,6 +3241,20 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
         verifiedFaceScore,
         isGeofenceValid,
         selfieUrl ? String(selfieUrl) : null,
+        // Salinan shift: jam yang dipakai menilai keterlambatan ini DIBEKUKAN,
+        // supaya perubahan jam shift nanti tidak mengubah absensi yang sudah
+        // tercatat.
+        pilihan.shift.id,
+        pilihan.shift.code,
+        pilihan.shift.name,
+        pilihan.shift.startTime,
+        pilihan.shift.endTime,
+        pilihan.shift.breakMinutes,
+        pilihan.shift.crossesMidnight,
+        pilihan.shift.wageMultiplier,
+        pilihan.toleransiMenit,
+        pilihan.minutesLate,
+        pilihan.sumber === "jadwal" ? "jadwal" : "dipilih",
       );
 
     // Simpan posisi awal tepat setelah absen masuk agar petugas langsung
@@ -2706,7 +3298,9 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
       "ATTENDANCE_CHECK_IN",
       "attendance",
       Number(result.lastInsertRowid),
-      `Check-in GPS di ${site.name} (${hasSiteGps ? `jarak ${distanceM}m` : "titik site belum di-GPS"}, akurasi ${location.accuracyM ?? "-"}m)${enrolledNow ? " · biometrik wajah didaftarkan" : ""}`,
+      `Check-in GPS di ${site.name} · Shift ${pilihan.shift.code} ${pilihan.shift.startTime}–${pilihan.shift.endTime}` +
+        ` (${status}${pilihan.minutesLate > 0 ? `, terlambat ${pilihan.minutesLate} menit` : ""})` +
+        ` (${hasSiteGps ? `jarak ${distanceM}m` : "titik site belum di-GPS"}, akurasi ${location.accuracyM ?? "-"}m)${enrolledNow ? " · biometrik wajah didaftarkan" : ""}`,
     );
 
     res.status(201).json({
@@ -2714,8 +3308,21 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
       status,
       distanceM,
       isGeofenceValid: Boolean(isGeofenceValid),
+      // Modul 3 — dikembalikan agar aplikasi dapat menyalakan notifikasi
+      // "Sedang bertugas" dengan nama & jam shift yang benar (Modul 1.4).
+      shift: {
+        id: pilihan.shift.id,
+        kode: pilihan.shift.code,
+        nama: pilihan.shift.name,
+        jamMulai: pilihan.shift.startTime,
+        jamSelesai: pilihan.shift.endTime,
+      },
+      menitTerlambat: pilihan.minutesLate,
+      toleransiMenit: pilihan.toleransiMenit,
       warning:
-        !hasSiteGps
+        pilihan.minutesLate > 0
+          ? `Tercatat TERLAMBAT ${pilihan.minutesLate} menit dari shift ${pilihan.shift.name} (${pilihan.shift.startTime}), toleransi ${pilihan.toleransiMenit} menit.`
+          : !hasSiteGps
           ? `Site ${site.name} belum memiliki titik GPS. Check-in tetap dicatat; minta admin menandai titik site dari perangkat.`
           : isGeofenceValid === 0
             ? `Lokasi Anda berada ${distanceM}m dari pusat ${site.name} (radius ${site.geofence_radius_m}m). Check-in tetap dicatat dengan status di luar geofence.`
@@ -2954,7 +3561,8 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
           location.lat,
           location.lng,
           location.accuracyM,
-          Number(radiusM) || 35,
+          // Radius default mengikuti pengaturan lokasi, bukan angka tetap di kode.
+          Number(radiusM) || checkpointSetting(companyId, Number(siteId)).radiusMeter,
           Number(sequenceOrder) || 1,
         );
       logAudit(
@@ -2976,7 +3584,12 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
     const items = Array.isArray(req.body?.logs) ? req.body.logs : [req.body];
-    const results: Array<{ idempotencyKey: string; status: string; inserted: boolean }> = [];
+    const results: Array<{
+      idempotencyKey: string;
+      status: string;
+      inserted: boolean;
+      tungguDetik?: number;
+    }> = [];
 
     for (const item of items) {
       if (!item?.checkpointId || !item?.idempotencyKey) continue;
@@ -3046,9 +3659,94 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
         });
         continue;
       }
+      const aturan = checkpointSetting(companyId, cp.site_id);
+
+      /*
+        Jeda scan ulang (anti ganda): checkpoint yang sama tidak boleh dicatat
+        dua kali dalam jeda yang ditentukan admin. Ini BUKAN sama dengan
+        idempotency_key — kunci itu hanya menangkap pengiriman ulang permintaan
+        yang sama, sedangkan ini menangkap petugas yang memindai QR yang sama
+        dua kali supaya laporannya terlihat penuh.
+
+        Dihitung dengan waktu SERVER (julianday), bukan jam HP, karena jam HP
+        bisa diubah petugas.
+      */
+      if (aturan.jedaScanUlangDetik > 0) {
+        const terakhir = db
+          .prepare(
+            `SELECT scanned_at,
+                    CAST((julianday('now') - julianday(scanned_at)) * 86400 AS INTEGER) AS detik
+               FROM patrol_logs
+              WHERE company_id = ? AND user_id = ? AND checkpoint_id = ?
+                AND status IN ('on_time','late','out_of_radius')
+              ORDER BY id DESC LIMIT 1`,
+          )
+          .get(companyId, req.user!.id, cp.id) as { detik: number | null } | undefined;
+        const lewat = Number(terakhir?.detik);
+        if (Number.isFinite(lewat) && lewat >= 0 && lewat < aturan.jedaScanUlangDetik) {
+          results.push({
+            idempotencyKey: String(item.idempotencyKey),
+            status: "too_soon",
+            inserted: false,
+            tungguDetik: aturan.jedaScanUlangDetik - lewat,
+          });
+          continue;
+        }
+      }
+
+      // Kewajiban foto & catatan ditegakkan di SERVER, bukan hanya disembunyikan
+      // tombolnya di aplikasi. Aplikasi versi lama atau permintaan buatan
+      // tangan tidak boleh bisa melewatinya.
+      if (aturan.wajibFotoArea && !item.photoUrl) {
+        results.push({
+          idempotencyKey: String(item.idempotencyKey),
+          status: "photo_required",
+          inserted: false,
+        });
+        continue;
+      }
+      if (aturan.wajibSelfie && !item.selfieUrl && !item.photoUrl) {
+        results.push({
+          idempotencyKey: String(item.idempotencyKey),
+          status: "selfie_required",
+          inserted: false,
+        });
+        continue;
+      }
+      if (aturan.wajibCatatan && !String(item.notes || "").trim()) {
+        results.push({
+          idempotencyKey: String(item.idempotencyKey),
+          status: "notes_required",
+          inserted: false,
+        });
+        continue;
+      }
+
+      /*
+        Scan offline: bila admin mematikannya, hasil scan yang tertunda tidak
+        boleh diterima. Dikenali dari penanda yang dikirim aplikasi DAN dari
+        selisih waktu scan terhadap waktu server, supaya aplikasi lama yang
+        tidak mengirim penanda pun tetap tertangkap.
+      */
+      if (!aturan.izinkanOffline) {
+        const scanMs = Date.parse(String(item.scannedAt || "").replace(" ", "T") + "Z");
+        const tertunda =
+          Boolean(item.offline) ||
+          (Number.isFinite(scanMs) && Date.now() - scanMs > 120_000);
+        if (tertunda) {
+          results.push({
+            idempotencyKey: String(item.idempotencyKey),
+            status: "offline_disabled",
+            inserted: false,
+          });
+          continue;
+        }
+      }
+
+      const radius = radiusCheckpoint(cp, companyId, cp.site_id);
       const dist = haversineMeters(location.lat, location.lng, cp.lat, cp.lng);
       const status =
-        dist > cp.radius_m ? "out_of_radius" : item.isLate ? "late" : "on_time";
+        dist > radius ? "out_of_radius" : item.isLate ? "late" : "on_time";
 
       db.prepare(
         `INSERT INTO patrol_logs
@@ -3767,8 +4465,20 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
 
       const summary = { created: 0, updated: 0, removed: 0, skipped: 0, locked: 0 };
       const findShift = db.prepare(`SELECT id FROM shifts WHERE company_id = ? AND code = ?`);
+      // Modul 2: shift yang dibuat lewat jadwal berpola juga harus lengkap
+      // (ditandai lintas tengah malam, aktif, dan punya versi jam), kalau tidak
+      // absensi pada shift itu tidak menemukan jam yang berlaku.
       const insertShift = db.prepare(
-        `INSERT INTO shifts (company_id, code, name, start_time, end_time, max_hours) VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO shifts (company_id, code, name, start_time, end_time, max_hours,
+                             crosses_midnight, is_active, created_at, updated_at, updated_by_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), datetime('now'), ?)`,
+      );
+      const insertShiftVersion = db.prepare(
+        `INSERT INTO shift_versions
+           (company_id, shift_id, effective_from, start_time, end_time, max_hours,
+            break_minutes, crosses_midnight, wage_multiplier, created_by_name)
+         VALUES (?, ?, '1970-01-01', ?, ?, ?, 0, ?, 1.0, ?)
+         ON CONFLICT(shift_id, effective_from) DO NOTHING`,
       );
       const findRoster = db.prepare(
         `SELECT id, shift_id, site_id FROM shift_rosters WHERE user_id = ? AND roster_date = ?`,
@@ -3784,12 +4494,33 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
         const shiftIds = new Map<string, number>();
         for (const [code, def] of defs) {
           const found = findShift.get(companyId, code) as { id: number } | undefined;
-          shiftIds.set(
-            code,
-            found
-              ? found.id
-              : Number(insertShift.run(companyId, code, def.name, def.start, def.end, def.hours).lastInsertRowid),
+          const lintasTengahMalam = melewatiTengahMalam(def.start, def.end) ? 1 : 0;
+          const shiftId = found
+            ? found.id
+            : Number(
+                insertShift.run(
+                  companyId,
+                  code,
+                  def.name,
+                  def.start,
+                  def.end,
+                  def.hours,
+                  lintasTengahMalam,
+                  req.user!.full_name,
+                ).lastInsertRowid,
+              );
+          // Versi jam dipastikan ada untuk shift baru MAUPUN shift lama yang
+          // belum punya (mis. dibuat sebelum Modul 2).
+          insertShiftVersion.run(
+            companyId,
+            shiftId,
+            def.start,
+            def.end,
+            def.hours,
+            lintasTengahMalam,
+            req.user!.full_name,
           );
+          shiftIds.set(code, shiftId);
         }
         for (const entry of entries) {
           const userId = Number(entry.userId);
@@ -4348,37 +5079,209 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     },
   );
 
-  // ==================== PAYROLL V2 (SPEC) ====================
-  app.get("/api/payroll/v2/settings", requireAuth, requirePermission("payroll.manage"), (req, res) => {
-    const row = db.prepare("SELECT * FROM payroll_settings ORDER BY id ASC LIMIT 1").get();
+  // ==================== PAYROLL V2 (SPEC) / MODUL 9 ====================
+  function terbilangRupiah(n: number): string {
+    const x = Math.max(0, Math.floor(Math.abs(Number(n) || 0)));
+    const angka = ["", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "sebelas"];
+    const toWords = (v: number): string => {
+      if (v < 12) return angka[v] || "";
+      if (v < 20) return toWords(v - 10) + " belas";
+      if (v < 100) return (toWords(Math.floor(v / 10)) + " puluh " + toWords(v % 10)).trim();
+      if (v < 200) return ("seratus " + toWords(v - 100)).trim();
+      if (v < 1000) return (toWords(Math.floor(v / 100)) + " ratus " + toWords(v % 100)).trim();
+      if (v < 2000) return ("seribu " + toWords(v - 1000)).trim();
+      if (v < 1000000) return (toWords(Math.floor(v / 1000)) + " ribu " + toWords(v % 1000)).trim();
+      if (v < 1000000000) return (toWords(Math.floor(v / 1000000)) + " juta " + toWords(v % 1000000)).trim();
+      if (v < 1000000000000) return (toWords(Math.floor(v / 1000000000)) + " miliar " + toWords(v % 1000000000)).trim();
+      return String(v);
+    };
+    return (toWords(x).replace(/\s+/g, " ").trim() || "nol") + " rupiah";
+  }
+
+  function getPayrollSettingsRow(companyId: number): any {
+    return (db.prepare("SELECT * FROM payroll_settings WHERE company_id = ? ORDER BY id ASC LIMIT 1").get(companyId) as any) || {};
+  }
+
+  function loadKomponenForUser(companyId: number, userId: number, siteId: number | null, jabatan: string): Komponen[] {
+    const rows = db.prepare(
+      "SELECT k.*, o.nilai AS override_nilai, o.aktif AS override_aktif " +
+      "FROM payroll_komponen k LEFT JOIN payroll_komponen_karyawan o ON o.komponen_id = k.id AND o.user_id = ? " +
+      "WHERE k.company_id = ? AND k.aktif = 1 ORDER BY k.urutan ASC, k.id ASC"
+    ).all(userId, companyId) as any[];
+    const out: Komponen[] = [];
+    for (const r of rows as any[]) {
+      if (r.override_aktif === 0) continue;
+      const berlaku = String(r.berlaku_untuk || "SEMUA");
+      if (berlaku === "JABATAN" && r.berlaku_jabatan && String(r.berlaku_jabatan) !== String(jabatan)) continue;
+      if (berlaku === "LOKASI" && r.berlaku_site_id && Number(r.berlaku_site_id) !== Number(siteId || 0)) continue;
+      out.push({
+        id: Number(r.id), kode: String(r.kode), nama: String(r.nama), tipe: r.tipe, metode: String(r.metode),
+        nilai: r.override_nilai != null ? Number(r.override_nilai) : Number(r.nilai || 0),
+        dasar: r.dasar ?? null, batas_upah: r.batas_upah != null ? Number(r.batas_upah) : null,
+        pemicu: r.pemicu ?? null, ambang: r.ambang != null ? Number(r.ambang) : null, urutan: Number(r.urutan || 0),
+      });
+    }
+    return out;
+  }
+
+  function ptkpToTerCategory(ptkpStatus: string) {
+    const s = String(ptkpStatus || 'TK/0').toUpperCase().replace(/\\s/g,'');
+    if (['TK/0','TK/1','K/0'].includes(s)) return 'A';
+    if (['TK/2','TK/3','K/1','K/2'].includes(s)) return 'B';
+    return 'C';
+  }
+  function pph21TerFor(gross: number, ptkpStatus: string) {
+    try {
+      const cat = ptkpToTerCategory(ptkpStatus);
+      const row = db.prepare(
+        "SELECT rate_percent FROM tax_ter_configs WHERE ter_category=? AND ? >= min_gross AND ? <= max_gross ORDER BY min_gross DESC LIMIT 1"
+      ).get(cat, gross, gross) as any;
+      const rate = Number((row as any)?.rate_percent || 0);
+      return Math.round(gross * (rate / 100));
+    } catch { return 0; }
+  }
+
+  function buildRekap(companyId: number, userId: number, _bulan: string, _tahun: number, cutoffMulai: string, cutoffSelesai: string) {
+    const logs = db.prepare(
+      "SELECT status, check_in_at, check_out_at, shift_code, shift_name FROM attendance_logs " +
+      "WHERE company_id = ? AND user_id = ? AND attendance_date >= ? AND attendance_date <= ?"
+    ).all(companyId, userId, cutoffMulai, cutoffSelesai) as any[];
+    let hari_hadir=0, hari_tidak_hadir=0, kali_terlambat=0, kali_pulang_cepat=0, kali_lupa_absen=0;
+    let jam_lembur_terbobot=0, kali_shift_malam=0;
+    for (const l of logs as any[]) {
+      const st = String((l as any).status || "").toLowerCase();
+      const isHadir = !!(l as any).check_in_at && !st.includes("tidak hadir") && st !== "absent" && st !== "alpha" && st !== "alpa";
+      if (isHadir) hari_hadir += 1; else hari_tidak_hadir += 1;
+      if (st.includes("telat") || st.includes("terlambat") || st === "late") kali_terlambat += 1;
+      if (st.includes("pulang cepat") || st.includes("early")) kali_pulang_cepat += 1;
+      if (st.includes("lupa")) kali_lupa_absen += 1;
+      const shiftText = (((l as any).shift_code || "") + " " + ((l as any).shift_name || "")).toLowerCase();
+      if (shiftText.includes("malam") || shiftText.includes("night")) kali_shift_malam += 1;
+      if ((l as any).check_in_at && (l as any).check_out_at) {
+        const ms = new Date((l as any).check_out_at).getTime() - new Date((l as any).check_in_at).getTime();
+        const hours = ms / (1000 * 60 * 60);
+        if (hours > 8) jam_lembur_terbobot += (hours - 8);
+      }
+    }
+    let hari_cuti=0, hari_izin=0, hari_sakit=0, kali_izin_setengah_hari=0, kali_izin_tengah_jam=0;
+    try {
+      const leaves = db.prepare(
+        "SELECT leave_type, start_date, end_date FROM leave_requests WHERE company_id = ? AND user_id = ? " +
+        "AND status IN ('approved','disetujui') AND NOT (end_date < ? OR start_date > ?)"
+      ).all(companyId, userId, cutoffMulai, cutoffSelesai);
+      for (const lv of leaves) {
+        const t = String((lv as any).leave_type || "").toLowerCase();
+        const a = new Date((lv as any).start_date + "T00:00:00Z").getTime();
+        const b = new Date((lv as any).end_date + "T00:00:00Z").getTime();
+        const days = Math.max(1, Math.round((b - a) / 86400000) + 1);
+        if (t.includes("cuti")) hari_cuti += days;
+        else if (t.includes("sakit")) hari_sakit += days;
+        else if (t.includes("setengah")) { hari_izin += days; kali_izin_setengah_hari += days; }
+        else if (t.includes("tengah")) { hari_izin += days; kali_izin_tengah_jam += days; }
+        else hari_izin += days;
+      }
+    } catch {}
+    let persen_checkpoint = 0;
+    try {
+      const pr = db.prepare(
+        "SELECT COUNT(*) as total, SUM(CASE WHEN status='on_time' OR status='completed' OR status='valid' THEN 1 ELSE 0 END) as ok " +
+        "FROM patrol_logs WHERE company_id = ? AND user_id = ? AND scanned_at >= ? AND scanned_at <= ?"
+      ).get(companyId, userId, cutoffMulai + " 00:00:00", cutoffSelesai + " 23:59:59") as any;
+      const total = Number((pr as any)?.total || 0); const ok = Number((pr as any)?.ok || 0);
+      persen_checkpoint = total > 0 ? (ok / total) * 100 : 0;
+    } catch {}
+    return { hari_hadir, hari_tidak_hadir, hari_cuti, hari_izin, hari_sakit, kali_terlambat, kali_pulang_cepat, kali_lupa_absen,
+      kali_izin_setengah_hari, kali_izin_tengah_jam, kali_shift_malam,
+      jam_lembur_terbobot: Math.round(jam_lembur_terbobot * 100) / 100, persen_checkpoint: Math.round(persen_checkpoint * 100) / 100 };
+  }
+
+  function computeAndStoreSlip(opts: any) {
+    const { companyId, periodId, userId, siteId, jabatan, mg, settings, bulan, tahun, cutoffMulai, cutoffSelesai } = opts;
+    const rekap = buildRekap(companyId, userId, bulan, tahun, cutoffMulai, cutoffSelesai);
+    const dasar = { gaji_pokok: Number(mg.gaji_pokok||0), tunjangan_jabatan: Number(mg.tunjangan_jabatan||0), tunjangan_parkir: Number(mg.tunjangan_parkir||0), uang_makan_per_hari: Number(mg.uang_makan_per_hari||0), tarif_lembur_per_jam: Number(mg.tarif_lembur_per_jam||0) };
+    const aturan = { pembagi_lembur: Number(settings?.pembagi_lembur||173), pembulatan_rupiah: Number(settings?.pembulatan_rupiah||1), hari_kerja_standar: Number(settings?.hari_kerja_standar||26) };
+    const komponen = loadKomponenForUser(companyId, userId, siteId, jabatan);
+    // PPh21 support (NONAKTIF / NOMINAL MANUAL / OTOMATIS TER)
+    const manualValues: Record<string, number> = {};
+    const pphMode = String((settings as any)?.pph21_mode || 'NONAKTIF').toUpperCase();
+    const pphKom = komponen.find(k => /pph\s*21|pph21/i.test(k.nama || k.kode));
+    if (pphKom && pphMode === 'OTOMATIS_TER') {
+      const gross = dasar.gaji_pokok + dasar.tunjangan_jabatan + dasar.tunjangan_parkir + (dasar.uang_makan_per_hari * rekap.hari_hadir);
+      const ptkp = String((mg as any).ptkp_status || (opts as any).ptkp_status || 'TK/0');
+      manualValues[pphKom.kode] = pph21TerFor(gross, ptkp);
+    }
+    const hasil = hitungSlip(komponen, dasar, rekap, aturan, manualValues);
+    const gajiAbsen = (hasil.baris.find(b=>b.kode==="UANG_MAKAN")?.jumlah) ?? Math.min(dasar.gaji_pokok, Math.round((rekap.hari_hadir / Math.max(1, aturan.hari_kerja_standar)) * dasar.gaji_pokok));
+    const lemburRow = hasil.baris.find(b=>b.metode==="LEMBUR");
+    const potBpjs = hasil.baris.filter(b=>b.tipe==="POTONGAN" && /bpjs/i.test(b.nama)).reduce((s,b)=>s+b.jumlah,0);
+    const tunjProg = hasil.baris.find(b=>/tunjangan progresif/i.test(b.nama))?.jumlah ?? 0;
+    let lokasi_tugas = "";
+    try {
+      const locs = db.prepare(
+        "SELECT s.name, COUNT(*) as c FROM attendance_logs a LEFT JOIN sites s ON s.id=a.site_id " +
+        "WHERE a.company_id=? AND a.user_id=? AND a.attendance_date>=? AND a.attendance_date<=? AND a.site_id IS NOT NULL GROUP BY a.site_id ORDER BY c DESC"
+      ).all(companyId, userId, cutoffMulai, cutoffSelesai) as any[];
+      if (locs.length === 1) lokasi_tugas = String((locs[0] as any)?.name || "");
+      else if ((locs as any[]).length > 1) lokasi_tugas = (locs as any[]).map((x:any)=>String((x as any).name || "")).filter(Boolean).join(", ");
+    } catch {}
+    let potonganKasbon = 0;
+    try {
+      const kasbon = db.prepare(
+        "SELECT remaining_balance, amount, installments, approved_amount, approved_installments FROM cash_advances " +
+        "WHERE company_id = ? AND user_id = ? AND status = 'approved' AND remaining_balance > 0 ORDER BY id ASC LIMIT 1"
+      ).get(companyId, userId) as any;
+      if (kasbon) potonganKasbon = Math.min(Number((kasbon as any).remaining_balance||0), Math.round(Number((kasbon as any).approved_amount || (kasbon as any).amount || 0) / Math.max(1, Number((kasbon as any).approved_installments || (kasbon as any).installments || 1))));
+    } catch {}
+    const hasKasbonKomponen = hasil.baris.some((b:any)=>/kasbon/i.test(b.nama));
+    const totalPot = hasil.total_potongan + (hasKasbonKomponen ? 0 : potonganKasbon);
+    const totalThp = hasil.total_pendapatan - totalPot;
+    const info = db.prepare(
+      "INSERT INTO payroll_detail (payroll_id,user_id,total_hadir,gaji_absen,total_jam_lembur,nominal_lembur,tunjangan_progresif,potongan_bpjs,potongan_kasbon,total_thp," +
+      "hari_tidak_hadir,hari_cuti,hari_izin,hari_sakit,kali_terlambat,kali_pulang_cepat,kali_lupa_absen,kali_izin_setengah_hari,kali_izin_tengah_jam,kali_shift_malam," +
+      "jam_lembur_terbobot,persen_checkpoint,lokasi_tugas,total_pendapatan,total_potongan) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).run(periodId,userId,rekap.hari_hadir,Number(gajiAbsen||0),rekap.jam_lembur_terbobot,Number(lemburRow?.jumlah||0),Number(tunjProg||0),Number(potBpjs||0),Number(potonganKasbon||0),Number(totalThp||0),
+      rekap.hari_tidak_hadir,rekap.hari_cuti,rekap.hari_izin,rekap.hari_sakit,rekap.kali_terlambat,rekap.kali_pulang_cepat,rekap.kali_lupa_absen,rekap.kali_izin_setengah_hari,rekap.kali_izin_tengah_jam,rekap.kali_shift_malam,
+      rekap.jam_lembur_terbobot,rekap.persen_checkpoint,lokasi_tugas,hasil.total_pendapatan,totalPot);
+    const detailId = Number(info.lastInsertRowid);
+    const ins = db.prepare("INSERT OR REPLACE INTO payroll_slip_komponen (payroll_detail_id,komponen_id,kode,nama,tipe,metode,urutan,dasar_hitung,jumlah,diisi_manual) VALUES (?,?,?,?,?,?,?,?,?,?)");
+    for (const b of hasil.baris) { const kom = komponen.find(k=>k.kode===b.kode); ins.run(detailId, kom?.id ?? null, b.kode,b.nama,b.tipe,b.metode,b.urutan,b.dasar_hitung,b.jumlah,b.diisi_manual?1:0); }
+    if (!hasKasbonKomponen && potonganKasbon > 0) ins.run(detailId,null,"KASBON","Potongan Kasbon","POTONGAN","MANUAL",900,"Cicilan kasbon disetujui",potonganKasbon,1);
+    return { detailId, rekap, hasil, totalThp, total_pendapatan: hasil.total_pendapatan, total_potongan: totalPot, lokasi_tugas };
+  }
+
+  app.get("/api/payroll/v2/settings", requireAuth, requirePermission("payroll.manage", "payroll.view_all"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const row = getPayrollSettingsRow(companyId);
     res.json(row || {});
   });
 
-  app.put("/api/payroll/v2/settings", requireAuth, requirePermission("payroll.manage"), (req, res) => {
-    const {
-      hari_kerja_standar,
-      tarif_lembur_default,
-      persen_bpjs_kesehatan,
-      persen_bpjs_tk,
-      progresif_tier_1,
-      progresif_tier_2,
-      progresif_tier_3,
-      batas_maksimal_kasbon_persen,
-    } = req.body || {};
+  app.put("/api/payroll/v2/settings", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const b = req.body || {};
+    const cur = getPayrollSettingsRow(companyId);
     db.prepare(
       `UPDATE payroll_settings
        SET hari_kerja_standar = ?, tarif_lembur_default = ?, persen_bpjs_kesehatan = ?, persen_bpjs_tk = ?,
-           progresif_tier_1 = ?, progresif_tier_2 = ?, progresif_tier_3 = ?, batas_maksimal_kasbon_persen = ?
-       WHERE id = (SELECT id FROM payroll_settings ORDER BY id ASC LIMIT 1)`,
+           progresif_tier_1 = ?, progresif_tier_2 = ?, progresif_tier_3 = ?, batas_maksimal_kasbon_persen = ?,
+           cutoff_mulai_hari=?, cutoff_selesai_hari=?, pembagi_lembur=?, pembulatan_rupiah=?, pph21_mode=?,
+           updated_at=datetime('now'), updated_by_name=?
+       WHERE company_id = ?`,
     ).run(
-      Number(hari_kerja_standar) || 26,
-      Number(tarif_lembur_default) || 25000,
-      Number(persen_bpjs_kesehatan) || 1,
-      Number(persen_bpjs_tk) || 3,
-      Number(progresif_tier_1) || 0,
-      Number(progresif_tier_2) || 0,
-      Number(progresif_tier_3) || 0,
-      Number(batas_maksimal_kasbon_persen) || 40,
+      Number(b.hari_kerja_standar ?? cur.hari_kerja_standar ?? 26) || 26,
+      Number(b.tarif_lembur_default ?? cur.tarif_lembur_default ?? 25000) || 0,
+      Number(b.persen_bpjs_kesehatan ?? cur.persen_bpjs_kesehatan ?? 1),
+      Number(b.persen_bpjs_tk ?? cur.persen_bpjs_tk ?? 3),
+      Number(b.progresif_tier_1 ?? cur.progresif_tier_1 ?? 0),
+      Number(b.progresif_tier_2 ?? cur.progresif_tier_2 ?? 0),
+      Number(b.progresif_tier_3 ?? cur.progresif_tier_3 ?? 0),
+      Number(b.batas_maksimal_kasbon_persen ?? cur.batas_maksimal_kasbon_persen ?? 40),
+      Math.max(1, Math.min(28, Number(b.cutoff_mulai_hari ?? cur.cutoff_mulai_hari ?? 1) || 1)),
+      Math.max(0, Math.min(31, Number(b.cutoff_selesai_hari ?? cur.cutoff_selesai_hari ?? 0) || 0)),
+      Math.max(1, Number(b.pembagi_lembur ?? cur.pembagi_lembur ?? 173) || 173),
+      Math.max(1, Number(b.pembulatan_rupiah ?? cur.pembulatan_rupiah ?? 1) || 1),
+      String(b.pph21_mode ?? cur.pph21_mode ?? "NONAKTIF"),
+      req.user?.full_name || 'Admin',
+      companyId,
     );
     res.json({ ok: true });
   });
@@ -4460,7 +5363,7 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
 
       const totalHadir = logs.length;
       const telat = logs.filter((l) => {
-        const s = String(l.status || "").toLowerCase();
+        const s = String((l as any).status || "").toLowerCase();
         return s.includes("telat") || s.includes("terlambat") || s === "late";
       }).length;
       const alpa = totalHadir < standardDays;
@@ -4476,8 +5379,8 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
 
       let totalJamLembur = 0;
       for (const l of logs) {
-        if (l.check_in_at && l.check_out_at) {
-          const ms = new Date(l.check_out_at).getTime() - new Date(l.check_in_at).getTime();
+        if ((l as any).check_in_at && (l as any).check_out_at) {
+          const ms = new Date((l as any).check_out_at).getTime() - new Date((l as any).check_in_at).getTime();
           const hours = ms / (1000 * 60 * 60);
           if (hours > 8) totalJamLembur += hours - 8;
         }
@@ -4522,10 +5425,12 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     res.status(201).json({ id: periodId });
   });
 
-  app.get("/api/payroll/v2/periods", requireAuth, requirePermission("payroll.self", "payroll.view_all", "payroll.manage"), (req, res) => {
+  app.get("/api/payroll/v2/periods", requireAuth, requirePermission("payroll.self", "payroll.view_all", "payroll.manage"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAll = permissions["payroll.view_all"] === true || permissions["payroll.manage"] === true;
     const rows = db
-      .prepare("SELECT * FROM payroll_periode WHERE company_id = ? ORDER BY tahun DESC, bulan DESC")
+      .prepare(`SELECT * FROM payroll_periode WHERE company_id = ? ${canViewAll ? "" : "AND status = 'PUBLISHED'"} ORDER BY tahun DESC, bulan DESC, id DESC`)
       .all(companyId);
     res.json(rows);
   });
@@ -4533,28 +5438,33 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
   app.get("/api/payroll/v2/periods/:id/details", requireAuth, requirePermission("payroll.self", "payroll.view_all", "payroll.manage"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
-    const canViewAllSlips =
-      permissions["payroll.view_all"] === true || permissions["payroll.manage"] === true;
+    const canViewAllSlips = permissions["payroll.view_all"] === true || permissions["payroll.manage"] === true;
     const period = db
       .prepare("SELECT * FROM payroll_periode WHERE id = ? AND company_id = ?")
-      .get(Number(req.params.id), companyId);
-    if (!period) {
-      return res.status(404).json({ error: "Periode payroll tidak ditemukan." });
+      .get(Number(req.params.id), companyId) as any;
+    if (!period) return res.status(404).json({ error: "Periode payroll tidak ditemukan." });
+    if (!canViewAllSlips && period.status !== "PUBLISHED") {
+      return res.status(403).json({ error: "Slip gaji periode ini belum diterbitkan." });
     }
     const details = db
       .prepare(
-        `SELECT pd.*, u.full_name, mg.jabatan, mg.gaji_pokok, mg.ikut_bpjs
+        `SELECT pd.*, u.full_name, u.nik, u.join_date, mg.jabatan, mg.gaji_pokok, mg.ikut_bpjs, mg.tunjangan_jabatan, mg.tunjangan_parkir, mg.uang_makan_per_hari
          FROM payroll_detail pd
          JOIN users u ON u.id = pd.user_id
          LEFT JOIN master_gaji_karyawan mg ON mg.user_id = pd.user_id
          WHERE pd.payroll_id = ? AND u.company_id = ? ${canViewAllSlips ? "" : "AND pd.user_id = ?"}`,
       )
-      .all(
-        ...(canViewAllSlips
-          ? [Number(req.params.id), companyId]
-          : [Number(req.params.id), companyId, req.user!.id]),
-      );
-    res.json({ period, details });
+      .all(...(canViewAllSlips ? [Number(req.params.id), companyId] : [Number(req.params.id), companyId, req.user!.id]));
+    // attach slip components
+    const detailIds = (details as any[]).map(d=>d.id);
+    let compsByDetail: Record<number, any[]> = {};
+    if (detailIds.length) {
+      const placeholders = detailIds.map(()=>"?").join(",");
+      const comps = db.prepare(`SELECT * FROM payroll_slip_komponen WHERE payroll_detail_id IN (${placeholders}) ORDER BY urutan ASC, id ASC`).all(...detailIds) as any[];
+      for (const c of comps as any[]) { ((compsByDetail as any)[(c as any).payroll_detail_id] ||= []).push(c); }
+    }
+    const detailsWithComps = (details as any[]).map(d => ({ ...d, komponen: compsByDetail[d.id] || [] }));
+    res.json({ period, details: detailsWithComps });
   });
 
   app.put("/api/payroll/v2/details/:id", requireAuth, requirePermission("payroll.manage"), (req, res) => {
@@ -4580,17 +5490,16 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     res.json({ ok: true, warning: kasbon > batas ? "Kasbon melebihi 40% gaji pokok." : null });
   });
 
-  app.post("/api/payroll/v2/periods/:id/finalize", requireAuth, requirePermission("payroll.manage"), (req, res) => {
+  app.post("/api/payroll/v2/periods/:id/finalize", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const periodId = Number(req.params.id);
     const period = db
-      .prepare("SELECT id FROM payroll_periode WHERE id = ? AND company_id = ?")
-      .get(periodId, companyId);
-    if (!period) {
-      return res.status(404).json({ error: "Periode payroll tidak ditemukan." });
-    }
+      .prepare("SELECT id, status FROM payroll_periode WHERE id = ? AND company_id = ?")
+      .get(periodId, companyId) as any;
+    if (!period) return res.status(404).json({ error: "Periode payroll tidak ditemukan." });
+    if (period.status === "FINAL" || period.status === "PUBLISHED") return res.status(400).json({ error: "Periode sudah difinalisasi." });
     db.transaction(() => {
-      db.prepare("UPDATE payroll_periode SET status = 'FINAL' WHERE id = ?").run(periodId);
+      db.prepare("UPDATE payroll_periode SET status='FINAL', finalized_at=datetime('now'), finalized_by_name=? WHERE id=?").run(req.user?.full_name || 'Admin', periodId);
       // Kurangi saldo kasbon sesuai potongan yang masuk payroll.
       const rows = db
         .prepare(`SELECT user_id, potongan_kasbon FROM payroll_detail WHERE payroll_id = ? AND potongan_kasbon > 0`)
@@ -4611,9 +5520,123 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
         );
       }
     })();
+    logAudit(companyId, req.user!, "PAYROLL_FINALIZE", "payroll_periode", periodId, "Finalisasi periode payroll");
     res.json({ ok: true });
   });
 
+  app.post("/api/payroll/v2/periods/:id/publish", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const periodId = Number(req.params.id);
+    const period = db.prepare("SELECT * FROM payroll_periode WHERE id=? AND company_id=?").get(periodId, companyId) as any;
+    if (!period) return res.status(404).json({ error: "Periode payroll tidak ditemukan." });
+    if (period.status !== "FINAL" && period.status !== "PUBLISHED") return res.status(400).json({ error: "Finalisasi dulu sebelum terbitkan." });
+    db.prepare("UPDATE payroll_periode SET status='PUBLISHED', published_at=datetime('now'), published_by_name=? WHERE id=?").run(req.user?.full_name || 'Admin', periodId);
+    try {
+      const rows = db.prepare("SELECT DISTINCT user_id FROM payroll_detail WHERE payroll_id=?").all(periodId) as any[];
+      const ins = db.prepare("INSERT INTO notifications (company_id, user_id, type, title, body, ref_type, ref_id, created_at) VALUES (?,?,?,?,?,?,?,datetime('now'))");
+      for (const r of rows) { try { ins.run(companyId, r.user_id, 'payroll', 'Slip Gaji Terbit', 'Slip gaji periode ' + period.bulan + '/' + period.tahun + ' sudah diterbitkan. Buka menu Slip Gaji.', 'payroll_periode', periodId); } catch {} }
+    } catch {}
+    logAudit(companyId, req.user!, "PAYROLL_PUBLISH", "payroll_periode", periodId, "Terbitkan slip gaji");
+    res.json({ ok: true });
+  });
+
+
+  // --- Profil PT untuk kepala slip ---
+  app.get("/api/payroll/v2/company-profile", requireAuth, requirePermission("payroll.manage","payroll.view_all","payroll.self"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const row = db.prepare("SELECT id,name,code,address,city,npwp,logo_url,hrd_name,hrd_signature_url FROM companies WHERE id=?").get(companyId) || {};
+    res.json(row);
+  });
+  app.put("/api/payroll/v2/company-profile", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const b=req.body||{};
+    db.prepare("UPDATE companies SET name=COALESCE(?,name), address=COALESCE(?,address), city=COALESCE(?,city), npwp=COALESCE(?,npwp), logo_url=COALESCE(?,logo_url), hrd_name=COALESCE(?,hrd_name), hrd_signature_url=COALESCE(?,hrd_signature_url) WHERE id=?")
+      .run(b.name??null,b.address??null,b.city??null,b.npwp??null,b.logo_url??null,b.hrd_name??null,b.hrd_signature_url??null, companyId);
+    res.json({ok:true});
+  });
+
+  // --- Master komponen gaji per PT ---
+  app.get("/api/payroll/v2/components", requireAuth, requirePermission("payroll.manage","payroll.view_all"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const rows = db.prepare("SELECT * FROM payroll_komponen WHERE company_id=? ORDER BY urutan ASC, id ASC").all(companyId);
+    res.json(rows);
+  });
+  app.post("/api/payroll/v2/components", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req); const b=req.body||{};
+    const kode = String(b.kode||"").trim().toUpperCase().replace(/[^A-Z0-9_]+/g,"_").slice(0,40);
+    if(!kode || !b.nama) return res.status(400).json({error:"Kode dan nama wajib diisi."});
+    try {
+      const info = db.prepare(`INSERT INTO payroll_komponen (company_id,kode,nama,tipe,metode,nilai,dasar,batas_upah,pemicu,ambang,urutan,aktif,berlaku_untuk,berlaku_jabatan,berlaku_site_id,updated_at,updated_by_name)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),?)`)
+        .run(companyId,kode,String(b.nama),String(b.tipe||'PENDAPATAN'),String(b.metode||'TETAP'),Number(b.nilai||0),b.dasar||null,b.batas_upah??null,b.pemicu||null,b.ambang??null,Number(b.urutan||0), b.aktif===0?0:1, String(b.berlaku_untuk||'SEMUA'), b.berlaku_jabatan||null, b.berlaku_site_id??null, req.user?.full_name||'Admin');
+      res.status(201).json({id: info.lastInsertRowid});
+    } catch(e:any) { return res.status(400).json({error: "Gagal simpan komponen: "+(e.message||e)}); }
+  });
+  app.put("/api/payroll/v2/components/:id", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req); const id=Number(req.params.id); const b=req.body||{};
+    const row = db.prepare("SELECT id FROM payroll_komponen WHERE id=? AND company_id=?").get(id,companyId);
+    if(!row) return res.status(404).json({error:"Komponen tidak ditemukan."});
+    db.prepare(`UPDATE payroll_komponen SET nama=COALESCE(?,nama), tipe=COALESCE(?,tipe), metode=COALESCE(?,metode), nilai=COALESCE(?,nilai), dasar=?, batas_upah=?, pemicu=?, ambang=?, urutan=COALESCE(?,urutan), aktif=COALESCE(?,aktif), berlaku_untuk=COALESCE(?,berlaku_untuk), berlaku_jabatan=?, berlaku_site_id=?, updated_at=datetime('now'), updated_by_name=? WHERE id=? AND company_id=?`)
+      .run(b.nama??null,b.tipe??null,b.metode??null, b.nilai===undefined?null:Number(b.nilai), b.dasar??null, b.batas_upah??null, b.pemicu??null, b.ambang??null, b.urutan===undefined?null:Number(b.urutan), b.aktif===undefined?null:(b.aktif?1:0), b.berlaku_untuk??null, b.berlaku_jabatan??null, b.berlaku_site_id??null, req.user?.full_name||'Admin', id, companyId);
+    res.json({ok:true});
+  });
+  app.delete("/api/payroll/v2/components/:id", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req); const id=Number(req.params.id);
+    db.prepare("DELETE FROM payroll_komponen WHERE id=? AND company_id=?").run(id,companyId);
+    res.json({ok:true});
+  });
+
+  // --- Detail slip (termasuk komponen) ---
+  app.get("/api/payroll/v2/slip/:detailId", requireAuth, requirePermission("payroll.self","payroll.view_all","payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const detailId = Number(req.params.detailId);
+    const row = db.prepare(`
+      SELECT pd.*, u.full_name, u.nik, u.join_date, u.site_id, mg.jabatan, mg.gaji_pokok,
+             pp.bulan, pp.tahun, pp.status as period_status, pp.cutoff_mulai, pp.cutoff_selesai, pp.site_lokasi as period_site, pp.published_at,
+             c.name as company_name, c.address as company_address, c.city as company_city, c.logo_url as company_logo_url, c.hrd_name, c.hrd_signature_url
+        FROM payroll_detail pd
+        JOIN payroll_periode pp ON pp.id=pd.payroll_id
+        JOIN users u ON u.id=pd.user_id
+        LEFT JOIN master_gaji_karyawan mg ON mg.user_id=pd.user_id
+        LEFT JOIN companies c ON c.id=pp.company_id
+       WHERE pd.id=? AND pp.company_id=?`).get(detailId, companyId) as any;
+    if(!row) return res.status(404).json({error:"Slip tidak ditemukan."});
+    const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+    const canViewAll = permissions["payroll.view_all"]===true || permissions["payroll.manage"]===true;
+    if(!canViewAll && row.user_id !== req.user!.id) return res.status(403).json({error:"Tidak boleh melihat slip orang lain."});
+    if(!canViewAll && row.period_status !== "PUBLISHED") return res.status(403).json({error:"Slip belum diterbitkan."});
+    const komponen = db.prepare("SELECT * FROM payroll_slip_komponen WHERE payroll_detail_id=? ORDER BY urutan ASC, id ASC").all(detailId);
+    res.json({ slip: row, komponen });
+  });
+
+  // --- Update manual komponen / koreksi (DRAFT only) ---
+  app.put("/api/payroll/v2/details/:id/components", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const detailId = Number(req.params.id);
+    const row = db.prepare(`SELECT pd.*, pp.status as period_status FROM payroll_detail pd JOIN payroll_periode pp ON pp.id=pd.payroll_id WHERE pd.id=? AND pp.company_id=?`).get(detailId, companyId) as any;
+    if(!row) return res.status(404).json({error:"Detail tidak ditemukan."});
+    if(row.period_status !== 'DRAFT') return res.status(400).json({error:"Slip sudah final/terbit. Tidak bisa diubah."});
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const note = typeof req.body?.catatan_koreksi === 'string' ? req.body.catatan_koreksi : row.catatan_koreksi;
+    const tx = db.transaction(() => {
+      for (const it of items) {
+        const kode = String(it.kode||"").trim();
+        if(!kode) continue;
+        const jumlah = Math.max(0, Math.round(Number(it.jumlah)||0));
+        const exists = db.prepare("SELECT id FROM payroll_slip_komponen WHERE payroll_detail_id=? AND kode=?").get(detailId, kode) as any;
+        if (exists) db.prepare("UPDATE payroll_slip_komponen SET jumlah=? WHERE id=?").run(jumlah, exists.id);
+        else db.prepare("INSERT INTO payroll_slip_komponen (payroll_detail_id,komponen_id,kode,nama,tipe,metode,urutan,dasar_hitung,jumlah,diisi_manual) VALUES (?,?,?,?,?,?,?,?,?,1)")
+          .run(detailId, null, kode, String(it.nama||kode), String(it.tipe||'PENDAPATAN'), 'MANUAL', Number(it.urutan||900), null, jumlah);
+      }
+      // recompute totals
+      const rows = db.prepare("SELECT tipe,jumlah FROM payroll_slip_komponen WHERE payroll_detail_id=?").all(detailId) as any[];
+      let pend=0,pot=0; for(const r of rows as any[]){ if((r as any).tipe==='PENDAPATAN') pend+=Number((r as any).jumlah||0); else pot+=Number((r as any).jumlah||0); }
+      db.prepare("UPDATE payroll_detail SET total_pendapatan=?, total_potongan=?, total_thp=?, catatan_koreksi=? WHERE id=?").run(pend,pot,pend-pot,note??null,detailId);
+    });
+    tx();
+    logAudit(companyId, req.user!, "PAYROLL_EDIT", "payroll_detail", detailId, "Koreksi komponen slip");
+    res.json({ok:true});
+  });
   // ==================== PAYROLL EXCEL TEMPLATE & IMPORT ====================
   // Unduh template Excel payroll (isi manual nilai gaji karyawan per periode).
   app.get(
@@ -5214,3 +6237,13 @@ startServer().catch((err) => {
   console.error("Failed to start server:", err);
   process.exit(1);
 });
+
+
+
+
+
+
+
+
+
+

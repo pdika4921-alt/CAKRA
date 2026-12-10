@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Warna identitas Cakra Guard untuk komponen native (widget, tile).
+  Nilainya disamakan dengan token CSS aplikasi:
+    lp-alert  #8B0000  (merah SOS)
+    lp-navy   #1D2A52  (navy utama)
+    lp-paper  #FAF7F7
+-->
+<resources>
+    <color name="cakra_alert">#8B0000</color>
+    <color name="cakra_alert_tekan">#6E0000</color>
+    <color name="cakra_navy">#1D2A52</color>
+    <color name="cakra_kertas">#FAF7F7</color>
+    <color name="cakra_putih">#FFFFFF</color>
+</resources>

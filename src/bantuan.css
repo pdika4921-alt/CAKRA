@@ -1,0 +1,440 @@
+/*
+ * Modul 7 - layar Bantuan / Customer Service.
+ * Memakai token --lp-* / --pf-* milik tema aplikasi.
+ *
+ * Catatan Modul 5: tidak ada text-overflow: ellipsis pada teks pesan. Isi
+ * pesan dan nama bulan harus terbaca utuh; gelembung boleh tumbuh ke bawah.
+ */
+
+.lp-bantuan {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.lp-bantuan-kepala {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+}
+
+.lp-bantuan-judul {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lp-bantuan-judul svg {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  color: var(--map-maroon, #8e1c1c);
+}
+
+.lp-bantuan-judul h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--pf-ink, #2b1111);
+}
+
+.lp-bantuan-judul p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--pf-ink-soft, #7a6262);
+  /* Nomor tiket & status tidak boleh terpotong. */
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.lp-bantuan-jam {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+.lp-bantuan-jam svg {
+  width: 14px;
+  height: 14px;
+}
+
+.lp-bantuan-catatan {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #8a5a00;
+  background: #fdf3d8;
+}
+
+.lp-bantuan-catatan.is-ok {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+.lp-bantuan-galat {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #a51414;
+  background: #fde3e3;
+}
+
+/* ---------------- Daftar pesan ---------------- */
+.lp-bantuan-pesan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 58vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 2px;
+}
+
+.lp-bantuan-kosong {
+  margin: 0;
+  font-size: 12px;
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+.lp-bantuan-gelembung {
+  max-width: 86%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--lp-surface, #fff);
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+}
+
+.lp-bantuan-gelembung p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--pf-ink, #2b1111);
+  /* Pesan panjang dipatahkan, tidak dipotong dengan "...". */
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.lp-bantuan-gelembung a {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--map-maroon, #8e1c1c);
+}
+
+/*
+  Lampiran ditampilkan sebagai gambar, bukan tautan "Lihat lampiran".
+  Satpam yang melaporkan kerusakan perlu memastikan foto yang benar terkirim,
+  dan CS perlu melihatnya tanpa membuka tab baru.
+*/
+.lp-bantuan-gelembung a img {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: 10px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  object-fit: cover;
+}
+
+.lp-bantuan-asal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+.lp-bantuan-asal svg {
+  width: 12px;
+  height: 12px;
+}
+
+.lp-bantuan-gelembung.is-pengguna {
+  align-self: flex-end;
+  background: var(--map-pink-tint, #fdeaea);
+  border-color: var(--map-pink-border, #f3cccc);
+}
+
+.lp-bantuan-gelembung.is-cs {
+  align-self: flex-start;
+  background: #dce8fb;
+  border-color: #bfd3f5;
+}
+
+.lp-bantuan-gelembung.is-sistem {
+  align-self: center;
+  max-width: 100%;
+  background: var(--pf-page-bg, #faf6f6);
+  text-align: center;
+}
+
+.lp-bantuan-gelembung.is-sistem p {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+/* ---------------- Kotak kirim ---------------- */
+.lp-bantuan-kirim {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lp-bantuan-baris-kirim {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Hanya kotak teks; input berkas disembunyikan dengan kelas sr-only. */
+#lp-bantuan-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* 48px: target sentuh minimal agar nyaman dipakai bersarung tangan. */
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--map-pink-border, #f3cccc);
+  border-radius: 14px;
+  font-size: 13px;
+  color: var(--pf-ink, #2b1111);
+  background: var(--lp-surface, #fff);
+}
+
+.lp-bantuan-baris-kirim button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(155deg, var(--pf-matte-1, #8e1c1c), var(--pf-matte-2, #5e0f0f));
+  cursor: pointer;
+}
+
+.lp-bantuan-baris-kirim button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.lp-bantuan-baris-kirim button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lp-bantuan-kecs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  border: 1.5px solid var(--map-pink-border, #f3cccc);
+  border-radius: 14px;
+  background: var(--lp-surface, #fff);
+  color: var(--map-maroon, #8e1c1c);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lp-bantuan-kecs svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------------- Rating ---------------- */
+.lp-bantuan-rating {
+  padding: 12px 14px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+}
+
+.lp-bantuan-rating p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pf-ink, #2b1111);
+}
+
+.lp-bantuan-bintang {
+  display: flex;
+  gap: 8px;
+}
+
+.lp-bantuan-bintang button {
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  /* 48px lagi: tombol bintang sering ditekan sambil berjalan. */
+  min-width: 48px;
+  min-height: 48px;
+  border: 1px solid var(--map-pink-border, #f3cccc);
+  border-radius: 12px;
+  background: var(--lp-surface, #fff);
+  color: var(--map-maroon, #8e1c1c);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lp-bantuan-bintang button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lp-bantuan-bintang button:disabled {
+  opacity: 0.6;
+}
+
+@media (min-width: 900px) {
+  .lp-bantuan-pesan {
+    max-height: 50vh;
+  }
+  .lp-bantuan-gelembung {
+    max-width: 70%;
+  }
+}
+
+/* ---------------- Lampiran foto & riwayat tiket (Modul 7) ---------------- */
+
+/*
+  Tombol lampir dibedakan dari tombol kirim: garis tepi, bukan blok merah.
+  Tombol utama hanya boleh satu per baris supaya tidak salah tekan.
+*/
+.lp-bantuan-lampir {
+  background: var(--lp-surface, #fff) !important;
+  border: 1.5px solid var(--map-pink-border, #f3cccc) !important;
+  color: var(--map-maroon, #8e1c1c) !important;
+}
+
+.lp-bantuan-pratinjau {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--map-pink-border, #f3cccc);
+  border-radius: 12px;
+  background: var(--map-pink-tint, #fdeaea);
+}
+
+.lp-bantuan-pratinjau img {
+  width: 54px;
+  height: 54px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.lp-bantuan-pratinjau span {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pf-ink-soft, #7a6262);
+  /* Nama berkas panjang dipatahkan, bukan dipotong dengan tiga titik. */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.lp-bantuan-pratinjau button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 12px;
+  color: var(--map-maroon, #8e1c1c);
+  background: var(--lp-surface, #fff);
+  cursor: pointer;
+}
+
+.lp-bantuan-pratinjau button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lp-bantuan-petunjuk {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+.lp-bantuan-kategori {
+  margin: 2px 0 0 !important;
+  font-size: 10.5px !important;
+  font-weight: 700;
+  color: var(--map-maroon, #8e1c1c) !important;
+}
+
+.lp-bantuan-kembali {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  border: 1.5px solid var(--map-pink-border, #f3cccc);
+  border-radius: 12px;
+  color: var(--map-maroon, #8e1c1c);
+  background: var(--lp-surface, #fff);
+  cursor: pointer;
+}
+
+.lp-bantuan-kembali svg {
+  width: 18px;
+  height: 18px;
+}
+
+/*
+  Rincian tiket memakai grid otomatis, bukan lebar tetap. Pada 320px menjadi
+  satu kolom sehingga label seperti "Prioritas" dan nilai panjang seperti
+  "Gaji & slip" tetap utuh tanpa terpotong.
+*/
+.lp-bantuan-rincian {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  border-radius: 12px;
+  background: var(--lp-surface, #fff);
+}
+
+.lp-bantuan-rincian dt {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+.lp-bantuan-rincian dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pf-ink, #2b1111);
+  overflow-wrap: break-word;
+}

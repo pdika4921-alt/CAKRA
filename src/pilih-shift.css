@@ -1,0 +1,191 @@
+/*
+ * Modul 3 — layar "Pilih Shift" sebelum absen masuk.
+ * Memakai token --lp-* milik tema aplikasi.
+ */
+
+.lp-pilihshift {
+  border: 1px solid var(--lp-line, #e3d8d8);
+  border-radius: var(--lp-radius-control, 14px);
+  background: var(--lp-surface, #fff);
+  padding: 14px;
+}
+
+.lp-pilihshift-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.lp-pilihshift-ikon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--lp-navy, #1d2a52);
+  color: #fff;
+}
+
+.lp-pilihshift-ikon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lp-pilihshift-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-pilihshift-head p {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-pilihshift-galat {
+  margin: 10px 0 0;
+  border: 1px solid var(--lp-alert, #8b0000);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--lp-alert-ink, #a51414);
+}
+
+.lp-pilihshift-catatan {
+  margin: 10px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-pilihshift-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.lp-pilihshift-item {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1.5px solid var(--lp-line, #e3d8d8);
+  border-radius: 12px;
+  background: var(--lp-surface, #fff);
+  /* Target sentuh minimal 48px: dipakai petugas sambil berdiri/berjalan. */
+  min-height: 56px;
+  padding: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lp-pilihshift-item.is-dipilih {
+  border-color: var(--lp-navy, #1d2a52);
+  background: color-mix(in srgb, var(--lp-navy, #1d2a52) 8%, transparent);
+}
+
+.lp-pilihshift-item.is-terkunci {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lp-pilihshift-item-ikon {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--lp-paper, #faf7f7);
+  color: var(--lp-navy, #1d2a52);
+}
+
+.lp-pilihshift-item-ikon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lp-pilihshift-item-teks {
+  display: block;
+  min-width: 0;
+}
+
+.lp-pilihshift-item strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-pilihshift-tag {
+  font-size: 0.64rem;
+  font-weight: 800;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--lp-navy, #1d2a52);
+  color: #fff;
+}
+
+.lp-pilihshift-jam {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-pilihshift-jam svg {
+  width: 13px;
+  height: 13px;
+}
+
+.lp-pilihshift-item small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-pilihshift-telat {
+  display: flex !important;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px !important;
+  font-weight: 700;
+  color: var(--lp-alert-ink, #a51414) !important;
+}
+
+.lp-pilihshift-telat svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+}
+
+.lp-pilihshift-alasan {
+  margin-top: 5px !important;
+  font-weight: 600;
+  color: var(--lp-alert-ink, #a51414) !important;
+}
+
+.dark .lp-pilihshift,
+.dark .lp-pilihshift-item,
+.dark .lp-pilihshift-item-ikon {
+  background: var(--lp-surface, #1d1414);
+}

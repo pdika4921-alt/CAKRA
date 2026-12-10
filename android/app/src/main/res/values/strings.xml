@@ -4,4 +4,12 @@
     <string name="title_activity_main">Cakra Guard</string>
     <string name="package_name">com.aplikasipatroli.patroli</string>
     <string name="custom_url_scheme">com.aplikasipatroli.patroli</string>
+
+    <!-- Modul 1.6 — jalur SOS cepat tanpa membuka aplikasi. -->
+    <string name="pintasan_sos_pendek">SOS</string>
+    <string name="pintasan_sos_panjang">Kirim SOS Darurat</string>
+    <string name="widget_sos_judul">SOS</string>
+    <string name="widget_sos_keterangan">Tekan untuk darurat</string>
+    <string name="widget_sos_deskripsi">Tombol SOS darurat Cakra Guard di layar utama.</string>
+    <string name="tile_sos_label">SOS Cakra Guard</string>
 </resources>

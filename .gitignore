@@ -23,6 +23,10 @@ data/*.db
 data/*.db-*
 uploads/
 
+# Kunci HMAC sesi untuk mode pengembangan (dibuat otomatis oleh server/auth.ts).
+# Rahasia: JANGAN di-commit. Di produksi pakai SESSION_SECRET di .env.
+data/.session-secret
+
 # Arsip sumber duplikat.
 cakra-guard-deployment-source.zip
 

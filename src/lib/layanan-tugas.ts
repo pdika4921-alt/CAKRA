@@ -1,0 +1,190 @@
+/**
+ * Jembatan TypeScript ke plugin Android "Tugas".
+ *
+ * Modul 1.4 — foreground service dengan notifikasi tetap
+ *             "Sedang bertugas — Shift [nama] di [lokasi]".
+ * Modul 1.5 — membuka halaman pengaturan HP yang tepat + status yang bisa
+ *             dibaca otomatis.
+ * Modul 1.6 — menangkap SOS yang ditekan dari notifikasi / shortcut ikon.
+ *
+ * Semua fungsi aman dipanggil di web: bila plugin tidak ada (build web atau
+ * APK versi lama), fungsinya mengembalikan nilai netral tanpa melempar error.
+ */
+import { Capacitor, registerPlugin } from "@capacitor/core";
+
+export interface PluginTugas {
+  mulaiTugas(opsi: {
+    namaShift: string;
+    namaLokasi: string;
+    jamShift: string;
+  }): Promise<{ berjalan: boolean }>;
+  hentikanTugas(): Promise<{ berjalan: boolean }>;
+  statusTugas(): Promise<{ berjalan: boolean }>;
+  bukaPengaturan(opsi: { tujuan: string }): Promise<{ dibuka: boolean }>;
+  statusKesiapan(): Promise<{
+    optimasiBateraiMati: boolean;
+    layananTugasBerjalan: boolean;
+  }>;
+  ambilSosTertunda(): Promise<{ ada: boolean }>;
+  pasangWidgetSos(): Promise<{ diminta: boolean; alasan?: string }>;
+  pasangTileSos(): Promise<{ diminta: boolean; alasan?: string }>;
+}
+
+const Tugas = registerPlugin<PluginTugas>("Tugas");
+
+/** Plugin hanya tersedia di APK Android. */
+function tersedia(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("Tugas");
+}
+
+/**
+ * Menyalakan notifikasi tetap saat petugas absen masuk.
+ *
+ * Dipanggil SETELAH absen masuk berhasil, dengan data shift yang dipilih
+ * (Modul 3) agar teks notifikasi menyebut nama shift & lokasi yang benar.
+ */
+export async function mulaiLayananTugas(opsi: {
+  namaShift: string;
+  namaLokasi: string;
+  jamShift: string;
+}): Promise<{ berjalan: boolean; galat?: string }> {
+  if (!tersedia()) return { berjalan: false };
+  try {
+    const hasil = await Tugas.mulaiTugas(opsi);
+    return { berjalan: Boolean(hasil?.berjalan) };
+  } catch (error) {
+    // Android 12+ dapat menolak start foreground service dari latar
+    // belakang. Kegagalan dilaporkan agar aplikasi bisa memberi tahu
+    // petugas, bukan gagal diam-diam.
+    return {
+      berjalan: false,
+      galat:
+        error instanceof Error
+          ? error.message
+          : "Layanan tugas tidak dapat dinyalakan.",
+    };
+  }
+}
+
+/** Mematikan notifikasi tetap saat absen pulang. */
+export async function hentikanLayananTugas(): Promise<void> {
+  if (!tersedia()) return;
+  try {
+    await Tugas.hentikanTugas();
+  } catch {
+    // Service mungkin sudah mati; tidak perlu ditangani.
+  }
+}
+
+export async function layananTugasBerjalan(): Promise<boolean> {
+  if (!tersedia()) return false;
+  try {
+    const hasil = await Tugas.statusTugas();
+    return Boolean(hasil?.berjalan);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Modul 1.5 — membuka halaman pengaturan HP.
+ * Mengembalikan false bila halamannya tidak ada di perangkat ini, supaya UI
+ * menampilkan panduan manual.
+ */
+export async function bukaPengaturanPerangkat(tujuan: string): Promise<boolean> {
+  if (!tersedia()) return false;
+  try {
+    const hasil = await Tugas.bukaPengaturan({ tujuan });
+    return Boolean(hasil?.dibuka);
+  } catch {
+    return false;
+  }
+}
+
+/** Modul 1.5 — status kesiapan yang dapat dibaca otomatis. */
+export async function statusKesiapanOtomatis(): Promise<{
+  optimasiBateraiMati: boolean | null;
+  layananTugasBerjalan: boolean;
+}> {
+  if (!tersedia()) {
+    return { optimasiBateraiMati: null, layananTugasBerjalan: false };
+  }
+  try {
+    const hasil = await Tugas.statusKesiapan();
+    return {
+      optimasiBateraiMati: Boolean(hasil?.optimasiBateraiMati),
+      layananTugasBerjalan: Boolean(hasil?.layananTugasBerjalan),
+    };
+  } catch {
+    return { optimasiBateraiMati: null, layananTugasBerjalan: false };
+  }
+}
+
+/**
+ * Modul 1.6 — mendengarkan SOS yang dipicu dari notifikasi "Sedang bertugas"
+ * atau shortcut tekan-lama ikon aplikasi. MainActivity memancarkan event
+ * window "cakra:sos-dari-notifikasi" saat aplikasi dibuka oleh aksi itu.
+ */
+export function dengarkanSosDariNotifikasi(penangan: () => void): () => void {
+  const nama = "cakra:sos-dari-notifikasi";
+  window.addEventListener(nama, penangan);
+
+  // Cold start: event di atas sudah terlewat karena JavaScript belum dimuat
+  // saat SOS ditekan. Penanda yang disimpan MainActivity diambil di sini.
+  void adaSosTertunda().then((ada) => {
+    if (ada) penangan();
+  });
+
+  return () => window.removeEventListener(nama, penangan);
+}
+
+/** Modul 1.6 — SOS yang ditekan sebelum aplikasi selesai dimuat. */
+export async function adaSosTertunda(): Promise<boolean> {
+  if (!tersedia()) return false;
+  try {
+    const hasil = await Tugas.ambilSosTertunda();
+    return Boolean(hasil?.ada);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Modul 1.6 — menawarkan pemasangan widget SOS di layar utama.
+ * Mengembalikan alasan bila launcher tidak mendukung, supaya UI menampilkan
+ * panduan manual.
+ */
+export async function pasangWidgetSos(): Promise<{
+  diminta: boolean;
+  alasan?: string;
+}> {
+  if (!tersedia()) {
+    return { diminta: false, alasan: "Widget hanya tersedia di aplikasi Android." };
+  }
+  try {
+    return await Tugas.pasangWidgetSos();
+  } catch (error) {
+    return {
+      diminta: false,
+      alasan: error instanceof Error ? error.message : "Gagal memasang widget.",
+    };
+  }
+}
+
+/** Modul 1.6 — menawarkan penambahan Quick Settings Tile "SOS". */
+export async function pasangTileSos(): Promise<{
+  diminta: boolean;
+  alasan?: string;
+}> {
+  if (!tersedia()) {
+    return { diminta: false, alasan: "Tile hanya tersedia di aplikasi Android." };
+  }
+  try {
+    return await Tugas.pasangTileSos();
+  } catch (error) {
+    return {
+      diminta: false,
+      alasan: error instanceof Error ? error.message : "Gagal menambahkan tile.",
+    };
+  }
+}

@@ -117,9 +117,12 @@ export default function LoginPage() {
   const { fingerprint: deviceFingerprint, model: deviceModel } = getDeviceIdentity();
 
   useEffect(() => {
-    // APK selalu membuka menu login saat cold start; jangan langsung
-    // dilempar ke dashboard walau sesi lama masih tersimpan.
-    if (user && !IS_NATIVE_APP) {
+    // Modul 1.2 & 1.3: sesi yang masih berlaku TIDAK boleh dipaksa login
+    // ulang, termasuk di APK setelah aplikasi dimatikan sistem atau HP
+    // restart. Pengguna langsung masuk dashboard; bila perlu verifikasi
+    // ulang, PenjagaIdle yang menampilkan kunci PIN/biometrik — bukan form
+    // login penuh.
+    if (user) {
       navigate("/dashboard", { replace: true });
     }
   }, [user, navigate]);

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Check, Database, Download, MapPin, Pencil, Play, Plus, RefreshCw, ScrollText, Settings as SettingsIcon, ShieldCheck, Siren, Smartphone, Trash2, UserCheck, Users, X } from "lucide-react";
+import { BellRing, Check, Clock, Database, Download, Headset, MapPin, Pencil, Play, Plus, RefreshCw, ScrollText, Settings as SettingsIcon, ShieldCheck, Siren, SlidersHorizontal, Smartphone, Trash2, UserCheck, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -27,6 +27,10 @@ import { formatTimestampTz, ROLE_LABELS } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import RbacSettingsPanel from "@/pages/dashboard/rbac-settings";
+import PanelMasterShift from "@/components/settings/panel-master-shift";
+import PanelPerangkatSesi from "@/components/settings/panel-perangkat-sesi";
+import PanelCustomerService from "@/components/settings/panel-customer-service";
+import TieredSettingsPanel from "@/components/settings/tiered-settings-panel";
 import {
   DEFAULT_SOS_ALARM_SETTINGS,
   normalizeSosAlarmSettings,
@@ -104,8 +108,22 @@ export default function SettingsPage() {
   const qc = useQueryClient();
 
   const canManageRbac = can("rbac.manage");
+  const canViewSettings = can("settings.view") || can("settings.manage");
+  // Modul 2 — master shift & jam kerja.
+  const canViewShift = can("shifts.view") || can("shifts.manage");
+  // Modul 7 — pengelolaan CS, bot Telegram & FAQ.
+  const canManageCs = can("cs.manage");
   const [tab, setTab] = useState<
-    "users" | "sites" | "audit" | "alarm" | "postgres" | "rbac"
+    | "users"
+    | "sites"
+    | "audit"
+    | "alarm"
+    | "postgres"
+    | "rbac"
+    | "tiered"
+    | "perangkat"
+    | "shift"
+    | "cs"
   >("users");
   const [newUserOpen, setNewUserOpen] = useState(false);
   const [uName, setUName] = useState("");
@@ -406,6 +424,16 @@ export default function SettingsPage() {
   const androidTabs = [
     { id: "users", label: "Akun", hint: "Pengguna & perangkat", Icon: Users },
     { id: "sites", label: "Site", hint: "Lokasi & geofence", Icon: MapPin },
+    ...(canViewShift
+      ? [{ id: "shift", label: "Shift", hint: "Jam kerja & toleransi", Icon: Clock }]
+      : []),
+    ...(canViewSettings
+      ? [{ id: "tiered", label: "Nilai", hint: "Global → PT → Lokasi", Icon: SlidersHorizontal }]
+      : []),
+    { id: "perangkat", label: "Perangkat", hint: "Sesi & paksa logout", Icon: Smartphone },
+    ...(canManageCs
+      ? [{ id: "cs", label: "CS", hint: "AI, 3 CS & FAQ", Icon: Headset }]
+      : []),
     { id: "audit", label: "Audit", hint: "Riwayat aktivitas", Icon: ScrollText },
     ...(isSuperAdmin ? [{ id: "alarm", label: "Alarm", hint: "Nada SOS", Icon: BellRing }] : []),
     ...(canManageRbac ? [{ id: "rbac", label: "Peran", hint: "Hak akses", Icon: ShieldCheck }] : []),
@@ -471,6 +499,12 @@ export default function SettingsPage() {
             {[
               { id: "users", label: "Pengguna & Device" },
               { id: "sites", label: "Site & Geofence" },
+              ...(canViewShift ? [{ id: "shift", label: "Shift & Jam Kerja" }] : []),
+              ...(canViewSettings
+                ? [{ id: "tiered", label: "Pengaturan Bertingkat" }]
+                : []),
+              { id: "perangkat", label: "Perangkat & Sesi" },
+              ...(canManageCs ? [{ id: "cs", label: "Customer Service" }] : []),
               { id: "audit", label: "Audit Log" },
               ...(isSuperAdmin
                 ? [{ id: "alarm", label: "Nada Alarm SOS" }]
@@ -909,6 +943,15 @@ export default function SettingsPage() {
       )}
 
       {tab === "rbac" && canManageRbac && <RbacSettingsPanel />}
+
+      {/* Modul 2 — master shift & jam kerja. */}
+      {tab === "shift" && canViewShift && <PanelMasterShift />}
+
+      {tab === "tiered" && canViewSettings && <TieredSettingsPanel />}
+
+      {/* Modul 1.7 — daftar perangkat per pengguna & Paksa Logout. */}
+      {tab === "perangkat" && <PanelPerangkatSesi />}
+      {tab === "cs" && canManageCs && <PanelCustomerService />}
 
       {tab === "alarm" && (
         <Card>

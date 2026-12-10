@@ -1,0 +1,605 @@
+/**
+ * Modul 7.1 & 7.6 — Panel admin Customer Service.
+ *
+ * Menampilkan: token bot (tersamar), daftar CS maksimal 3 dengan status
+ * "Terhubung / Belum terhubung" beserta link hubung, basis pengetahuan (FAQ),
+ * dan statistik tiket.
+ *
+ * Catatan penting: seluruh pembatasan di sini (maksimal 3 CS, hanya Super Admin
+ * yang boleh mengisi token, isolasi per PT) ditegakkan di BACKEND. UI hanya
+ * menyembunyikan tombol agar tidak membingungkan; menekan paksa lewat API tetap
+ * ditolak server.
+ */
+import React, { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  BookOpen,
+  Bot,
+  CheckCircle2,
+  Copy,
+  Link2,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+  Unlink,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { StatusText } from "@/components/ui/status-text";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+
+interface Agen {
+  id: number;
+  nama: string;
+  usernameTelegram: string | null;
+  telepon: string | null;
+  prioritas: number;
+  aktif: boolean;
+  terhubung: boolean;
+  statusHubung: string;
+  terhubungPada: string | null;
+  linkHubung: string | null;
+}
+
+interface ResponsAgen {
+  maksCs: number;
+  tokenTersimpan: boolean;
+  tokenTopeng: string;
+  botUsername: string | null;
+  botGalat: string | null;
+  agents: Agen[];
+  catatanTelegram: string;
+}
+
+interface ItemFaq {
+  id: number;
+  question: string;
+  answer: string;
+  is_active: number;
+  use_count: number;
+  source_ticket_id: number | null;
+  updated_by_name: string | null;
+}
+
+interface Statistik {
+  hari: number;
+  total: number;
+  perStatus: Array<{ status: string; jumlah: number }>;
+  persenSelesaiAi: number;
+  perCs: Array<{
+    id: number;
+    name: string;
+    tiket_ditangani: number;
+    rata_respon_menit: number | null;
+    rata_selesai_menit: number | null;
+    rata_rating: number | null;
+  }>;
+  topikTerbanyak: Array<{ category: string; kategoriLabel: string; jumlah: number }>;
+  rataRating: number | null;
+  jumlahRating: number;
+  slaMenit: number;
+}
+
+const menit = (nilai: number | null | undefined) =>
+  nilai == null ? "–" : `${Math.round(nilai)} menit`;
+
+export default function PanelCustomerService() {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const superAdmin = user?.role === "super_admin";
+
+  const [namaBaru, setNamaBaru] = useState("");
+  const [usernameBaru, setUsernameBaru] = useState("");
+  const [teleponBaru, setTeleponBaru] = useState("");
+  const [tokenInput, setTokenInput] = useState("");
+  const [faqTanya, setFaqTanya] = useState("");
+  const [faqJawab, setFaqJawab] = useState("");
+  const [pesan, setPesan] = useState<string | null>(null);
+  const [galat, setGalat] = useState<string | null>(null);
+  const [linkTampil, setLinkTampil] = useState<Record<number, string>>({});
+
+  const agenQuery = useQuery<ResponsAgen>({
+    queryKey: ["cs-agents"],
+    queryFn: () => apiFetch<ResponsAgen>("/api/cs/agents"),
+  });
+  const faqQuery = useQuery<{ items: ItemFaq[] }>({
+    queryKey: ["cs-faq"],
+    queryFn: () => apiFetch<{ items: ItemFaq[] }>("/api/cs/pengetahuan"),
+  });
+  const statQuery = useQuery<Statistik>({
+    queryKey: ["cs-stat"],
+    queryFn: () => apiFetch<Statistik>("/api/cs/statistik?hari=30"),
+  });
+
+  const segarkan = () => {
+    void qc.invalidateQueries({ queryKey: ["cs-agents"] });
+    void qc.invalidateQueries({ queryKey: ["cs-faq"] });
+    void qc.invalidateQueries({ queryKey: ["cs-stat"] });
+  };
+  const tanganiGalat = (e: unknown) =>
+    setGalat(e instanceof Error ? e.message : "Terjadi kesalahan.");
+
+  const tambahAgen = useMutation({
+    mutationFn: () =>
+      apiFetch("/api/cs/agents", {
+        method: "POST",
+        body: JSON.stringify({
+          nama: namaBaru,
+          usernameTelegram: usernameBaru,
+          telepon: teleponBaru,
+        }),
+      }),
+    onSuccess: () => {
+      setNamaBaru("");
+      setUsernameBaru("");
+      setTeleponBaru("");
+      setGalat(null);
+      setPesan("Petugas CS ditambahkan. Buat link hubung lalu kirim ke CS.");
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const ubahAgen = useMutation({
+    mutationFn: (v: { id: number; aktif?: boolean; prioritas?: number }) =>
+      apiFetch(`/api/cs/agents/${v.id}`, { method: "PUT", body: JSON.stringify(v) }),
+    onSuccess: () => {
+      setGalat(null);
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const hapusAgen = useMutation({
+    mutationFn: (id: number) => apiFetch(`/api/cs/agents/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setGalat(null);
+      setPesan("Petugas CS dihapus.");
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const buatLink = useMutation({
+    mutationFn: (id: number) =>
+      apiFetch<{ linkHubung: string }>(`/api/cs/agents/${id}/link`, { method: "POST" }),
+    onSuccess: (data, id) => {
+      setGalat(null);
+      setLinkTampil((prev) => ({ ...prev, [id]: data.linkHubung }));
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const putusLink = useMutation({
+    mutationFn: (id: number) => apiFetch(`/api/cs/agents/${id}/link`, { method: "DELETE" }),
+    onSuccess: () => {
+      setGalat(null);
+      setPesan("Akun Telegram CS diputus.");
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const simpanToken = useMutation({
+    mutationFn: () =>
+      apiFetch<{ botUsername: string }>("/api/cs/telegram/token", {
+        method: "PUT",
+        body: JSON.stringify({ token: tokenInput }),
+      }),
+    onSuccess: (data) => {
+      setTokenInput("");
+      setGalat(null);
+      setPesan(`Token tersimpan. Bot terhubung: @${data.botUsername}`);
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const kirimTes = useMutation({
+    mutationFn: () =>
+      apiFetch<{ hasil: Array<{ nama: string; ok: boolean; galat?: string }> }>(
+        "/api/cs/telegram/test",
+        { method: "POST" },
+      ),
+    onSuccess: (data) => {
+      setGalat(null);
+      const berhasil = data.hasil.filter((h) => h.ok).length;
+      const rinci = data.hasil
+        .filter((h) => !h.ok)
+        .map((h) => `${h.nama}: ${h.galat}`)
+        .join("; ");
+      setPesan(
+        `Notifikasi tes terkirim ke ${berhasil} dari ${data.hasil.length} CS.` +
+          (rinci ? ` Gagal — ${rinci}` : ""),
+      );
+    },
+    onError: tanganiGalat,
+  });
+
+  const tambahFaq = useMutation({
+    mutationFn: () =>
+      apiFetch("/api/cs/pengetahuan", {
+        method: "POST",
+        body: JSON.stringify({ pertanyaan: faqTanya, jawaban: faqJawab }),
+      }),
+    onSuccess: () => {
+      setFaqTanya("");
+      setFaqJawab("");
+      setGalat(null);
+      setPesan("FAQ ditambahkan. Asisten AI akan memakainya lebih dulu sebelum menebak.");
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const hapusFaq = useMutation({
+    mutationFn: (id: number) => apiFetch(`/api/cs/pengetahuan/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setGalat(null);
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const data = agenQuery.data;
+  const penuh = Boolean(data && data.agents.length >= data.maksCs);
+
+  return (
+    <div className="space-y-4">
+      {galat ? (
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-xl bg-[#fde3e3] px-3 py-2 text-xs font-semibold text-[#a51414]"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
+          {galat}
+        </p>
+      ) : null}
+      {pesan ? (
+        <p className="flex items-start gap-2 rounded-xl bg-[#dcfce7] px-3 py-2 text-xs font-semibold text-[#15803d]">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
+          {pesan}
+        </p>
+      ) : null}
+
+      {/* ---------------- Bot Telegram ---------------- */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Bot className="h-4 w-4" aria-hidden="true" /> Bot Telegram
+          </CardTitle>
+          <CardDescription>
+            Token disimpan terenkripsi di server dan tidak pernah dikirim ke aplikasi HP.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">Status:</span>
+            {data?.tokenTersimpan ? (
+              <StatusText tone="emerald">
+                Tersimpan ({data.tokenTopeng}){data.botUsername ? ` · @${data.botUsername}` : ""}
+              </StatusText>
+            ) : (
+              <StatusText tone="red">Belum diisi</StatusText>
+            )}
+          </div>
+          {data?.botGalat ? (
+            <p className="text-[#a51414]">
+              Token tersimpan tetapi ditolak Telegram: {data.botGalat}
+            </p>
+          ) : null}
+
+          {superAdmin ? (
+            <div className="space-y-2">
+              <label className="block font-semibold" htmlFor="cs-token">
+                Token bot dari @BotFather
+              </label>
+              <Input
+                id="cs-token"
+                type="password"
+                autoComplete="off"
+                placeholder="123456789:AA..."
+                value={tokenInput}
+                onChange={(e) => setTokenInput(e.target.value)}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={!tokenInput.trim() || simpanToken.isPending}
+                  onClick={() => simpanToken.mutate()}
+                >
+                  {simpanToken.isPending ? "Memeriksa…" : "Simpan & Verifikasi"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!data?.tokenTersimpan || kirimTes.isPending}
+                  onClick={() => kirimTes.mutate()}
+                >
+                  <Send className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                  {kirimTes.isPending ? "Mengirim…" : "Kirim Notifikasi Tes"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[var(--pf-ink-soft)]">
+              Hanya Super Admin yang dapat mengisi atau mengubah token bot.
+            </p>
+          )}
+
+          <p className="rounded-xl bg-[var(--map-pink-tint)] px-3 py-2 leading-relaxed text-[var(--pf-ink-soft)]">
+            {data?.catatanTelegram}
+          </p>
+        </CardContent>
+      </Card>
+
+      {/* ---------------- Daftar CS ---------------- */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            Petugas CS ({data?.agents.length ?? 0} dari {data?.maksCs ?? 3})
+          </CardTitle>
+          <CardDescription>
+            Maksimal {data?.maksCs ?? 3} petugas. Batas ini ditegakkan server, bukan hanya di
+            tampilan.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {(data?.agents ?? []).map((agen) => {
+            const link = linkTampil[agen.id] ?? agen.linkHubung;
+            return (
+              <div
+                key={agen.id}
+                className="space-y-2 rounded-xl border border-[var(--pf-card-line)] p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold">{agen.nama}</p>
+                    <p className="text-[var(--pf-ink-soft)]">
+                      {agen.usernameTelegram ? `@${agen.usernameTelegram}` : ""}
+                      {agen.usernameTelegram && agen.telepon ? " · " : ""}
+                      {agen.telepon ?? ""}
+                      {` · prioritas ${agen.prioritas}`}
+                    </p>
+                  </div>
+                  <StatusText tone={agen.terhubung ? "emerald" : "red"}>
+                    {agen.terhubung ? "Terhubung" : "Belum terhubung"}
+                  </StatusText>
+                </div>
+
+                {link ? (
+                  <div className="space-y-1">
+                    <p className="font-semibold">Link hubung (kirim ke CS, sekali pakai):</p>
+                    <div className="flex items-center gap-2">
+                      <code className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap rounded bg-[var(--pf-page-bg)] px-2 py-1">
+                        {link}
+                      </code>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Salin link hubung ${agen.nama}`}
+                        onClick={() => {
+                          void navigator.clipboard
+                            ?.writeText(link)
+                            .then(() => setPesan("Link hubung disalin."))
+                            .catch(() => setGalat("Gagal menyalin. Salin manual dari kotak di atas."));
+                        }}
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={buatLink.isPending}
+                    onClick={() => buatLink.mutate(agen.id)}
+                  >
+                    <Link2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                    {agen.terhubung ? "Buat Link Baru" : "Buat Link Hubung"}
+                  </Button>
+                  {agen.terhubung ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => putusLink.mutate(agen.id)}
+                    >
+                      <Unlink className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Putuskan
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => ubahAgen.mutate({ id: agen.id, aktif: !agen.aktif })}
+                  >
+                    {agen.aktif ? "Nonaktifkan" : "Aktifkan"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => hapusAgen.mutate(agen.id)}
+                  >
+                    <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Hapus
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+
+          {penuh ? (
+            <p className="rounded-xl bg-[#fdf3d8] px-3 py-2 text-xs font-semibold text-[#8a5a00]">
+              Sudah {data?.maksCs} petugas CS. Nonaktifkan atau hapus salah satu untuk menambah yang
+              baru.
+            </p>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-dashed border-[var(--map-pink-border)] p-3">
+              <p className="text-xs font-bold">Tambah petugas CS</p>
+              <Input
+                placeholder="Nama CS"
+                value={namaBaru}
+                onChange={(e) => setNamaBaru(e.target.value)}
+              />
+              <Input
+                placeholder="Username Telegram (tanpa @)"
+                value={usernameBaru}
+                onChange={(e) => setUsernameBaru(e.target.value)}
+              />
+              <Input
+                placeholder="Nomor HP (opsional, hanya catatan)"
+                value={teleponBaru}
+                onChange={(e) => setTeleponBaru(e.target.value)}
+              />
+              <Button
+                size="sm"
+                disabled={!namaBaru.trim() || tambahAgen.isPending}
+                onClick={() => tambahAgen.mutate()}
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Tambah
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* ---------------- Basis pengetahuan ---------------- */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <BookOpen className="h-4 w-4" aria-hidden="true" /> Basis Pengetahuan (FAQ/SOP)
+          </CardTitle>
+          <CardDescription>
+            Asisten AI memakai daftar ini lebih dulu. Semakin lengkap FAQ, semakin sedikit tiket
+            yang perlu ditangani CS.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          {(faqQuery.data?.items ?? []).map((item) => (
+            <div
+              key={item.id}
+              className="rounded-xl border border-[var(--pf-card-line)] p-3"
+            >
+              <p className="font-bold">{item.question}</p>
+              <p className="mt-1 text-[var(--pf-ink-soft)]">{item.answer}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <StatusText tone={item.is_active ? "emerald" : "red"}>
+                  {item.is_active ? "Aktif" : "Nonaktif"}
+                </StatusText>
+                <span className="text-[var(--pf-ink-soft)]">dipakai {item.use_count}x</span>
+                {item.source_ticket_id ? (
+                  <span className="text-[var(--pf-ink-soft)]">
+                    dari tiket #{item.source_ticket_id}
+                  </span>
+                ) : null}
+                <Button size="sm" variant="outline" onClick={() => hapusFaq.mutate(item.id)}>
+                  Hapus
+                </Button>
+              </div>
+            </div>
+          ))}
+          <div className="space-y-2 rounded-xl border border-dashed border-[var(--map-pink-border)] p-3">
+            <p className="font-bold">Tambah FAQ</p>
+            <Input
+              placeholder="Pertanyaan yang sering ditanyakan"
+              value={faqTanya}
+              onChange={(e) => setFaqTanya(e.target.value)}
+            />
+            <Input
+              placeholder="Jawaban"
+              value={faqJawab}
+              onChange={(e) => setFaqJawab(e.target.value)}
+            />
+            <Button
+              size="sm"
+              disabled={faqTanya.trim().length < 5 || faqJawab.trim().length < 5}
+              onClick={() => tambahFaq.mutate()}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Tambah FAQ
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ---------------- Statistik ---------------- */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Statistik 30 Hari</CardTitle>
+          <CardDescription>
+            SLA respon {statQuery.data?.slaMenit ?? "–"} menit. Tiket yang tidak diambil akan
+            dinotifikasikan ulang.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-[var(--pf-page-bg)] p-2 text-center">
+              <p className="text-lg font-bold">{statQuery.data?.total ?? 0}</p>
+              <p className="text-[var(--pf-ink-soft)]">tiket</p>
+            </div>
+            <div className="rounded-xl bg-[var(--pf-page-bg)] p-2 text-center">
+              <p className="text-lg font-bold">{statQuery.data?.persenSelesaiAi ?? 0}%</p>
+              <p className="text-[var(--pf-ink-soft)]">selesai oleh AI</p>
+            </div>
+            <div className="rounded-xl bg-[var(--pf-page-bg)] p-2 text-center">
+              <p className="text-lg font-bold">
+                {statQuery.data?.rataRating ?? "–"}
+              </p>
+              <p className="text-[var(--pf-ink-soft)]">
+                rating ({statQuery.data?.jumlahRating ?? 0})
+              </p>
+            </div>
+          </div>
+
+          {(statQuery.data?.perCs ?? []).length ? (
+            <div className="space-y-2">
+              <p className="font-bold">Kinerja per CS</p>
+              {(statQuery.data?.perCs ?? []).map((cs) => (
+                <div
+                  key={cs.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--pf-card-line)] px-3 py-2"
+                >
+                  <span className="font-semibold">{cs.name}</span>
+                  <span className="text-[var(--pf-ink-soft)]">
+                    {cs.tiket_ditangani} tiket · respon {menit(cs.rata_respon_menit)} · selesai{" "}
+                    {menit(cs.rata_selesai_menit)} · rating{" "}
+                    {cs.rata_rating ? cs.rata_rating.toFixed(1) : "–"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {(statQuery.data?.topikTerbanyak ?? []).length ? (
+            <div>
+              <p className="font-bold">Topik terbanyak</p>
+              <ul className="mt-1 space-y-1">
+                {(statQuery.data?.topikTerbanyak ?? []).map((t) => (
+                  <li key={t.category} className="flex justify-between">
+                    <span>{t.kategoriLabel || t.category}</span>
+                    <span className="text-[var(--pf-ink-soft)]">{t.jumlah}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <Button size="sm" variant="outline" onClick={segarkan}>
+            <RefreshCw className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Segarkan
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

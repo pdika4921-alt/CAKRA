@@ -1,0 +1,216 @@
+/**
+ * Modul 1.5 — Pemeriksaan Kesiapan HP.
+ *
+ * Checklist dengan tanda centang / peringatan, tombol menuju halaman
+ * pengaturan HP yang tepat, dan panduan sesuai merek HP. Hasilnya dikirim ke
+ * server agar komandan dapat melihat perangkat mana yang belum siap.
+ *
+ * Tidak memblokir apa pun: ini murni peringatan (sesuai 1.5).
+ */
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import { getDeviceIdentity } from "@/lib/device";
+import {
+  bukaPengaturanHp,
+  itemBelumSiap,
+  periksaKesiapanHp,
+  semuaSiap,
+  type ItemKesiapan,
+} from "@/lib/kesiapan-hp";
+
+const KUNCI_KONFIRMASI = "cakra-guard.kesiapan-konfirmasi";
+
+type Konfirmasi = Partial<Record<ItemKesiapan["id"], boolean>>;
+
+function bacaKonfirmasi(): Konfirmasi {
+  try {
+    return JSON.parse(window.localStorage.getItem(KUNCI_KONFIRMASI) || "{}") as Konfirmasi;
+  } catch {
+    return {};
+  }
+}
+
+function simpanKonfirmasi(nilai: Konfirmasi) {
+  try {
+    window.localStorage.setItem(KUNCI_KONFIRMASI, JSON.stringify(nilai));
+  } catch {
+    /* abaikan */
+  }
+}
+
+export default function PanelKesiapanHp({
+  ringkas = false,
+}: {
+  /** Mode ringkas untuk dipakai di kartu Profil. */
+  ringkas?: boolean;
+}) {
+  const [items, setItems] = useState<ItemKesiapan[]>([]);
+  const [namaMerek, setNamaMerek] = useState("HP Anda");
+  const [memuat, setMemuat] = useState(true);
+  const [terbuka, setTerbuka] = useState<string | null>(null);
+  const [konfirmasi, setKonfirmasi] = useState<Konfirmasi>(() => bacaKonfirmasi());
+  const [pesan, setPesan] = useState<string | null>(null);
+
+  const periksa = useCallback(
+    async (konf: Konfirmasi) => {
+      setMemuat(true);
+      try {
+        const hasil = await periksaKesiapanHp(konf);
+        setItems(hasil.items);
+        setNamaMerek(hasil.namaMerek);
+        // Laporkan ke server supaya dashboard komandan tahu kesiapan perangkat.
+        try {
+          const { fingerprint } = getDeviceIdentity();
+          const checklist: Record<string, boolean> = {};
+          for (const item of hasil.items) checklist[item.id] = item.status === "siap";
+          await apiFetch("/api/devices/readiness", {
+            method: "POST",
+            body: JSON.stringify({ deviceFingerprint: fingerprint, checklist }),
+          });
+        } catch {
+          // Gagal melapor bukan masalah bagi pengguna; checklist tetap tampil.
+        }
+      } finally {
+        setMemuat(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void periksa(konfirmasi);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const ubahKonfirmasi = (id: ItemKesiapan["id"], nilai: boolean) => {
+    const baru = { ...konfirmasi, [id]: nilai };
+    setKonfirmasi(baru);
+    simpanKonfirmasi(baru);
+    void periksa(baru);
+  };
+
+  const bukaPengaturan = async (item: ItemKesiapan) => {
+    const berhasil = await bukaPengaturanHp(item.tujuanPengaturan);
+    if (!berhasil) {
+      setTerbuka(item.id);
+      setPesan(
+        "Buka pengaturan HP secara manual mengikuti panduan di bawah. (Pembukaan otomatis belum tersedia pada versi aplikasi ini.)",
+      );
+    }
+  };
+
+  const belum = itemBelumSiap(items);
+  const siapSemua = items.length > 0 && semuaSiap(items);
+
+  return (
+    <section className="lp-kesiapan" aria-labelledby="lp-kesiapan-judul">
+      <header className="lp-kesiapan-head">
+        <span className="lp-kesiapan-ikon" aria-hidden="true">
+          <ShieldCheck />
+        </span>
+        <div>
+          <h2 id="lp-kesiapan-judul">Pemeriksaan Kesiapan HP</h2>
+          <p>
+            {memuat
+              ? "Memeriksa…"
+              : siapSemua
+                ? `${namaMerek} siap menerima SOS & patroli di latar belakang.`
+                : `${belum.length} hal perlu diperiksa agar SOS & notifikasi tidak terlewat.`}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="lp-kesiapan-ulang"
+          onClick={() => void periksa(konfirmasi)}
+          disabled={memuat}
+          aria-label="Periksa ulang kesiapan HP"
+        >
+          <RefreshCw className={memuat ? "lp-spin" : ""} aria-hidden="true" />
+        </button>
+      </header>
+
+      {pesan && (
+        <p className="lp-kesiapan-pesan" role="status">
+          {pesan}
+        </p>
+      )}
+
+      <ul className="lp-kesiapan-list">
+        {items.map((item) => {
+          const siap = item.status === "siap";
+          const sedangBuka = terbuka === item.id;
+          // Mode ringkas hanya menampilkan yang belum siap.
+          if (ringkas && siap) return null;
+          return (
+            <li key={item.id} className={siap ? "is-siap" : "is-belum"}>
+              <button
+                type="button"
+                className="lp-kesiapan-row"
+                aria-expanded={sedangBuka}
+                onClick={() => setTerbuka(sedangBuka ? null : item.id)}
+              >
+                <span className="lp-kesiapan-status" aria-hidden="true">
+                  {siap ? <CheckCircle2 /> : <AlertTriangle />}
+                </span>
+                <span className="lp-kesiapan-teks">
+                  <strong>{item.judul}</strong>
+                  <small>{item.keterangan}</small>
+                </span>
+                <span className="lp-kesiapan-tanda">
+                  <b>{siap ? "Siap" : "Perlu dicek"}</b>
+                  <ChevronDown className={sedangBuka ? "is-open" : ""} aria-hidden="true" />
+                </span>
+              </button>
+
+              {sedangBuka && (
+                <div className="lp-kesiapan-detail">
+                  <ol>
+                    {item.panduan.map((langkah, i) => (
+                      <li key={i}>{langkah}</li>
+                    ))}
+                  </ol>
+                  <div className="lp-kesiapan-aksi">
+                    <button type="button" onClick={() => void bukaPengaturan(item)}>
+                      <ExternalLink aria-hidden="true" />
+                      <span>Buka Pengaturan HP</span>
+                    </button>
+                    {!item.otomatis && (
+                      <label className="lp-kesiapan-konfirm">
+                        <input
+                          type="checkbox"
+                          checked={konfirmasi[item.id] === true}
+                          onChange={(e) => ubahKonfirmasi(item.id, e.target.checked)}
+                        />
+                        <span>Saya sudah mengaturnya</span>
+                      </label>
+                    )}
+                  </div>
+                  {!item.otomatis && (
+                    <p className="lp-kesiapan-catatan">
+                      Status item ini tidak dapat dibaca otomatis oleh aplikasi mana pun di
+                      Android, jadi mohon dicentang sendiri setelah Anda mengaturnya.
+                    </p>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {!memuat && siapSemua && ringkas && (
+        <p className="lp-kesiapan-pesan" role="status">
+          Semua pemeriksaan sudah siap.
+        </p>
+      )}
+    </section>
+  );
+}

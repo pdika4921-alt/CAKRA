@@ -97,6 +97,25 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { key: "chat.use", label: "Menggunakan chat", group: "Chat" },
   { key: "chat.moderate", label: "Moderasi pesan chat", group: "Chat" },
 
+  {
+    key: "cs.use",
+    label: "Membuka Bantuan / Customer Service",
+    group: "Chat",
+    hint: "Semua peran lapangan perlu ini agar bisa minta bantuan.",
+  },
+  {
+    key: "cs.manage",
+    label: "Mengelola CS, FAQ & bot Telegram",
+    group: "Chat",
+    hint: "Menambah petugas CS (maks. 3), mengisi token bot, dan mengubah basis pengetahuan.",
+  },
+  {
+    key: "cs.view_all",
+    label: "Melihat semua tiket CS",
+    group: "Chat",
+    hint: "Bila dimatikan, pengguna hanya melihat tiketnya sendiri.",
+  },
+
   { key: "shifts.view", label: "Melihat jadwal shift", group: "Shift" },
   { key: "shifts.manage", label: "Mengatur roster shift", group: "Shift" },
   { key: "shifts.swap", label: "Mengajukan tukar shift", group: "Shift" },
@@ -178,6 +197,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
 
   // Kepala Regu: operasional lapangan + approval tahap pertama.
   supervisor: permissionsWith([
+    // Kepala Regu boleh melihat tiket anggotanya, tetapi pengaturan bot
+    // Telegram dan token tetap kewenangan Admin PT/Super Admin.
+    "cs.manage",
     "payroll.view_all",
     "payroll.manage",
     "patrols.manage",
@@ -192,6 +214,10 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
   // Petugas: data sendiri, tanpa approval.
   guard: permissionsWith([
     "sos.respond",
+    // Petugas boleh MEMINTA bantuan (cs.use tetap aktif), tetapi tidak boleh
+    // mengelola bot/FAQ maupun membaca tiket rekannya.
+    "cs.manage",
+    "cs.view_all",
     "attendance.view_all",
     "attendance.approve",
     "patrols.view_all",
@@ -217,6 +243,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
   // Klien: baca saja.
   client: permissionsWith([
     "sos.trigger",
+    "cs.manage",
+    "cs.view_all",
     "sos.respond",
     "attendance.self",
     "attendance.approve",

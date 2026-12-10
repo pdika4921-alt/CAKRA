@@ -13,6 +13,12 @@ import { downloadExcel, downloadPdf } from "@/lib/file-export";
 import { formatRupiah, formatTimestampTz, type IndonesiaTimezone } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { ROUND_STATUS_LABEL, type RoundStatus } from "@/lib/patrol-rounds";
+import {
+  HARI_SINGKAT,
+  hariKe,
+  labelDariBulanIso,
+  labelTanggalDenganHari,
+} from "@/lib/tanggal-id";
 import { createReportWorkbook } from "@/lib/report-excel";
 import {
   createReportPdf,
@@ -143,8 +149,6 @@ const MODE_LABELS: Record<ReportMode, string> = {
 };
 
 const TZ_OFFSET_HOURS: Record<IndonesiaTimezone, number> = { WIB: 7, WITA: 8, WIT: 9 };
-const DAY_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 const PATROL_STATUS: Record<string, string> = {
   on_time: "Tepat waktu",
@@ -209,18 +213,24 @@ function localDayOf(ts: string | null | undefined, offsetH: number): string {
   return new Date(ms + offsetH * 3_600_000).toISOString().slice(0, 10);
 }
 
+/**
+ * Modul 5: nama hari & bulan diambil dari tanggal-id.ts, bukan dari salinan
+ * array di berkas ini. Dulu label bulan dibuat dengan `"Agustus".slice(0, 3)`
+ * — cara memotong yang kebetulan benar untuk nama Indonesia, tapi akan
+ * menghasilkan potongan salah begitu ada nama yang singkatannya tidak sama
+ * dengan tiga huruf pertamanya. Label PDF/Excel memakai fungsi yang sama.
+ */
 function formatDayLabel(iso: string): string {
-  const d = new Date(`${iso}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${DAY_SHORT[d.getUTCDay()]}, ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
+  try {
+    return labelTanggalDenganHari(iso);
+  } catch {
+    return iso;
+  }
 }
 
 function formatPeriodLabel(mode: ReportMode, start: string, end: string, month: string): string {
   if (mode === "daily") return formatDayLabel(start);
-  if (mode === "monthly") {
-    const [y, m] = month.split("-").map(Number);
-    return `${MONTHS[(m || 1) - 1]} ${y}`;
-  }
+  if (mode === "monthly") return labelDariBulanIso(month);
   return `${formatDayLabel(start)} s/d ${formatDayLabel(end)}`;
 }
 
@@ -314,7 +324,7 @@ export default function ReportsPage() {
     }
     if (mode === "weekly") {
       const values = range.days.map((day) => items.filter((ts) => localDayOf(ts, offsetH) === day).length);
-      return { labels: range.days.map((day) => DAY_SHORT[new Date(`${day}T00:00:00Z`).getUTCDay()]), values };
+      return { labels: range.days.map((day) => HARI_SINGKAT[hariKe(day)]), values };
     }
     const weeks = Math.max(1, Math.ceil(range.days.length / 7));
     const values = Array.from({ length: weeks }, () => 0);

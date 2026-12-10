@@ -16,6 +16,7 @@ import {
   type PatternSlot,
   type ShiftCode,
 } from "@/lib/shift-patterns";
+import { HARI_SINGKAT, labelTanggalSingkat } from "@/lib/tanggal-id";
 
 interface Personnel {
   id: number;
@@ -27,6 +28,8 @@ interface Personnel {
 interface ExistingRoster {
   user_id: number;
   roster_date: string;
+  /** Lokasi roster. Dipakai menghitung kelengkapan jadwal per lokasi. */
+  site_id?: number;
 }
 
 export interface BulkResult {
@@ -37,8 +40,13 @@ export interface BulkResult {
   locked: number;
 }
 
-const DAY_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+/**
+ * Panjang maksimal siklus pola kustom = 31, yaitu bulan terpanjang.
+ * Dulu 28, yang membuat pola satu-bulan-penuh tidak mungkin dibuat untuk
+ * Januari/Maret/Mei dan seterusnya (lihat catatan di bagian pola kustom).
+ */
+const MAKS_SIKLUS_KUSTOM = 31;
+
 const CUSTOM_CHOICES: Array<{ slot: PatternSlot; label: string }> = [
   { slot: "PAGI", label: "Pagi 8j" },
   { slot: "SIANG", label: "Siang 8j" },
@@ -54,9 +62,13 @@ function previewSlots(p: { cycle?: PatternSlot[]; weekday?: PatternSlot[] }): Pa
   return (p.cycle ?? []).slice(0, 14);
 }
 
+/**
+ * Modul 5: label tanggal memakai satu-satunya sumber nama bulan Indonesia.
+ * Dulu komponen ini punya salinan array bulannya sendiri, sehingga perbaikan
+ * nama bulan di satu tempat tidak ikut ke sini.
+ */
 function dateLabel(iso: string) {
-  const [, m, d] = iso.split("-").map(Number);
-  return `${d} ${MONTHS[m - 1]}`;
+  return labelTanggalSingkat(iso);
 }
 
 export function ShiftPatternPlanner({
@@ -136,6 +148,34 @@ export function ShiftPatternPlanner({
     const dateSet = new Set(dates);
     return existingRosters.filter((r) => ids.has(r.user_id) && dateSet.has(r.roster_date)).length;
   }, [crew, dates, existingRosters]);
+
+  /**
+   * Modul 4 — kelengkapan jadwal.
+   *
+   * Hari yang belum punya satu pun jadwal di lokasi ini. Dibedakan dari
+   * "libur": libur adalah keputusan, belum dijadwalkan adalah pekerjaan yang
+   * belum selesai. Admin perlu melihat tanggal mana yang masih kosong SEBELUM
+   * menyimpan, bukan setelah satpam mengeluh tidak punya jadwal.
+   */
+  const hariBelumDijadwalkan = useMemo(() => {
+    // Hanya roster di lokasi yang sedang dijadwalkan. Jadwal lokasi lain tidak
+    // membuat pos ini terjaga. site_id boleh kosong pada data lama.
+    const terisi = new Set(
+      existingRosters
+        .filter((r) => r.site_id == null || r.site_id === siteId)
+        .map((r) => r.roster_date),
+    );
+    return dates.filter((iso) => !terisi.has(iso));
+  }, [dates, existingRosters, siteId]);
+
+  /** Hari yang masih kosong SETELAH pola ini diterapkan. */
+  const sisaKosong = useMemo(() => {
+    if (!crew.length) return hariBelumDijadwalkan;
+    const diisiPola = new Set(
+      dates.filter((_, d) => plan.grid.some((baris) => baris[d] !== null)),
+    );
+    return hariBelumDijadwalkan.filter((iso) => !diisiPola.has(iso));
+  }, [hariBelumDijadwalkan, dates, plan, crew.length]);
 
   if (!open) return null;
 
@@ -288,7 +328,12 @@ export function ShiftPatternPlanner({
                     key={choice.label}
                     type="button"
                     className={`is-${slotTone(choice.slot)}`}
-                    onClick={() => setCustomCycle((prev) => (prev.length < 28 ? [...prev, choice.slot] : prev))}
+                    disabled={customCycle.length >= MAKS_SIKLUS_KUSTOM}
+                    onClick={() =>
+                      setCustomCycle((prev) =>
+                        prev.length < MAKS_SIKLUS_KUSTOM ? [...prev, choice.slot] : prev,
+                      )
+                    }
                   >
                     <Plus aria-hidden="true" /> {choice.label}
                   </button>
@@ -297,6 +342,24 @@ export function ShiftPatternPlanner({
                   <RotateCcw aria-hidden="true" /> Ulang
                 </button>
               </div>
+              {/*
+                Modul 4 — AKAR MASALAH "jadwal hanya 28 hari".
+                Batas lama 28 slot membuat pola kustom untuk bulan 31 hari
+                mustahil: ketukan ke-29 sampai ke-31 tidak melakukan apa pun
+                DAN tidak memberi pesan, sehingga siklus berhenti di 28 lalu
+                generatePlan mengulanginya dari hari ke-29. Admin melihat
+                jadwalnya "hanya 28 hari". Batas sekarang 31 (bulan terpanjang),
+                tombol dimatikan saat penuh, dan panjang siklus selalu terlihat.
+              */}
+              <p className="lp-planner-hint">
+                Panjang siklus: <strong>{customCycle.length}</strong> hari (maksimal{" "}
+                {MAKS_SIKLUS_KUSTOM} hari = bulan terpanjang).
+                {customCycle.length >= MAKS_SIKLUS_KUSTOM
+                  ? " Batas tercapai — hapus satu slot dulu bila ingin menggantinya."
+                  : customCycle.length > 0 && customCycle.length < dates.length
+                    ? ` Siklus ini akan diulang dari awal pada hari ke-${customCycle.length + 1}.`
+                    : ""}
+              </p>
               <p className="lp-planner-hint">Ketuk kotak urutan untuk menghapusnya. Siklus {customCycle.length} hari.</p>
             </div>
           ) : null}
@@ -383,53 +446,78 @@ export function ShiftPatternPlanner({
               Melebihi 40 jam/minggu: kelebihan jam dihitung lembur (UU Ketenagakerjaan, maks. lembur 18 jam/minggu).
             </p>
           ) : null}
+          {/*
+            Modul 4 - kelengkapan jadwal. Hari yang belum dijadwalkan ditulis
+            apa adanya; tidak disamakan dengan libur.
+          */}
+          {hariBelumDijadwalkan.length ? (
+            <p className={`lp-planner-alert ${sisaKosong.length ? "" : "is-soft"}`}>
+              <AlertTriangle aria-hidden="true" />
+              {sisaKosong.length === 0
+                ? `${hariBelumDijadwalkan.length} hari masih "Belum dijadwalkan", dan pola ini mengisi semuanya.`
+                : `${sisaKosong.length} dari ${dates.length} hari tetap "Belum dijadwalkan" setelah pola ini: ` +
+                  `${sisaKosong.slice(0, 8).map((iso) => Number(iso.slice(8))).join(", ")}` +
+                  `${sisaKosong.length > 8 ? `, dan ${sisaKosong.length - 8} hari lain` : ""}. ` +
+                  "Tambah personel atau buat jadwal terpisah untuk hari itu."}
+            </p>
+          ) : null}
 
           {crew.length ? (
-            <div className="lp-planner-grid-wrap">
-              <table className="lp-planner-grid">
-                <thead>
-                  <tr>
-                    <th scope="col">Personel</th>
-                    {dates.map((iso) => {
-                      const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
-                      return (
-                        <th key={iso} scope="col" className={dow === 0 ? "is-sun" : ""}>
-                          <small>{DAY_SHORT[dow]}</small>
-                          {Number(iso.slice(8))}
+            <>
+              <div className="lp-planner-grid-wrap">
+                <table className="lp-planner-grid">
+                  <caption className="lp-planner-grid-cap">
+                    Jadwal {dates.length} hari · {dateLabel(dates[0])} – {dateLabel(dates[dates.length - 1])}.
+                    Geser ke samping untuk melihat seluruh tanggal.
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Personel</th>
+                      {dates.map((iso) => {
+                        const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
+                        return (
+                          <th key={iso} scope="col" className={dow === 0 ? "is-sun" : ""}>
+                            <small>{HARI_SINGKAT[dow]}</small>
+                            {Number(iso.slice(8))}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {crew.map((person, p) => (
+                      <tr key={person.id}>
+                        <th scope="row">
+                          <span>{person.full_name}</span>
+                          <small className={plan.hours[p].perWeek > 56 ? "is-danger" : plan.hours[p].perWeek > 40 ? "is-warn" : ""}>
+                            ±{plan.hours[p].perWeek} j/mgg
+                          </small>
                         </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {crew.map((person, p) => (
-                    <tr key={person.id}>
-                      <th scope="row">
-                        <span>{person.full_name}</span>
-                        <small className={plan.hours[p].perWeek > 56 ? "is-danger" : plan.hours[p].perWeek > 40 ? "is-warn" : ""}>
-                          ±{plan.hours[p].perWeek} j/mgg
-                        </small>
-                      </th>
-                      {plan.grid[p].map((slot, d) => (
-                        <td key={dates[d]}>
-                          <i className={`is-${slotTone(slot)}`}>{slotLabel(slot)}</i>
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  {isRotation ? (
-                    <tr className="lp-planner-coverage">
-                      <th scope="row"><span>Terisi</span></th>
-                      {plan.coverage.map((c, d) => (
-                        <td key={dates[d]} className={plan.gapDays.includes(d) ? "is-gap" : ""}>
-                          {Object.values(c).reduce((a, b) => a + (b ?? 0), 0)}
-                        </td>
-                      ))}
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
+                        {plan.grid[p].map((slot, d) => (
+                          <td key={dates[d]}>
+                            <i className={`is-${slotTone(slot)}`}>{slotLabel(slot)}</i>
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    {isRotation ? (
+                      <tr className="lp-planner-coverage">
+                        <th scope="row"><span>Terisi</span></th>
+                        {plan.coverage.map((c, d) => (
+                          <td key={dates[d]} className={plan.gapDays.includes(d) ? "is-gap" : ""}>
+                            {Object.values(c).reduce((a, b) => a + (b ?? 0), 0)}
+                          </td>
+                        ))}
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+              <p className="lp-planner-hint">
+                Pratinjau {dates.length} kolom tanggal, dari {dateLabel(dates[0])} sampai{" "}
+                {dateLabel(dates[dates.length - 1])}.
+              </p>
+            </>
           ) : (
             <p className="lp-planner-hint">Pilih personel untuk melihat pratinjau.</p>
           )}

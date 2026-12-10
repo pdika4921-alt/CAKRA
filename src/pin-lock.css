@@ -1,0 +1,197 @@
+/*
+ * Modul 1.3 — Layar kunci PIN (buka cepat setelah idle).
+ * Memakai token --lp-* milik tema aplikasi agar tampilannya satu kesatuan
+ * dengan layar lain, termasuk mode gelap.
+ */
+
+.lp-pinlock {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
+  background: var(--lp-paper, #faf7f7);
+  overflow-y: auto;
+}
+
+.lp-pinlock-inner {
+  width: 100%;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.lp-pinlock-head {
+  text-align: center;
+}
+
+.lp-pinlock-head h1 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-pinlock-head p {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+/* Indikator jumlah digit terisi */
+.lp-pinlock-dots {
+  display: flex;
+  gap: 12px;
+}
+
+.lp-pinlock-dots span {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 2px solid var(--lp-line, #e3d8d8);
+  background: transparent;
+  transition: none;
+}
+
+.lp-pinlock-dots span.is-filled {
+  background: var(--lp-navy, #1d2a52);
+  border-color: var(--lp-navy, #1d2a52);
+}
+
+.lp-pinlock-error {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--lp-alert-ink, #a51414);
+}
+
+/* Papan angka: target sentuh minimal 56px agar nyaman dipakai di lapangan */
+.lp-pinlock-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  width: 100%;
+}
+
+.lp-pinlock-pad button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 58px;
+  border-radius: 16px;
+  border: 1px solid var(--lp-line, #e3d8d8);
+  background: var(--lp-surface, #fff);
+  color: var(--lp-ink, #1b1414);
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.lp-pinlock-pad button:active:not(:disabled) {
+  background: var(--lp-navy, #1d2a52);
+  color: var(--lp-surface, #fff);
+}
+
+.lp-pinlock-pad button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lp-pinlock-pad button svg {
+  width: 22px;
+  height: 22px;
+}
+
+/*
+ * Tombol SOS pada layar kunci.
+ * Dibuat paling menonjol dan tetap aktif tanpa PIN: keadaan darurat tidak
+ * boleh tertahan oleh kunci layar (Modul 1.3).
+ */
+.lp-pinlock-sos {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 60px;
+  margin-top: 4px;
+  border: none;
+  border-radius: 16px;
+  background: var(--lp-alert, #8b0000);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+}
+
+.lp-pinlock-sos:disabled {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+.lp-pinlock-sos svg {
+  width: 22px;
+  height: 22px;
+}
+
+.lp-pinlock-sos-status {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-pinlock-logout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  color: var(--lp-ink-soft, #6c5b5b);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.lp-pinlock-logout svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Layar sangat sempit (320px): rapatkan tanpa mengecilkan target sentuh. */
+@media (max-width: 340px) {
+  .lp-pinlock {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .lp-pinlock-pad {
+    gap: 9px;
+  }
+
+  .lp-pinlock-pad button {
+    min-height: 54px;
+    font-size: 1.2rem;
+  }
+}
+
+/* Mode gelap mengikuti kelas .dark yang dipakai seluruh aplikasi. */
+.dark .lp-pinlock {
+  background: var(--lp-paper, #130d0d);
+}
+
+.dark .lp-pinlock-pad button {
+  background: var(--lp-surface, #1d1414);
+}

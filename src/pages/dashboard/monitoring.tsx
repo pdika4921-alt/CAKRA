@@ -44,6 +44,8 @@ import {
 import { formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { useWs } from "@/lib/ws-context";
+import { SosHoldButton } from "@/components/sos/SosHoldButton";
+import { closeSos, respondSos, cancelSos } from "@/lib/sos";
 
 function mapToken(name: string, fallback: string): string {
   if (typeof window === "undefined") return fallback;
@@ -197,7 +199,6 @@ export default function MonitoringPage() {
   const [resolutionNotes, setResolutionNotes] = useState<Record<number, string>>({});
   const [myLocation, setMyLocation] = useState<DeviceLocation | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
-  const [sosLoading, setSosLoading] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [sosQueueOpen, setSosQueueOpen] = useState(!IS_ANDROID_BUILD);
   const [deviceStatusOpen, setDeviceStatusOpen] = useState(false);
@@ -228,20 +229,46 @@ export default function MonitoringPage() {
   }, [lastEvent, refetch]);
 
   const sosMutation = useMutation({
-    mutationFn: (vars: { id: number; status: string; resolutionNote?: string }) =>
-      apiFetch(`/api/sos/${vars.id}/status`, {
+    mutationFn: async (vars: { id: number; status: string; resolutionNote?: string; closureStatus?: "handled" | "false_alarm" | "forwarded_police" | "forwarded_fire" | "forwarded_medical"; action?: "melihat" | "menuju" | "selesai" }) => {
+      if (vars.status === "resolved") {
+        return closeSos(vars.id, { closureStatus: vars.closureStatus || "handled", note: vars.resolutionNote });
+      }
+      if (vars.action) {
+        return respondSos(vars.id, vars.action, vars.resolutionNote);
+      }
+      return apiFetch(`/api/sos/${vars.id}/status`, {
         method: "PATCH",
-        body: JSON.stringify({
-          status: vars.status,
-          resolutionNote: vars.resolutionNote,
-        }),
-      }),
-    onSuccess: (_data, vars) => {
-      qc.invalidateQueries({ queryKey: ["monitoring"] });
-      setSosAlarmStatus(vars.id, vars.status);
+        body: JSON.stringify({ status: vars.status, resolutionNote: vars.resolutionNote }),
+      });
     },
+    onSuccess: (_data, vars) => {
+      setSosActionError(null);
+      qc.invalidateQueries({ queryKey: ["monitoring"] });
+      qc.invalidateQueries({ queryKey: ["sos-alerts-paginated"] });
+      qc.invalidateQueries({ queryKey: ["sos-metrics"] });
+      qc.invalidateQueries({ queryKey: ["sos-detail"] });
+      setSosAlarmStatus(vars.id, vars.status);
+      if (vars.status === "resolved") setSosTicketId(null);
+    },
+    onError: (err: any) => setSosActionError(err?.message || "Gagal memperbarui SOS."),
   });
+
+  const sosCancelMutation = useMutation({
+    mutationFn: async (vars: { id: number; reason: string }) => cancelSos(vars.id, vars.reason),
+    onSuccess: () => {
+      setSosActionError(null);
+      qc.invalidateQueries({ queryKey: ["monitoring"] });
+      qc.invalidateQueries({ queryKey: ["sos-alerts-paginated"] });
+      qc.invalidateQueries({ queryKey: ["sos-metrics"] });
+      qc.invalidateQueries({ queryKey: ["sos-detail"] });
+      setSosTicketId(null);
+    },
+    onError: (err: any) => setSosActionError(err?.message || "Gagal membatalkan SOS."),
+  });
+
   const [sosTicketId, setSosTicketId] = useState<number | null>(null);
+  const [closureStatus, setClosureStatus] = useState<"handled"|"false_alarm"|"forwarded_police"|"forwarded_fire"|"forwarded_medical">("handled");
+  const [sosActionError, setSosActionError] = useState<string | null>(null);
 
   // Web SOS queue: server-side search/filter/pagination states
   const [sosSearch, setSosSearch] = useState("");
@@ -259,6 +286,23 @@ export default function MonitoringPage() {
     }, 300);
     return () => clearTimeout(timer);
   }, [sosSearch]);
+
+  const sosMetricsQuery = useQuery({
+    queryKey: ["sos-metrics", selectedCompanyId, selectedSiteId],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (selectedSiteId) params.set("site_id", String(selectedSiteId));
+      return apiFetch<any>(`/api/sos/metrics?${params.toString()}`);
+    },
+    refetchInterval: 15000,
+  });
+
+  const sosDetailQuery = useQuery({
+    queryKey: ["sos-detail", sosTicketId],
+    queryFn: () => apiFetch<any>(`/api/sos/${sosTicketId}`),
+    enabled: sosTicketId !== null,
+  });
 
   const sosAlertsQuery = useQuery({
     queryKey: [
@@ -430,30 +474,9 @@ export default function MonitoringPage() {
     }
   };
 
+  const [sosDialogOpen, setSosDialogOpen] = useState(false);
   const triggerSosFromDevice = async () => {
-    setSosLoading(true);
-    setLocationError(null);
-    try {
-      const location = await getCurrentDeviceLocation();
-      setMyLocation(location);
-      await apiFetch("/api/sos/trigger", {
-        method: "POST",
-        body: JSON.stringify({
-          companyId: selectedCompanyId,
-          siteId: selectedSiteId || data?.sites[0]?.id || 1,
-          lat: location.lat,
-          lng: location.lng,
-          accuracyM: location.accuracyM,
-          note: "SOS dipicu dari lokasi GPS perangkat",
-        }),
-      });
-      mapRef.current?.setView([location.lat, location.lng], 18);
-      qc.invalidateQueries({ queryKey: ["monitoring"] });
-    } catch (error) {
-      setLocationError(error instanceof Error ? error.message : "Gagal memicu SOS.");
-    } finally {
-      setSosLoading(false);
-    }
+    setSosDialogOpen(true);
   };
 
   useEffect(() => {
@@ -647,6 +670,28 @@ export default function MonitoringPage() {
             : `<strong>Insiden: ${inc.title}</strong><br/>Status: ${inc.status}`,
         )
         .addTo(group);
+    }
+
+    // Trail & responder posisi untuk SOS yang sedang dibuka (Modul 6.6)
+    const selectedSos = sosTicketId ? data.sosAlerts.find((x) => x.id === sosTicketId) : null;
+    const selectedDetail: any = sosDetailQuery.data;
+    if (selectedDetail?.trail?.length > 1) {
+      const coords = selectedDetail.trail.map((p: any) => [Number(p.lat), Number(p.lng)] as [number, number]).filter((c: any) => Number.isFinite(c[0]) && Number.isFinite(c[1]));
+      if (coords.length > 1) {
+        L.polyline(coords, { color: "#dc2626", weight: 4, opacity: 0.85, dashArray: "6 6" }).bindPopup("Trail GPS SOS").addTo(group);
+      }
+    }
+    if (selectedDetail?.recipients?.length) {
+      for (const r of selectedDetail.recipients as any[]) {
+        if (typeof r.lat !== "number" || typeof r.lng !== "number") continue;
+        L.circleMarker([r.lat, r.lng], { radius: 7, color: "#0f766e", fillColor: "#14b8a6", fillOpacity: 0.9, weight: 2 })
+          .bindPopup(`<strong>${r.name}</strong><br/>${r.last_action || "penerima"}${r.last_seen ? "<br/>"+new Date(r.last_seen).toLocaleString("id-ID") : ""}`)
+          .addTo(group);
+      }
+    }
+    // auto-focus selected SOS
+    if (selectedSos && !IS_ANDROID_BUILD) {
+      // keep marker visible; detail panel handles focus via button
     }
 
     for (const sos of data.sosAlerts) {
@@ -1261,10 +1306,10 @@ export default function MonitoringPage() {
                 type="button"
                 className="lp-tactical-action lp-tactical-action--sos"
                 onClick={() => void triggerSosFromDevice()}
-                disabled={sosLoading}
+
               >
                 <AlertTriangle aria-hidden="true" />
-                <span>{sosLoading ? "Mengirim..." : "SOS"}</span>
+                <span>SOS</span>
               </button>
             ) : null}
             <button
@@ -1402,10 +1447,10 @@ export default function MonitoringPage() {
                 variant="destructive"
                 size="sm"
                 onClick={() => void triggerSosFromDevice()}
-                disabled={sosLoading}
+
               >
                 <AlertTriangle className="h-4 w-4" />
-                <span>{sosLoading ? "SOS..." : "SOS"}</span>
+                <span>SOS</span>
               </Button>
             )}
           </div>
@@ -1519,6 +1564,33 @@ export default function MonitoringPage() {
             </div>
           ) : null}
         </div>
+
+        {/* Metrik SOS (Modul 6.6) */}
+        {!IS_ANDROID_BUILD && (
+          <div className="grid gap-3 md:grid-cols-5">
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">SOS aktif</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.active_count ?? 0}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">Total SOS</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.total ?? 0}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">Rata-rata respons pertama</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.avg_first_response_seconds ? Math.round(sosMetricsQuery.data.avg_first_response_seconds) + " dtk" : "-"}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">Rata-rata selesai</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.avg_resolution_seconds ? Math.round(sosMetricsQuery.data.avg_resolution_seconds) + " dtk" : "-"}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">Alarm palsu</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.false_alarm_count ?? 0}</p></CardContent></Card>
+          </div>
+        )}
+
+        {!IS_ANDROID_BUILD && (sosMetricsQuery.data?.false_alarms_by_guard?.length ?? 0) > 0 && (
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-base">Alarm palsu per satpam</CardTitle></CardHeader>
+            <CardContent className="pt-0">
+              <div className="space-y-1 text-sm">
+                {sosMetricsQuery.data.false_alarms_by_guard.map((g: any) => (
+                  <div key={g.user_id} className="flex items-center justify-between border-b border-[var(--lp-line)] py-1 last:border-b-0">
+                    <span>{g.guard_name}</span>
+                    <span className="font-semibold text-[var(--lp-alert-ink)]">{g.false_alarm_count}x</span>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* SOS Queue & Escalation Panel */}
         <div
@@ -2037,38 +2109,61 @@ export default function MonitoringPage() {
         {sosTicket ? (
           <div className="space-y-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <StatusText
-                tone={
-                  sosTicket.status === "resolved"
-                    ? "emerald"
-                    : sosTicket.status === "active"
-                      ? "red"
-                      : "amber"
-                }
-              >
-                {sosTicket.status === "active"
-                  ? `Aktif · Lv ${sosTicket.escalation_level}`
-                  : sosTicket.status === "acknowledged"
-                    ? "Diterima"
-                    : sosTicket.status === "en_route"
-                      ? "Menuju Lokasi"
-                      : "Selesai"}
+              <StatusText tone={sosTicket.status === "resolved" ? "emerald" : sosTicket.status === "active" ? "red" : "amber"}>
+                {sosTicket.status === "active" ? `Aktif • Lv ${sosTicket.escalation_level}` : sosTicket.status === "acknowledged" ? "Diterima" : sosTicket.status === "en_route" ? "Menuju Lokasi" : "Selesai"}
               </StatusText>
               <p className="font-semibold text-[var(--lp-ink)]">{sosTicket.guard_name}</p>
               <span className="text-[var(--lp-ink-soft)]">{sosTicket.site_name}</span>
+              {sosTicket.emergency_type ? <span className="rounded bg-[var(--lp-line-soft)] px-2 py-0.5 text-xs">{sosTicket.emergency_type}</span> : null}
             </div>
             <p className="text-[var(--lp-ink-soft)]">{sosTicket.note}</p>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button type="button" className="underline" onClick={() => focusSosOnMap(sosTicket as any)}>Buka lokasi SOS di peta</button>
+              <a className="underline" href={`https://www.google.com/maps?q=${sosTicket.lat},${sosTicket.lng}`} target="_blank" rel="noreferrer">Google Maps</a>
+            </div>
             <p className="font-mono text-sm tabular-nums text-[var(--lp-ink-soft)]">
-              {formatTimestampTz(sosTicket.created_at, timezone)} · {sosTicket.lat.toFixed(5)},{" "}
-              {sosTicket.lng.toFixed(5)}
-              {sosTicket.accuracy_m !== null && sosTicket.accuracy_m !== undefined
-                ? ` · ±${sosTicket.accuracy_m} m`
-                : ""}
+              {formatTimestampTz(sosTicket.created_at, timezone)} • {sosTicket.lat.toFixed(5)}, {sosTicket.lng.toFixed(5)}
+              {sosTicket.accuracy_m !== null && sosTicket.accuracy_m !== undefined ? ` • ±${sosTicket.accuracy_m} m` : ""}
             </p>
+            <div className="grid gap-2 md:grid-cols-3 text-xs">
+              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">Penerima</div><div className="font-semibold">{sosDetailQuery.data?.recipient_count ?? sosTicket.recipient_count ?? 0}</div></div>
+              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">Respons pertama</div><div className="font-semibold">{sosTicket.first_response_seconds ? `${sosTicket.first_response_seconds} dtk` : (sosDetailQuery.data?.first_response_at ? "ada" : "-")}</div></div>
+              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">Status akhir</div><div className="font-semibold">{sosTicket.closure_status || (sosTicket.status === "resolved" ? "resolved" : "-")}</div></div>
+            </div>
+            {(sosDetailQuery.data?.recipients?.length ?? 0) > 0 ? (
+              <div className="rounded border border-[var(--lp-line)] p-2">
+                <p className="mb-1 text-xs font-semibold">Penerima / Respons</p>
+                <div className="max-h-40 overflow-auto space-y-1">
+                  {sosDetailQuery.data.recipients.map((r: any) => (
+                    <div key={r.id} className="flex items-center justify-between gap-2 text-xs">
+                      <span>{r.name} <span className="text-[var(--lp-ink-soft)]">({r.reason})</span></span>
+                      <span className="text-[var(--lp-ink-soft)]">{r.last_action || "menunggu"}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {(sosDetailQuery.data?.responders?.length ?? 0) > 0 ? (
+              <div className="rounded border border-[var(--lp-line)] p-2">
+                <p className="mb-1 text-xs font-semibold">Log respon</p>
+                <div className="max-h-32 overflow-auto space-y-1 text-xs">
+                  {sosDetailQuery.data.responders.map((r: any) => (
+                    <div key={r.id}>{r.user_name} — {r.action}{r.response_seconds != null ? ` (${r.response_seconds} dtk)` : ""}</div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {sosTicket.evidence_photo_url || sosTicket.evidence_audio_url || sosDetailQuery.data?.evidence_photo_url || sosDetailQuery.data?.evidence_audio_url ? (
+              <div className="rounded border border-[var(--lp-line)] p-2 text-xs">
+                <p className="mb-1 font-semibold">Bukti</p>
+                <div className="flex flex-wrap gap-2">
+                  {(sosDetailQuery.data?.evidence_photo_url || sosTicket.evidence_photo_url) ? <a className="underline" href={sosDetailQuery.data?.evidence_photo_url || sosTicket.evidence_photo_url} target="_blank" rel="noreferrer">Foto bukti</a> : null}
+                  {(sosDetailQuery.data?.evidence_audio_url || sosTicket.evidence_audio_url) ? <a className="underline" href={sosDetailQuery.data?.evidence_audio_url || sosTicket.evidence_audio_url} target="_blank" rel="noreferrer">Audio bukti</a> : null}
+                </div>
+              </div>
+            ) : null}
             {sosTicket.resolution_note ? (
-              <p className="text-sm text-[var(--lp-safe-ink)]">
-                Tutup oleh {sosTicket.resolved_by_name}: {sosTicket.resolution_note}
-              </p>
+              <p className="text-sm text-[var(--lp-safe-ink)]">Tutup oleh {sosTicket.resolved_by_name || sosTicket.closed_by_name}: {sosTicket.resolution_note}</p>
             ) : null}
 
             {sosTicket.status !== "resolved" && canHandleSos ? (
@@ -2098,33 +2193,27 @@ export default function MonitoringPage() {
                     <span>Menuju Lokasi</span>
                   </Button>
                 ) : null}
-                <div className="flex gap-1.5">
-                  <Input
-                    className="h-10 text-sm"
-                    placeholder="Catatan penyelesaian..."
-                    value={resolutionNotes[sosTicket.id] || ""}
-                    onChange={(e) =>
-                      setResolutionNotes((prev) => ({
-                        ...prev,
-                        [sosTicket.id]: e.target.value,
-                      }))
-                    }
-                  />
-                  <Button
-                    size="sm"
-                    className="h-10 text-sm"
-                    disabled={sosMutation.isPending}
-                    onClick={() =>
-                      sosMutation.mutate({
-                        id: sosTicket.id,
-                        status: "resolved",
-                        resolutionNote: resolutionNotes[sosTicket.id] || "Situasi aman terkendali",
-                      })
-                    }
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>Selesai</span>
-                  </Button>
+                <div className="space-y-2 rounded border border-[var(--lp-line)] p-2">
+                  <p className="text-xs font-semibold">Tutup SOS (Modul 6)</p>
+                  <select className="w-full rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] px-2 py-2 text-sm" value={closureStatus} onChange={(e) => setClosureStatus(e.target.value as any)}>
+                    <option value="handled">Tertangani</option>
+                    <option value="false_alarm">Alarm palsu</option>
+                    <option value="forwarded_police">Diteruskan ke polisi</option>
+                    <option value="forwarded_fire">Diteruskan ke damkar</option>
+                    <option value="forwarded_medical">Diteruskan ke ambulans</option>
+                  </select>
+                  <Input className="h-10 text-sm" placeholder="Catatan penyelesaian / alasan..." value={resolutionNotes[sosTicket.id] || ""} onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [sosTicket.id]: e.target.value }))} />
+                  {sosActionError ? <p className="text-xs text-red-600">{sosActionError}</p> : null}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" className="h-9 text-sm" disabled={sosMutation.isPending} onClick={() => sosMutation.mutate({ id: sosTicket.id, status: "resolved", closureStatus, resolutionNote: resolutionNotes[sosTicket.id] || "Situasi aman terkendali" })}>
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Simpan & Tutup</span>
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-9 text-sm" disabled={sosCancelMutation.isPending} onClick={() => { const reason = resolutionNotes[sosTicket.id] || ""; if (reason.trim().length < 3) { setSosActionError("Isi catatan/alasan pembatalan dulu (min 3 karakter)."); return; } sosCancelMutation.mutate({ id: sosTicket.id, reason }); }}>
+                      Batalkan (Alarm Palsu)
+                    </Button>
+                  </div>
+                  <p className="text-[11px] text-[var(--lp-ink-soft)]">Panggilan cepat: 110 Polisi • 113 Damkar • 119 Ambulans</p>
                 </div>
               </div>
             ) : null}
@@ -2134,3 +2223,4 @@ export default function MonitoringPage() {
     </div>
   );
 }
+

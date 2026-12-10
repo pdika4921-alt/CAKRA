@@ -1,0 +1,387 @@
+/*
+ * Modul 1.5 — Panel Pemeriksaan Kesiapan HP.
+ * Memakai token --lp-* milik tema aplikasi.
+ */
+
+.lp-kesiapan {
+  border: 1px solid var(--lp-line, #e3d8d8);
+  border-radius: var(--lp-radius-control, 14px);
+  background: var(--lp-surface, #fff);
+  padding: 14px;
+}
+
+.lp-kesiapan-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.lp-kesiapan-ikon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--lp-navy, #1d2a52);
+  color: #fff;
+}
+
+.lp-kesiapan-ikon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lp-kesiapan-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-kesiapan-head p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-kesiapan-ulang {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--lp-line, #e3d8d8);
+  border-radius: 10px;
+  background: var(--lp-surface, #fff);
+  color: var(--lp-ink-soft, #6c5b5b);
+  cursor: pointer;
+}
+
+.lp-kesiapan-ulang svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lp-kesiapan-ulang:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.lp-kesiapan-pesan {
+  margin: 10px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-kesiapan-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lp-kesiapan-list > li {
+  border: 1px solid var(--lp-line, #e3d8d8);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.lp-kesiapan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lp-kesiapan-status {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.lp-kesiapan-status svg {
+  width: 19px;
+  height: 19px;
+}
+
+.lp-kesiapan-list > li.is-siap .lp-kesiapan-status {
+  color: var(--lp-safe-ink, #0f6b41);
+}
+
+.lp-kesiapan-list > li.is-belum .lp-kesiapan-status {
+  color: #8a5a00;
+}
+
+/* Teks fleksibel agar judul & keterangan tidak terpotong di layar 320px. */
+.lp-kesiapan-teks {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lp-kesiapan-teks strong {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-kesiapan-teks small {
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-kesiapan-tanda {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.lp-kesiapan-tanda b {
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-kesiapan-tanda svg {
+  width: 15px;
+  height: 15px;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-kesiapan-tanda svg.is-open {
+  transform: rotate(180deg);
+}
+
+.lp-kesiapan-detail {
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--lp-line, #e3d8d8);
+}
+
+.lp-kesiapan-detail ol {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lp-kesiapan-detail li {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-kesiapan-aksi {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.lp-kesiapan-aksi > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--lp-navy, #1d2a52);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-kesiapan-aksi > button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.lp-kesiapan-konfirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--lp-ink, #1b1414);
+  cursor: pointer;
+}
+
+.lp-kesiapan-konfirm input {
+  width: 17px;
+  height: 17px;
+}
+
+.lp-kesiapan-catatan {
+  margin: 9px 0 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.dark .lp-kesiapan,
+.dark .lp-kesiapan-ulang {
+  background: var(--lp-surface, #1d1414);
+}
+
+/* ---------------------------------------------------------------------------
+ * Modul 1.6 — Panel "SOS Tanpa Buka Aplikasi".
+ * -------------------------------------------------------------------------*/
+
+.lp-aksessos {
+  margin-top: 12px;
+  border: 1px solid var(--lp-line, #e3d8d8);
+  border-radius: var(--lp-radius-control, 14px);
+  background: var(--lp-surface, #fff);
+  padding: 14px;
+}
+
+.lp-aksessos-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.lp-aksessos-ikon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--lp-alert, #8b0000);
+  color: #fff;
+}
+
+.lp-aksessos-ikon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lp-aksessos-head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-aksessos-head p {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-aksessos-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.lp-aksessos-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--lp-line, #e3d8d8);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.lp-aksessos-list > li.is-otomatis {
+  background: color-mix(in srgb, var(--lp-navy, #1d2a52) 6%, transparent);
+}
+
+.lp-aksessos-item-ikon {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--lp-paper, #faf7f7);
+  color: var(--lp-navy, #1d2a52);
+}
+
+.lp-aksessos-item-ikon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.lp-aksessos-list strong {
+  display: block;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--lp-ink, #1b1414);
+}
+
+.lp-aksessos-list small {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-aksessos-tombol {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--lp-alert, #8b0000);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-aksessos-tombol:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.lp-aksessos-pesan {
+  margin: 8px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #6c5b5b);
+}
+
+.lp-aksessos-panduan {
+  margin: 7px 0 0;
+  padding-left: 18px;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--lp-ink, #1b1414);
+}
+
+.dark .lp-aksessos,
+.dark .lp-aksessos-item-ikon {
+  background: var(--lp-surface, #1d1414);
+}

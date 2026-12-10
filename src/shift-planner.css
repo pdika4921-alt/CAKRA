@@ -185,6 +185,11 @@
 
 .lp-planner-grid-wrap { overflow-x: auto; margin: 0 -14px; padding: 0 14px; -webkit-overflow-scrolling: touch; }
 .lp-planner-grid { border-collapse: separate; border-spacing: 2px; font-size: 11px; }
+/* Keterangan tabel untuk pembaca layar; pengguna awas melihat teks di bawah tabel. */
+.lp-planner-grid-cap {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
 .lp-planner-grid thead th { min-width: 26px; padding: 2px 0; font-weight: 800; color: var(--pf-ink); text-align: center; font-variant-numeric: tabular-nums; }
 .lp-planner-grid thead th small { display: block; font-size: 9px; font-weight: 600; color: var(--pf-ink-soft); }
 .lp-planner-grid thead th.is-sun small { color: #a51414; }

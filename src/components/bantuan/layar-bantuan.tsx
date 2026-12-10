@@ -1,0 +1,517 @@
+/**
+ * Modul 7.2 — Layar "Bantuan / Customer Service" untuk pengguna.
+ *
+ * Alur yang dilihat pengguna: mengetik pertanyaan, dijawab asisten AI, dan
+ * bila perlu diteruskan ke petugas CS. Seluruh keputusan "kapan diteruskan"
+ * diambil SERVER (/api/cs/pesan), bukan di sini — aplikasi hanya menampilkan
+ * hasilnya. Begitu pula jam operasional dan label kategori: dihitung server
+ * dengan waktu server, bukan jam HP.
+ *
+ * Layar ini juga menjadi tujuan tombol "Lihat Riwayat" di Telegram
+ * (/dashboard/cs?tiket=12). Riwayat itu TETAP wajib login dan tetap diperiksa
+ * di server: tanpa izin cs.view_all, tiket orang lain dibalas 403.
+ */
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  Bot,
+  Clock,
+  Headset,
+  ImagePlus,
+  Send,
+  Star,
+  User,
+  X,
+} from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { apiFetch } from "@/lib/api";
+import { mediaUrl } from "@/lib/api-base";
+
+interface PesanCs {
+  id: number;
+  sender_type: "pengguna" | "ai" | "cs" | "sistem";
+  sender_name: string;
+  body: string;
+  attachment_url: string | null;
+  created_at: string;
+}
+
+interface Percakapan {
+  aiAktif: boolean;
+  namaAi: string;
+  sapaan: string;
+  jamOperasional: { mulai: string; selesai: string; zona: string; sedangBuka: boolean };
+  pesanLuarJam: string | null;
+  slaMenit: number;
+  wajibRating: boolean;
+  tiket: {
+    id: number;
+    nomor: string;
+    status: string;
+    kategori: string;
+    kategoriLabel: string;
+    prioritas: string;
+    ditanganiOleh: string | null;
+  } | null;
+  pesan: PesanCs[];
+  jamServer: string;
+}
+
+interface RiwayatTiket {
+  tiket: {
+    id: number;
+    ticket_no: string;
+    status: string;
+    category: string;
+    kategoriLabel: string;
+    priority: string;
+    user_name: string;
+    site_name: string | null;
+    claimed_by_name: string | null;
+    created_at: string;
+    resolved_at: string | null;
+  };
+  pesan: PesanCs[];
+}
+
+const LABEL_STATUS: Record<string, string> = {
+  ai: "Dijawab asisten AI",
+  antrean: "Menunggu petugas CS",
+  ditangani: "Sedang ditangani CS",
+  selesai: "Selesai",
+  ditutup: "Ditutup",
+};
+
+const LABEL_PRIORITAS: Record<string, string> = {
+  rendah: "Prioritas rendah",
+  normal: "Prioritas normal",
+  tinggi: "Prioritas tinggi",
+};
+
+/** Batas unggah sama dengan batas server (multer 5 MB) agar pesan galatnya jujur. */
+const MAKS_BYTE_FOTO = 5 * 1024 * 1024;
+const JENIS_FOTO = ["image/jpeg", "image/png", "image/webp"];
+
+function jamDari(iso: string): string {
+  // Waktu dari server sudah UTC; ditampilkan dalam zona HP hanya untuk
+  // keterbacaan jam-menit, bukan untuk perhitungan apa pun.
+  const d = new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+}
+
+function AsalPesan({ p }: { p: PesanCs }) {
+  return (
+    <span className="lp-bantuan-asal">
+      {p.sender_type === "pengguna" ? (
+        <User aria-hidden="true" />
+      ) : p.sender_type === "cs" ? (
+        <Headset aria-hidden="true" />
+      ) : p.sender_type === "ai" ? (
+        <Bot aria-hidden="true" />
+      ) : null}
+      {p.sender_name} - {jamDari(p.created_at)}
+    </span>
+  );
+}
+
+function Gelembung({ p }: { p: PesanCs }) {
+  return (
+    <div className={`lp-bantuan-gelembung is-${p.sender_type}`}>
+      <AsalPesan p={p} />
+      <p>{p.body}</p>
+      {p.attachment_url ? (
+        <a href={mediaUrl(p.attachment_url)} target="_blank" rel="noreferrer">
+          <img src={mediaUrl(p.attachment_url)} alt="Lampiran foto" loading="lazy" />
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Tampilan "Lihat Riwayat" satu tiket (hanya baca).
+ *
+ * Dipisah dari percakapan aktif dengan sengaja: CS yang membuka tautan dari
+ * Telegram sedang melihat tiket ORANG LAIN, jadi tidak boleh ada kotak kirim
+ * pesan yang seolah-olah mewakili pengguna itu.
+ */
+function RiwayatSatuTiket({ id, tutup }: { id: number; tutup: () => void }) {
+  const { data, isLoading, error } = useQuery<RiwayatTiket>({
+    queryKey: ["cs-riwayat", id],
+    queryFn: () => apiFetch<RiwayatTiket>(`/api/cs/tiket/${id}`),
+    retry: false,
+  });
+
+  return (
+    <div className="lp-bantuan">
+      <header className="lp-bantuan-kepala">
+        <div className="lp-bantuan-judul">
+          <button
+            type="button"
+            className="lp-bantuan-kembali"
+            aria-label="Kembali ke percakapan saya"
+            onClick={tutup}
+          >
+            <ArrowLeft aria-hidden="true" />
+          </button>
+          <div>
+            <h2>Riwayat tiket</h2>
+            <p>
+              {data
+                ? `${data.tiket.ticket_no} - ${LABEL_STATUS[data.tiket.status] ?? data.tiket.status}`
+                : "Memuat..."}
+            </p>
+          </div>
+        </div>
+      </header>
+
+      {error ? (
+        <p className="lp-bantuan-galat" role="alert">
+          {error instanceof Error ? error.message : "Riwayat tiket tidak dapat dibuka."}
+        </p>
+      ) : null}
+
+      {data ? (
+        <dl className="lp-bantuan-rincian">
+          <div>
+            <dt>Pengguna</dt>
+            <dd>{data.tiket.user_name}</dd>
+          </div>
+          <div>
+            <dt>Lokasi</dt>
+            <dd>{data.tiket.site_name || "Tidak disebutkan"}</dd>
+          </div>
+          <div>
+            <dt>Kategori</dt>
+            <dd>{data.tiket.kategoriLabel}</dd>
+          </div>
+          <div>
+            <dt>Prioritas</dt>
+            <dd>{LABEL_PRIORITAS[data.tiket.priority] ?? data.tiket.priority}</dd>
+          </div>
+          <div>
+            <dt>Ditangani</dt>
+            <dd>{data.tiket.claimed_by_name || "Belum diambil"}</dd>
+          </div>
+        </dl>
+      ) : null}
+
+      <div className="lp-bantuan-pesan" role="log">
+        {isLoading ? <p className="lp-bantuan-kosong">Memuat riwayat...</p> : null}
+        {(data?.pesan ?? []).map((p) => (
+          <Gelembung key={p.id} p={p} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function LayarBantuan() {
+  const qc = useQueryClient();
+  const [teks, setTeks] = useState("");
+  const [galat, setGalat] = useState<string | null>(null);
+  const [foto, setFoto] = useState<File | null>(null);
+  const [pratinjau, setPratinjau] = useState<string | null>(null);
+  const [mengunggah, setMengunggah] = useState(false);
+  const ujungRef = useRef<HTMLDivElement | null>(null);
+  const berkasRef = useRef<HTMLInputElement | null>(null);
+  const [params, setParams] = useSearchParams();
+
+  // Tombol "Lihat Riwayat" di Telegram memakai ?tiket=<id>.
+  const idRiwayat = useMemo(() => {
+    const mentah = params.get("tiket");
+    const n = Number(mentah);
+    return mentah && Number.isInteger(n) && n > 0 ? n : null;
+  }, [params]);
+
+  const { data, isLoading } = useQuery<Percakapan>({
+    queryKey: ["cs-percakapan"],
+    queryFn: () => apiFetch<Percakapan>("/api/cs/percakapan"),
+    // Disegarkan berkala agar balasan CS dari Telegram muncul tanpa perlu
+    // menutup layar. WebSocket menangani kasus cepat; ini jaring pengamannya.
+    refetchInterval: 15_000,
+    enabled: idRiwayat === null,
+  });
+
+  useEffect(() => {
+    ujungRef.current?.scrollIntoView({ block: "end" });
+  }, [data?.pesan.length]);
+
+  // URL pratinjau dari createObjectURL harus dibebaskan, kalau tidak
+  // memorinya tertahan selama layar terbuka.
+  useEffect(() => {
+    if (!foto) {
+      setPratinjau(null);
+      return;
+    }
+    const url = URL.createObjectURL(foto);
+    setPratinjau(url);
+    return () => URL.revokeObjectURL(url);
+  }, [foto]);
+
+  function bersihkanFoto() {
+    setFoto(null);
+    if (berkasRef.current) berkasRef.current.value = "";
+  }
+
+  function pilihFoto(berkas: File | null) {
+    if (!berkas) return bersihkanFoto();
+    if (!JENIS_FOTO.includes(berkas.type)) {
+      setGalat("Foto harus berformat JPG, PNG, atau WebP.");
+      bersihkanFoto();
+      return;
+    }
+    if (berkas.size > MAKS_BYTE_FOTO) {
+      setGalat("Foto terlalu besar (maksimal 5 MB).");
+      bersihkanFoto();
+      return;
+    }
+    setGalat(null);
+    setFoto(berkas);
+  }
+
+  const kirim = useMutation({
+    mutationFn: async (isi: string) => {
+      /**
+       * Foto diunggah lebih dulu lewat /api/uploads, lalu path hasilnya yang
+       * dikirim. Server memeriksa ulang path itu (lampiranSah) dan hanya
+       * menerima berkas yang benar-benar ada di folder unggahan — jadi alamat
+       * luar atau path keluar folder tidak bisa diselipkan dari aplikasi.
+       */
+      let lampiranUrl: string | null = null;
+      if (foto) {
+        setMengunggah(true);
+        try {
+          const form = new FormData();
+          form.append("photos", foto);
+          const up = await apiFetch<{ urls: string[] }>("/api/uploads", {
+            method: "POST",
+            body: form,
+          });
+          lampiranUrl = up.urls?.[0] ?? null;
+          if (!lampiranUrl) throw new Error("Foto gagal diunggah. Coba lagi.");
+        } finally {
+          setMengunggah(false);
+        }
+      }
+      return apiFetch<{ balasan: string | null; diteruskan?: boolean }>("/api/cs/pesan", {
+        method: "POST",
+        body: JSON.stringify({ pesan: isi, lampiranUrl }),
+      });
+    },
+    onSuccess: () => {
+      setGalat(null);
+      setTeks("");
+      bersihkanFoto();
+      void qc.invalidateQueries({ queryKey: ["cs-percakapan"] });
+    },
+    onError: (e: unknown) =>
+      setGalat(e instanceof Error ? e.message : "Pesan gagal dikirim. Coba lagi."),
+  });
+
+  const teruskan = useMutation({
+    mutationFn: () => apiFetch("/api/cs/teruskan", { method: "POST", body: JSON.stringify({}) }),
+    onSuccess: () => {
+      setGalat(null);
+      void qc.invalidateQueries({ queryKey: ["cs-percakapan"] });
+    },
+    onError: (e: unknown) =>
+      setGalat(e instanceof Error ? e.message : "Gagal menghubungkan ke CS."),
+  });
+
+  const beriRating = useMutation({
+    mutationFn: (nilai: number) =>
+      apiFetch(`/api/cs/tiket/${data?.tiket?.id}/rating`, {
+        method: "POST",
+        body: JSON.stringify({ rating: nilai }),
+      }),
+    onSuccess: () => {
+      setGalat(null);
+      void qc.invalidateQueries({ queryKey: ["cs-percakapan"] });
+    },
+    onError: (e: unknown) =>
+      setGalat(e instanceof Error ? e.message : "Gagal mengirim penilaian."),
+  });
+
+  if (idRiwayat !== null) {
+    return (
+      <RiwayatSatuTiket
+        id={idRiwayat}
+        tutup={() => {
+          const sisa = new URLSearchParams(params);
+          sisa.delete("tiket");
+          setParams(sisa, { replace: true });
+        }}
+      />
+    );
+  }
+
+  const status = data?.tiket?.status;
+  const bisaTeruskan = status === "ai" || (!data?.tiket && !data?.aiAktif);
+  const perluRating =
+    data?.wajibRating && (status === "selesai" || status === "ditutup") && data?.tiket;
+  const sedangKirim = kirim.isPending || mengunggah;
+
+  return (
+    <div className="lp-bantuan">
+      <header className="lp-bantuan-kepala">
+        <div className="lp-bantuan-judul">
+          <Headset aria-hidden="true" />
+          <div>
+            <h2>Bantuan</h2>
+            <p>
+              {data?.tiket
+                ? `Tiket ${data.tiket.nomor} - ${LABEL_STATUS[data.tiket.status] ?? data.tiket.status}`
+                : data?.aiAktif
+                  ? `Dijawab ${data?.namaAi ?? "asisten"}`
+                  : "Terhubung ke petugas CS"}
+            </p>
+            {data?.tiket ? (
+              <p className="lp-bantuan-kategori">
+                {data.tiket.kategoriLabel}
+                {" · "}
+                {LABEL_PRIORITAS[data.tiket.prioritas] ?? data.tiket.prioritas}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <p className="lp-bantuan-jam">
+          <Clock aria-hidden="true" />
+          {data
+            ? data.jamOperasional.sedangBuka
+              ? `CS buka ${data.jamOperasional.mulai}-${data.jamOperasional.selesai}`
+              : `Di luar jam CS (${data.jamOperasional.mulai}-${data.jamOperasional.selesai})`
+            : "Memuat..."}
+        </p>
+      </header>
+
+      {data?.pesanLuarJam ? <p className="lp-bantuan-catatan">{data.pesanLuarJam}</p> : null}
+      {status === "antrean" ? (
+        <p className="lp-bantuan-catatan">
+          Permintaan Anda sudah masuk antrean petugas CS. Batas waktu respon {data?.slaMenit} menit.
+        </p>
+      ) : null}
+      {status === "ditangani" && data?.tiket?.ditanganiOleh ? (
+        <p className="lp-bantuan-catatan is-ok">
+          Anda sekarang terhubung dengan {data.tiket.ditanganiOleh}.
+        </p>
+      ) : null}
+
+      <div className="lp-bantuan-pesan" role="log" aria-live="polite">
+        {isLoading ? <p className="lp-bantuan-kosong">Memuat percakapan...</p> : null}
+        {!isLoading && !data?.pesan.length ? (
+          <div className="lp-bantuan-gelembung is-ai">
+            <span className="lp-bantuan-asal">
+              <Bot aria-hidden="true" /> {data?.namaAi ?? "Asisten"}
+            </span>
+            <p>{data?.sapaan ?? "Ada yang bisa saya bantu?"}</p>
+          </div>
+        ) : null}
+        {(data?.pesan ?? []).map((p) => (
+          <Gelembung key={p.id} p={p} />
+        ))}
+        <div ref={ujungRef} />
+      </div>
+
+      {galat ? (
+        <p className="lp-bantuan-galat" role="alert">
+          {galat}
+        </p>
+      ) : null}
+
+      {perluRating ? (
+        <div className="lp-bantuan-rating">
+          <p>Bagaimana layanan ini? Beri penilaian:</p>
+          <div className="lp-bantuan-bintang">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-label={`Beri ${n} bintang`}
+                disabled={beriRating.isPending}
+                onClick={() => beriRating.mutate(n)}
+              >
+                <Star aria-hidden="true" />
+                <span>{n}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <form
+          className="lp-bantuan-kirim"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const isi = teks.trim();
+            if (isi && !sedangKirim) kirim.mutate(isi);
+          }}
+        >
+          {pratinjau ? (
+            <div className="lp-bantuan-pratinjau">
+              <img src={pratinjau} alt="Pratinjau foto yang akan dikirim" />
+              <button type="button" aria-label="Hapus foto" onClick={bersihkanFoto}>
+                <X aria-hidden="true" />
+              </button>
+              <span>{foto?.name}</span>
+            </div>
+          ) : null}
+          <div className="lp-bantuan-baris-kirim">
+            <label className="sr-only" htmlFor="lp-bantuan-input">
+              Tulis pertanyaan Anda
+            </label>
+            <input
+              ref={berkasRef}
+              id="lp-bantuan-foto"
+              className="sr-only"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => pilihFoto(e.target.files?.[0] ?? null)}
+            />
+            <button
+              type="button"
+              className="lp-bantuan-lampir"
+              aria-label="Lampirkan foto"
+              disabled={sedangKirim}
+              onClick={() => berkasRef.current?.click()}
+            >
+              <ImagePlus aria-hidden="true" />
+            </button>
+            <input
+              id="lp-bantuan-input"
+              value={teks}
+              maxLength={2000}
+              placeholder="Tulis pertanyaan Anda..."
+              onChange={(e) => setTeks(e.target.value)}
+            />
+            <button
+              type="submit"
+              disabled={!teks.trim() || sedangKirim}
+              aria-label={mengunggah ? "Mengunggah foto" : "Kirim pesan"}
+            >
+              <Send aria-hidden="true" />
+            </button>
+          </div>
+          {foto ? (
+            <p className="lp-bantuan-petunjuk">
+              Foto dikirim bersama pesan. Tulis dulu keterangan singkatnya.
+            </p>
+          ) : null}
+        </form>
+      )}
+
+      {bisaTeruskan ? (
+        <button
+          type="button"
+          className="lp-bantuan-kecs"
+          disabled={teruskan.isPending}
+          onClick={() => teruskan.mutate()}
+        >
+          <Headset aria-hidden="true" />
+          {teruskan.isPending ? "Menghubungkan..." : "Hubungkan ke petugas CS"}
+        </button>
+      ) : null}
+    </div>
+  );
+}

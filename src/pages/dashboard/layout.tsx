@@ -19,14 +19,18 @@ import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS, canSeeNavItem } from "@/lib/dash
 import { SubscriptionBanner, SubscriptionLockScreen } from "@/components/subscription/subscription-gate";
 import { BILLING_ROLES, SUBSCRIPTION_PATH } from "@/lib/subscription";
 import { ROLE_LABELS, type IndonesiaTimezone } from "@/lib/format";
+import { dengarkanSosDariNotifikasi } from "@/lib/layanan-tugas";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
-import { triggerSosFromDevice } from "@/lib/sos";
+import { pasangPendaftaranUlangPush } from "@/lib/push";
+import { SosHoldButton } from "@/components/sos/SosHoldButton";
+import { sendSosLocationUpdate } from "@/lib/sos";
 import {
   unlockApprovalAudio,
   useApprovalAlerts,
   useApprovalSummary,
 } from "@/lib/use-approval-summary";
 import { useGuardTracking } from "@/lib/use-guard-tracking";
+import { useHeartbeat } from "@/lib/use-heartbeat";
 import { PatrolRoundCenter } from "@/components/patrol/patrol-round-center";
 import { useSosAlarmSound } from "@/lib/use-sos-alarm";
 import { useWs } from "@/lib/ws-context";
@@ -104,6 +108,9 @@ export default function DashboardLayout() {
   const qc = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
+  // Modul 1.4: heartbeat berkala selagi pengguna masuk, agar dashboard tidak
+  // salah menandai petugas sebagai "Tidak terhubung". Jeda diatur admin.
+  useHeartbeat(Boolean(user));
   const isSosMapPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/monitoring";
   // Langganan habis (lewat masa tenggang): seluruh konten diganti layar kunci,
   // kecuali halaman langganan untuk Owner/Admin perusahaan.
@@ -123,11 +130,11 @@ export default function DashboardLayout() {
   const isReportsPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/reports";
   const isSummaryPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/summary";
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [sosLoading, setSosLoading] = useState(false);
   const [sosRespondLoading, setSosRespondLoading] = useState(false);
   const [sosRespondError, setSosRespondError] = useState<string | null>(null);
   const [quickSosError, setQuickSosError] = useState<string | null>(null);
   const [androidNow, setAndroidNow] = useState(() => new Date());
+
 
   useEffect(() => {
     if (!IS_ANDROID_BUILD) return;
@@ -250,44 +257,99 @@ export default function DashboardLayout() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [mobileNavOpen]);
 
-  const handleQuickSos = async () => {
-    setSosLoading(true);
-    setQuickSosError(null);
-    try {
-      await triggerSosFromDevice({
-        companyId: selectedCompanyId,
-        siteId: selectedSiteId || visibleSites[0]?.id || 1,
-      });
-      navigate("/dashboard/monitoring");
-    } catch (error) {
-      setQuickSosError(error instanceof Error ? error.message : "Gagal memicu SOS.");
-    } finally {
-      setSosLoading(false);
+  const [sosDialogOpen, setSosDialogOpen] = useState(false);
+  const [activeSenderSos, setActiveSenderSos] = useState<{ id: number; ticket_no?: string; recipient_count?: number; status?: string; gpsIntervalSeconds?: number } | null>(null);
+
+  // Modul 6: jika user ini pengirim SOS, simpan status aktif dan kirim GPS berkala.
+  useEffect(() => {
+    if (!lastEvent || !user) return;
+    if (lastEvent.event === "sos:triggered") {
+      const p = lastEvent.payload as any;
+      if (Number(p?.user_id) === Number(user.id)) {
+        setActiveSenderSos({ id: Number(p.id), ticket_no: p.ticket_no, recipient_count: p.recipient_count, status: p.status || "active", gpsIntervalSeconds: p.dispatchSettings?.gpsIntervalSeconds });
+      }
     }
+    if (lastEvent.event === "sos:updated") {
+      const p = lastEvent.payload as any;
+      if (p?.id && activeSenderSos && Number(p.id) === Number(activeSenderSos.id)) {
+        if (p.status === "resolved") setActiveSenderSos(null);
+        else setActiveSenderSos((prev) => prev ? { ...prev, status: p.status || prev.status, recipient_count: p.recipient_count ?? prev.recipient_count } : prev);
+      }
+    }
+  }, [lastEvent, user, activeSenderSos?.id]);
+
+  useEffect(() => {
+    if (!activeSenderSos?.id || activeSenderSos.status === "resolved") return;
+    const ms = Math.max(5, Number(activeSenderSos.gpsIntervalSeconds || 15)) * 1000;
+    let stopped = false;
+    const send = async () => { try { await sendSosLocationUpdate({ sosId: activeSenderSos.id }); } catch {} };
+    void send();
+    const timer = window.setInterval(() => { if (!stopped) void send(); }, ms);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [activeSenderSos?.id, activeSenderSos?.status, activeSenderSos?.gpsIntervalSeconds]);
+
+  const handleQuickSos = async () => {
+    // Modul 6: buka dialog SOS (tahan 3 detik + tipe darurat), bukan trigger langsung.
+    setQuickSosError(null);
+    setSosDialogOpen(true);
   };
 
-  const handleRespondSos = async () => {
+  useEffect(() => {
+    const open = () => setSosDialogOpen(true);
+    window.addEventListener('sos:open-dialog', open as EventListener);
+    return () => window.removeEventListener('sos:open-dialog', open as EventListener);
+  }, []);
+
+  const quickSosRef = useRef(handleQuickSos);
+  quickSosRef.current = handleQuickSos;
+  useEffect(() => {
+    return dengarkanSosDariNotifikasi(() => {
+      void quickSosRef.current();
+    });
+  }, []);
+
+  // Modul 1.4 — token notifikasi didaftarkan ulang saat aplikasi dibuka,
+  // saat login, dan berkala (FCM dapat memutar token tanpa pemberitahuan).
+  useEffect(() => {
+    if (!user) return;
+    return pasangPendaftaranUlangPush();
+  }, [user?.id]);
+
+  // Peringatan bila foreground service gagal dinyalakan (Android 12+ dapat
+  // menolak start dari latar belakang) — jangan gagal diam-diam.
+  useEffect(() => {
+    const tangani = (event: Event) => {
+      const pesan = (event as CustomEvent<string>).detail;
+      setQuickSosError(
+        `Notifikasi "Sedang bertugas" gagal dinyalakan: ${pesan}. Buka aplikasi lalu periksa Kesiapan HP di Profil.`,
+      );
+    };
+    window.addEventListener("tugas:layanan-gagal", tangani);
+    return () => window.removeEventListener("tugas:layanan-gagal", tangani);
+  }, []);
+
+  const handleRespondSos = async (action: "menuju" | "melihat" = "menuju") => {
     if (!activeSosBanner || !canRespondSos) return;
     setSosRespondLoading(true);
     setSosRespondError(null);
     try {
-      await apiFetch(`/api/sos/${activeSosBanner.id}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: "acknowledged" }),
+      await apiFetch(`/api/sos/${activeSosBanner.id}/respond`, {
+        method: "POST",
+        body: JSON.stringify({ action }),
       });
-      setSosAlarmStatus(activeSosBanner.id, "acknowledged");
+      setSosAlarmStatus(activeSosBanner.id, action === "menuju" ? "en_route" : "acknowledged");
+      try { sessionStorage.setItem("lp-sos-focus", String(activeSosBanner.id)); } catch {}
       navigate("/dashboard/monitoring");
     } catch (error) {
-      // Popup tetap terbuka dan alarm tetap berbunyi; tampilkan alasannya agar
-      // pengguna bisa mencoba lagi atau memeriksa koneksi.
-      setSosRespondError(
-        error instanceof Error
-          ? error.message
-          : "Respons SOS gagal dikirim. Periksa koneksi lalu coba lagi.",
-      );
+      setSosRespondError(error instanceof Error ? error.message : "Respons SOS gagal dikirim. Periksa koneksi lalu coba lagi.");
     } finally {
       setSosRespondLoading(false);
     }
+  };
+
+  const callSosSender = () => {
+    const phone = (activeSosBanner as any)?.guard_phone;
+    if (phone) window.location.href = `tel:${String(phone).replace(/[^+0-9]/g, "")}`;
   };
 
   const handleLogout = async () => {
@@ -534,7 +596,15 @@ export default function DashboardLayout() {
                 </button>
               </div>
 
-              {quickSosError && (
+              <SosHoldButton
+          companyId={selectedCompanyId}
+          siteId={selectedSiteId || visibleSites[0]?.id || 1}
+          hideTrigger
+          open={sosDialogOpen}
+          onOpenChange={setSosDialogOpen}
+          onTriggered={() => navigate("/dashboard/monitoring")}
+        />
+        {quickSosError && (
                 <p className="lp-android-header-error" role="alert">
                   {quickSosError}
                 </p>
@@ -637,10 +707,10 @@ export default function DashboardLayout() {
                       size="sm"
                       className="px-3"
                       onClick={handleQuickSos}
-                      disabled={sosLoading}
+                     
                     >
                       <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{sosLoading ? "SOS..." : "SOS"}</span>
+                      <span>SOS</span>
                     </Button>
                     {quickSosError && (
                       <span className="mt-1 text-sm text-[var(--lp-alert-ink)]" role="alert">
@@ -660,6 +730,17 @@ export default function DashboardLayout() {
         {/* Popup SOS aktif dari WebSocket — wajib direspons untuk peran yang
             berwenang. Tidak bisa ditutup dengan klik latar atau tombol silang:
             satu-satunya jalan keluar adalah menekan tombol Respon. */}
+        {activeSenderSos && !sosNeedsResponse ? (
+          <div className="no-print mx-4 mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold">SOS Anda aktif {activeSenderSos.ticket_no ? `(${activeSenderSos.ticket_no})` : ""}</p>
+                <p className="text-xs">Status: {activeSenderSos.status || "active"} • Penerima: {activeSenderSos.recipient_count ?? "-"} • GPS berkala dikirim.</p>
+              </div>
+              <button type="button" className="lp-btn-secondary" onClick={() => { try { sessionStorage.setItem("lp-sos-focus", String(activeSenderSos.id)); } catch {} navigate("/dashboard/monitoring"); }}>Lihat status</button>
+            </div>
+          </div>
+        ) : null}
         {sosNeedsResponse && activeSosBanner ? (
           <div
             role="alertdialog"
@@ -672,47 +753,43 @@ export default function DashboardLayout() {
                 <AlertTriangle />
               </span>
               <p className="lp-sos-modal-eyebrow">ALARM DARURAT</p>
-              <h2 id="lp-sos-modal-title" className="lp-sos-modal-title">
-                SOS Belum Direspon
-              </h2>
+              <h2 id="lp-sos-modal-title" className="lp-sos-modal-title">SOS Butuh Respons</h2>
               <p className="lp-sos-modal-meta">
-                {activeSosBanner.ticket_no ? `${activeSosBanner.ticket_no} · ` : ""}
-                Lv {activeSosBanner.escalation_level}
+                {activeSosBanner.ticket_no ? `${activeSosBanner.ticket_no} • ` : ""}
+                {(activeSosBanner as any).emergency_type || "Darurat Umum"} • Lv {activeSosBanner.escalation_level || 1}
               </p>
               <dl className="lp-sos-modal-info">
-                <div>
-                  <dt>Petugas</dt>
-                  <dd>{activeSosBanner.guard_name}</dd>
-                </div>
-                <div>
-                  <dt>Lokasi</dt>
-                  <dd>{activeSosBanner.site_name}</dd>
-                </div>
-                {activeSosBanner.note ? (
-                  <div>
-                    <dt>Catatan</dt>
-                    <dd>{activeSosBanner.note}</dd>
-                  </div>
-                ) : null}
+                <div><dt>Petugas</dt><dd>{activeSosBanner.guard_name || "-"}</dd></div>
+                <div><dt>Lokasi</dt><dd>{activeSosBanner.site_name || "-"}</dd></div>
+                {activeSosBanner.note ? <div><dt>Catatan</dt><dd>{activeSosBanner.note}</dd></div> : null}
+                <div><dt>Penerima</dt><dd>{(activeSosBanner as any).recipient_count ?? (activeSosBanner as any).recipients?.length ?? 0} petugas ditargetkan</dd></div>
               </dl>
-              <p className="lp-sos-modal-hint">
-                Alarm akan terus berbunyi sampai Anda menekan tombol Respon.
-              </p>
-              {sosRespondError ? (
-                <p className="lp-sos-modal-error" role="alert">
-                  {sosRespondError}
+              {(activeSosBanner as any).responders?.length ? (
+                <p className="lp-sos-modal-hint">
+                  {(() => {
+                    const responders = (activeSosBanner as any).responders || [];
+                    const enRoute = responders.filter((r: any) => r.action === "menuju").slice(-1)[0];
+                    return enRoute ? `${enRoute.user_name} sedang menuju lokasi. ` : "";
+                  })()}
+                  Responder: {(activeSosBanner as any).responders.slice(-2).map((r: any) => `${r.user_name} (${r.action})`).join(", ")}
                 </p>
-              ) : null}
-              <div className="lp-sos-modal-actions">
-                <button
-                  type="button"
-                  className="lp-sos-modal-primary"
-                  onClick={handleRespondSos}
-                  disabled={sosRespondLoading}
-                >
+              ) : (
+                <p className="lp-sos-modal-hint">Belum ada yang merespons. Alarm tetap berbunyi sampai ada respons.</p>
+              )}
+              <p className="lp-sos-modal-hint" style={{ marginTop: 8, fontSize: 12, opacity: 0.85 }}>
+                Catatan platform: web/PWA tidak bisa menjamin bunyi saat HP silent/background. Android/iOS perlu izin notifikasi prioritas tinggi.
+              </p>
+              {sosRespondError ? <p className="lp-sos-modal-error" role="alert">{sosRespondError}</p> : null}
+              <div className="lp-sos-modal-actions" style={{ display: "grid", gap: 8 }}>
+                <button type="button" className="lp-sos-modal-primary" onClick={() => void handleRespondSos("menuju")} disabled={sosRespondLoading}>
                   <AlertTriangle aria-hidden="true" />
-                  <span>{sosRespondLoading ? "Merespon…" : "Respon"}</span>
+                  <span>{sosRespondLoading ? "Mengirim..." : "SAYA MERESPONS"}</span>
                 </button>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <button type="button" className="lp-btn-secondary" onClick={() => { try { sessionStorage.setItem("lp-sos-focus", String(activeSosBanner.id)); } catch {} navigate("/dashboard/monitoring"); }} disabled={sosRespondLoading}>Lihat Peta</button>
+                  <button type="button" className="lp-btn-secondary" onClick={callSosSender} disabled={sosRespondLoading || !(activeSosBanner as any)?.guard_phone}>Telepon Pengirim</button>
+                </div>
+                <button type="button" className="lp-btn-ghost" onClick={() => void handleRespondSos("melihat")} disabled={sosRespondLoading}>Tandai Sudah Melihat</button>
               </div>
             </div>
           </div>
@@ -854,3 +931,4 @@ export default function DashboardLayout() {
     </div>
   );
 }
+

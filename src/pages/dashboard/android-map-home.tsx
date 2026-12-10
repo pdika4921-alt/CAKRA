@@ -22,7 +22,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { jakartaDateIso } from "@/lib/format";
-import { triggerSosFromDevice } from "@/lib/sos";
+import { SosHoldButton } from "@/components/sos/SosHoldButton";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 
 interface MonitoringResponse {
@@ -157,16 +157,13 @@ export default function AndroidMapHomePage() {
   const [myLocation, setMyLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [personnelOpen, setPersonnelOpen] = useState(false);
   const [personnelFilter, setPersonnelFilter] = useState<PersonnelFilter>("hadir");
-  const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
-  const [sosBusy, setSosBusy] = useState(false);
-  const [sosError, setSosError] = useState<string | null>(null);
+  const [sosDialogOpen, setSosDialogOpen] = useState(false);
   const [picker, setPicker] = useState<"site" | "company" | null>(null);
 
-  // Sembunyikan menu bawah selama sheet konfirmasi SOS terbuka agar tombol
-  // Kirim SOS / Batal tidak tertutup menu navigasi.
+  // Sembunyikan menu bawah selama dialog SOS terbuka.
   useEffect(() => {
     if (!IS_ANDROID_BUILD) return;
-    if (sosConfirmOpen) {
+    if (sosDialogOpen) {
       document.body.dataset.sosSheet = "open";
     } else {
       delete document.body.dataset.sosSheet;
@@ -174,7 +171,7 @@ export default function AndroidMapHomePage() {
     return () => {
       delete document.body.dataset.sosSheet;
     };
-  }, [sosConfirmOpen]);
+  }, [sosDialogOpen]);
 
   // Sembunyikan menu bawah selama daftar personel terbuka agar daftar tidak
   // tertutup menu navigasi.
@@ -511,25 +508,19 @@ export default function AndroidMapHomePage() {
     mapRef.current?.flyTo([target.lat, target.lng], 17, { duration: 0.6 });
   };
 
-  const handleSos = async () => {
-    setSosBusy(true);
-    setSosError(null);
-    try {
-      await triggerSosFromDevice({
-        companyId: selectedCompanyId,
-        siteId: selectedSiteId || visibleSites[0]?.id || null,
-      });
-      setSosConfirmOpen(false);
-      navigate("/dashboard/monitoring");
-    } catch (error) {
-      setSosError(error instanceof Error ? error.message : "Gagal memicu SOS.");
-    } finally {
-      setSosBusy(false);
-    }
-  };
+  // Modul 6: SOS memakai dialog tahan-3-detik.
+  const handleSos = async () => { setSosDialogOpen(true); };
 
   return (
     <div className={`lp-map-home ${IS_ANDROID_BUILD ? "is-android" : ""}`}>
+      <SosHoldButton
+        companyId={selectedCompanyId}
+        siteId={selectedSiteId || liveQuery.data?.sites[0]?.id || 1}
+        hideTrigger
+        open={sosDialogOpen}
+        onOpenChange={setSosDialogOpen}
+        onTriggered={() => { void liveQuery.refetch(); void overviewQuery.refetch(); }}
+      />
       <div ref={mapElRef} className="lp-map-home-canvas" aria-label="Peta monitoring" />
 
       {/* Header atas: tanpa latar, menumpuk langsung di atas peta */}
@@ -664,7 +655,7 @@ export default function AndroidMapHomePage() {
       <button
         type="button"
         className="lp-map-sos-fab"
-        onClick={() => setSosConfirmOpen(true)}
+        onClick={() => setSosDialogOpen(true)}
         aria-label="Kirim SOS"
       >
         <SirenGlyph />
@@ -737,52 +728,6 @@ export default function AndroidMapHomePage() {
         </div>
       ) : null}
 
-      {/* Konfirmasi SOS — satu layar penuh, tidak bisa ditutup dengan klik
-          latar. Hanya tombol Batal atau Kirim SOS yang menutup sheet. */}
-      {sosConfirmOpen ? (
-        <div
-          className="lp-map-modal lp-map-sos-sheet"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Konfirmasi SOS"
-        >
-          <div className="lp-map-modal-card lp-map-sos-confirm">
-            <div className="lp-map-sos-confirm-icon" aria-hidden="true">
-              <AlertTriangle />
-            </div>
-            <div className="lp-map-modal-head">
-              <h3>Kirim SOS?</h3>
-            </div>
-            <p className="lp-map-modal-sub">
-              Alarm akan dikirim ke petugas dan admin terdekat beserta lokasi perangkat Anda.
-              Alarm berbunyi terus sampai ada yang merespon.
-            </p>
-            {sosError ? (
-              <p className="lp-map-modal-error" role="alert">
-                {sosError}
-              </p>
-            ) : null}
-            <div className="lp-map-sos-actions">
-              <button
-                type="button"
-                className="lp-map-sos-cancel"
-                onClick={() => setSosConfirmOpen(false)}
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                className="lp-map-sos-send"
-                onClick={() => void handleSos()}
-                disabled={sosBusy}
-              >
-                {sosBusy ? <Loader2 className="lp-otp-spin" aria-hidden="true" /> : null}
-                {sosBusy ? "Mengirim…" : "Kirim SOS"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -794,3 +739,4 @@ function SirenGlyph() {
     </span>
   );
 }
+

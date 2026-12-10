@@ -40,8 +40,10 @@ import {
   jakartaDateIso,
   type IndonesiaTimezone,
 } from "@/lib/format";
+import { labelTanggalDenganHari, tambahHari } from "@/lib/tanggal-id";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { detectFacePresence, preloadFaceModels, validateFaceFrame } from "@/lib/face-scan";
+import PilihShift, { type ShiftPilihan } from "@/components/absensi/pilih-shift";
 
 interface AttendanceResponse {
   logs: Array<{
@@ -68,6 +70,14 @@ interface AttendanceResponse {
     selfie_url?: string | null;
     corrected_by_name?: string;
     correction_note?: string;
+    // Modul 3 — shift yang dipilih saat absen masuk, beserta salinan jamnya.
+    shift_id?: number | null;
+    shift_code?: string | null;
+    shift_name?: string | null;
+    shift_start_time?: string | null;
+    shift_end_time?: string | null;
+    late_tolerance_minutes?: number | null;
+    shift_source?: string | null;
   }>;
   leaves: Array<{
     id: number;
@@ -206,6 +216,8 @@ export default function AttendancePage() {
   const [locationConsent, setLocationConsent] = useState(true);
   const [checkInError, setCheckInError] = useState<string | null>(null);
   const [checkInNotice, setCheckInNotice] = useState<string | null>(null);
+  // Modul 3 — shift wajib dipilih sebelum absen masuk.
+  const [shiftTerpilih, setShiftTerpilih] = useState<ShiftPilihan | null>(null);
   const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
   const [faceEmbedding, setFaceEmbedding] = useState<number[] | null>(null);
   const [selfieUploading, setSelfieUploading] = useState(false);
@@ -420,29 +432,49 @@ export default function AttendancePage() {
       }
 
       if (!Number(site)) throw new Error("Site penugasan belum tersedia. Hubungi admin.");
+      // Modul 3 — shift wajib dipilih. Server juga menolak bila tidak dikirim,
+      // tapi dicegah di sini agar petugas tidak kehilangan foto selfie-nya.
+      if (!shiftTerpilih) {
+        throw new Error("Pilih shift yang akan Anda jalani sebelum absen masuk.");
+      }
       // Embedding dicocokkan dengan biometrik terdaftar di server.
-      const result = await apiFetch<{ distanceM: number; isGeofenceValid: boolean; warning: string | null }>(
-        "/api/attendance/check-in",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            siteId: Number(site),
-            lat: loc.lat,
-            lng: loc.lng,
-            accuracyM: loc.accuracyM,
-            biometricConsent: locationConsent,
-            selfieUrl: selfieUrlVal,
-            faceEmbedding: embedding,
-          }),
-        },
+      const result = await apiFetch<{
+        distanceM: number;
+        isGeofenceValid: boolean;
+        warning: string | null;
+        status?: string;
+        menitTerlambat?: number;
+        shift?: { kode: string; nama: string; jamMulai: string; jamSelesai: string };
+      }>("/api/attendance/check-in", {
+        method: "POST",
+        body: JSON.stringify({
+          siteId: Number(site),
+          shiftId: shiftTerpilih.id,
+          lat: loc.lat,
+          lng: loc.lng,
+          accuracyM: loc.accuracyM,
+          biometricConsent: locationConsent,
+          selfieUrl: selfieUrlVal,
+          faceEmbedding: embedding,
+        }),
+      });
+      // Status terlambat/hadir dihitung SERVER terhadap jam shift; ditampilkan
+      // apa adanya supaya petugas tahu sejak awal, bukan baru tahu di slip gaji.
+      const labelShift = result.shift
+        ? `Shift ${result.shift.nama} (${result.shift.jamMulai}–${result.shift.jamSelesai})`
+        : "";
+      setCheckInNotice(
+        result.warning ||
+          `Absen masuk tercatat. ${labelShift}, ${result.distanceM}m dari pusat lokasi.`,
       );
-      setCheckInNotice(result.warning || `Check-in tercatat (${result.distanceM}m dari pusat site).`);
       setFrozenPreview(dataUrl);
       setAbsenIntent(null);
+      setShiftTerpilih(null);
       stopCamera();
       // Sinkronkan hook tracking agar lokasi langsung dikirim selama shift.
       window.dispatchEvent(new Event("attendance:changed"));
       qc.invalidateQueries({ queryKey: ["attendance"] });
+      qc.invalidateQueries({ queryKey: ["shift-pilihan"] });
     } catch (error) {
       setCheckInError(error instanceof Error ? error.message : "Gagal check-in");
       setFrozenPreview(null);
@@ -608,14 +640,22 @@ export default function AttendancePage() {
       if (!faceEmbedding || faceEmbedding.length !== 128) {
         return Promise.reject(new Error("Wajah belum terdeteksi pada foto. Ulangi pengambilan foto."));
       }
+      // Modul 3 — shift wajib dipilih di jalur ini juga.
+      if (!shiftTerpilih) {
+        return Promise.reject(
+          new Error("Pilih shift yang akan Anda jalani sebelum absen masuk."),
+        );
+      }
       return apiFetch<{
         distanceM: number;
         isGeofenceValid: boolean;
         warning: string | null;
+        shift?: { kode: string; nama: string; jamMulai: string; jamSelesai: string };
       }>("/api/attendance/check-in", {
         method: "POST",
         body: JSON.stringify({
           siteId: Number(siteId),
+          shiftId: shiftTerpilih.id,
           lat: deviceLocation.lat,
           lng: deviceLocation.lng,
           accuracyM: deviceLocation.accuracyM,
@@ -627,14 +667,19 @@ export default function AttendancePage() {
     },
     onSuccess: (result) => {
       setCheckInError(null);
+      const labelShift = result.shift
+        ? `Shift ${result.shift.nama} (${result.shift.jamMulai}–${result.shift.jamSelesai})`
+        : "";
       setCheckInNotice(
         result.warning ||
-          `Check-in tercatat di lokasi perangkat (${result.distanceM}m dari pusat site).`,
+          `Absen masuk tercatat. ${labelShift}, ${result.distanceM}m dari pusat lokasi.`,
       );
       setCheckInOpen(false);
       setSelfieUrl(null);
       setSelfieError(null);
+      setShiftTerpilih(null);
       qc.invalidateQueries({ queryKey: ["attendance"] });
+      qc.invalidateQueries({ queryKey: ["shift-pilihan"] });
     },
     onError: (err) => setCheckInError(err instanceof Error ? err.message : "Gagal check-in"),
   });
@@ -685,19 +730,26 @@ export default function AttendancePage() {
 
   const myWeekRosters = (shiftsData?.rosters || []).filter((r) => r.user_id === user?.id);
 
+  /**
+   * Tujuh hari ke depan.
+   *
+   * Modul 4: hari tanpa roster ditandai "Belum dijadwalkan", BUKAN "Libur".
+   * Keduanya berbeda arti — libur adalah keputusan, belum dijadwalkan adalah
+   * pekerjaan admin yang belum selesai. Menyebutnya libur membuat satpam
+   * merasa bebas padahal jadwalnya hanya belum dibuat.
+   *
+   * Modul 5: tanggal dihitung dari tanggal Jakarta (bukan jam HP yang bisa
+   * bergeser zona) dan nama hari/bulan diambil dari tanggal-id.ts.
+   */
   const weekDays = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() + i);
-    const iso = d.toISOString().slice(0, 10);
+    const iso = tambahHari(jakartaDateIso(), i);
     const roster = myWeekRosters.find((r) => r.roster_date === iso);
-    const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-    const monthNames = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-    const label = `${dayNames[d.getDay()]}, ${d.getDate()} ${monthNames[d.getMonth()]}`;
+    const label = labelTanggalDenganHari(iso).replace(/ \d{4}$/, "");
     if (roster) {
       const tone = i === 0 ? "green" : "blue";
       return { d: label, status: roster.shift_name, tone };
     }
-    return { d: label, status: "Libur", tone: "red" };
+    return { d: label, status: "Belum dijadwalkan", tone: "neutral" };
   });
 
   const canApprove = Boolean(user && can("attendance.approve"));
@@ -752,27 +804,59 @@ export default function AttendancePage() {
             </span>
           </header>
 
-          {/* Shift hari ini */}
+          {/*
+            Shift hari ini.
+            Sebelumnya kartu ini menampilkan nilai contoh yang ditulis di kode
+            ("Shift Siang 07:00 - 19:00 WIB", "12m dari Pos") ketika jadwal
+            tidak ditemukan — angka itu tidak pernah benar. Sekarang isinya
+            hanya data nyata, dan bila belum ada jadwal dinyatakan apa adanya.
+          */}
           <div className="lp-attendance-shift-card">
             <div className="lp-attendance-shift-head">
-              <span className="lp-attendance-shift-label">Shift Hari Ini</span>
+              <span className="lp-attendance-shift-label">
+                {hasActiveSession ? "Sedang Bertugas" : "Shift Hari Ini"}
+              </span>
               <span className="lp-attendance-shift-site">
-                {myTodayRoster?.site_name || "Sektor A - Pos Utama"}
+                {myTodayLog?.site_name || myTodayRoster?.site_name || "-"}
               </span>
             </div>
             <p className="lp-attendance-shift-time">
-              {myTodayRoster
-                ? `${myTodayRoster.shift_name} ${myTodayRoster.start_time} - ${myTodayRoster.end_time} WIB`
-                : "Shift Siang 07:00 - 19:00 WIB"}
+              {myTodayLog?.shift_name
+                ? `${myTodayLog.shift_name} ${myTodayLog.shift_start_time ?? ""}${
+                    myTodayLog.shift_end_time ? ` - ${myTodayLog.shift_end_time}` : ""
+                  } ${timezone}`
+                : myTodayRoster
+                  ? `${myTodayRoster.shift_name} ${myTodayRoster.start_time} - ${myTodayRoster.end_time} ${timezone}`
+                  : "Belum dijadwalkan"}
             </p>
-            <div className="lp-attendance-progress">
-              <div className="lp-attendance-progress-bar" />
-            </div>
             <div className="lp-attendance-progress-meta">
-              <span>Tepat Waktu</span>
-              <span>Active Geofencing: Radius Aman (12m dari Pos)</span>
+              <span>
+                {myTodayLog?.status === "terlambat"
+                  ? `Terlambat${
+                      myTodayLog.minutes_late ? ` ${myTodayLog.minutes_late} menit` : ""
+                    }`
+                  : myTodayLog?.check_in_at
+                    ? "Tepat waktu"
+                    : "Belum absen masuk"}
+              </span>
+              {myTodayLog?.distance_m !== undefined && myTodayLog?.distance_m !== null ? (
+                <span>
+                  {myTodayLog.is_geofence_valid
+                    ? `Dalam radius (${myTodayLog.distance_m}m dari pos)`
+                    : `Di luar radius (${myTodayLog.distance_m}m dari pos)`}
+                </span>
+              ) : null}
             </div>
           </div>
+
+          {/* Modul 3 — shift WAJIB dipilih sebelum absen masuk. */}
+          {!hasActiveSession && !hasCheckedOutToday && (
+            <PilihShift
+              siteId={Number(siteId) || selectedSiteId || sites[0]?.id || null}
+              terpilih={shiftTerpilih?.id ?? null}
+              onPilih={setShiftTerpilih}
+            />
+          )}
 
           {/* Face ID: kamera absen full screen dengan deteksi wajah */}
           <div className="lp-attendance-faceid">
@@ -949,7 +1033,14 @@ export default function AttendancePage() {
                 setAbsenIntent("in");
                 void startCamera();
               }}
-              disabled={inlineBusy || hasActiveSession || hasCheckedOutToday}
+              disabled={
+                inlineBusy ||
+                hasActiveSession ||
+                hasCheckedOutToday ||
+                // Modul 3 — kamera tidak dibuka sebelum shift dipilih, supaya
+                // petugas tidak selfie dulu lalu ditolak server.
+                !shiftTerpilih
+              }
               aria-describedby="absen-masuk-hint"
             >
               <span className="lp-attendance-dual-title">
@@ -958,7 +1049,9 @@ export default function AttendancePage() {
               <span id="absen-masuk-hint" className="lp-attendance-dual-hint">
                 {hasActiveSession || hasCheckedOutToday
                   ? "Sudah absen masuk hari ini"
-                  : "Aktif · verifikasi wajah"}
+                  : !shiftTerpilih
+                    ? "Pilih shift dulu di atas"
+                    : `${shiftTerpilih.nama} · verifikasi wajah`}
               </span>
             </button>
             <button
@@ -1238,7 +1331,15 @@ export default function AttendancePage() {
             <label className="mb-1.5 block font-medium">
               {IS_ANDROID_BUILD ? "Site" : "Pilih Site Penugasan"}
             </label>
-            <Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
+            <Select
+              value={siteId}
+              onChange={(e) => {
+                setSiteId(e.target.value);
+                // Shift berbeda per lokasi: pilihan lama tidak boleh ikut
+                // terbawa saat lokasi diganti.
+                setShiftTerpilih(null);
+              }}
+            >
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} (Radius {s.geofence_radius_m}m)
@@ -1246,6 +1347,15 @@ export default function AttendancePage() {
               ))}
             </Select>
           </div>
+
+          {/* Modul 3 — shift WAJIB dipilih sebelum absen masuk. */}
+          <PilihShift
+            siteId={Number(siteId) || selectedSiteId || sites[0]?.id || null}
+            terpilih={shiftTerpilih?.id ?? null}
+            onPilih={setShiftTerpilih}
+            aktif={checkInOpen}
+          />
+
           <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium">{IS_ANDROID_BUILD ? "Lokasi" : "Lokasi perangkat"}</span>
@@ -1354,6 +1464,8 @@ export default function AttendancePage() {
                     !selfieUrl ||
                     !locationConsent ||
                     !siteId ||
+                    // Modul 3 — shift wajib dipilih.
+                    !shiftTerpilih ||
                     selfieUploading ||
                     checkInMutation.isPending,
                   onClick: () => checkInMutation.mutate(),
@@ -1373,9 +1485,12 @@ export default function AttendancePage() {
                   !selfieUrl ||
                   !locationConsent ||
                   !siteId ||
+                  // Modul 3 — shift wajib dipilih.
+                  !shiftTerpilih ||
                   selfieUploading ||
                   checkInMutation.isPending
                 }
+                title={!shiftTerpilih ? "Pilih shift lebih dulu" : undefined}
               >
                 Kirim Check-In
               </Button>

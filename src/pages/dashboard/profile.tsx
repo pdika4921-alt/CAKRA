@@ -23,6 +23,8 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { ROLE_LABELS } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import PanelAksesSos from "@/components/auth/panel-akses-sos";
+import PanelKesiapanHp from "@/components/auth/panel-kesiapan-hp";
 
 const BIOMETRIC_KEY = "cakra-guard.biometric-enabled";
 
@@ -263,6 +265,12 @@ export default function ProfilePage() {
             </button>
           </div>
         </section>
+
+        {/* Modul 1.5 — Pemeriksaan Kesiapan HP, dibuka dari Profil/Pengaturan. */}
+        <PanelKesiapanHp />
+
+        {/* Modul 1.6 — jalur SOS cepat tanpa membuka aplikasi. */}
+        <PanelAksesSos />
 
         {message ? (
           <p

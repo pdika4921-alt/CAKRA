@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Modul 1.6 — widget SOS di layar utama.
+
+  Satu tombol besar berwarna merah identitas aplikasi (#8B0000). Tata letaknya
+  sengaja sederhana: widget hanya boleh memakai komponen yang didukung
+  RemoteViews, dan tombol harus tetap mudah ditekan saat panik.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:background="@drawable/latar_widget_sos"
+    android:padding="8dp"
+    android:id="@+id/widget_sos_akar">
+
+    <ImageView
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:src="@drawable/ic_sos"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/widget_sos_judul"
+        android:textColor="@color/cakra_putih"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/widget_sos_keterangan"
+        android:textColor="@color/cakra_putih"
+        android:textSize="10sp"
+        android:gravity="center" />
+</LinearLayout>
