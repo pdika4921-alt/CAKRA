@@ -10,6 +10,7 @@ import {
   CreditCard,
   FileText,
   HandCoins,
+  Headset,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -234,9 +235,31 @@ export default function AndroidBerandaPage() {
           <h1 className="lp-beranda-title">Halo, {firstName}</h1>
           <p className="lp-beranda-sub">Semua menu operasional ada di sini.</p>
         </div>
-        <span className="lp-beranda-avatar" aria-hidden="true">
-          {firstName.slice(0, 1).toUpperCase()}
-        </span>
+        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard/bantuan")}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: "40px",
+              height: "40px",
+              borderRadius: "50%",
+              border: "1px solid #e0e0e0",
+              background: "#f9f9f9",
+              cursor: "pointer",
+              color: "#666",
+            }}
+            aria-label="Customer Service"
+            title="Customer Service"
+          >
+            <Headset size={20} />
+          </button>
+          <span className="lp-beranda-avatar" aria-hidden="true">
+            {firstName.slice(0, 1).toUpperCase()}
+          </span>
+        </div>
       </header>
 
       <section className="lp-beranda-notice" aria-label="Pengumuman">
