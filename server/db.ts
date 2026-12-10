@@ -68,6 +68,496 @@ function ensureRealLocationSchema() {
 }
 
 /**
+ * Modul 1 — sesi awet. Menambah kolom yang dibutuhkan untuk:
+ * - rotasi refresh token (refresh_token_id, rotated_at, reuse_detected_at)
+ * - "Paksa Logout" per perangkat/pengguna (revoked_at, revoked_by_name, revoke_reason)
+ * - heartbeat & status "Tidak terhubung" (last_seen_at, last_heartbeat_at)
+ * - daftar perangkat login per pengguna (device_model, os_version, app_version)
+ * - token push notification per perangkat (push_token)
+ *
+ * Semua lewat ALTER TABLE ADD COLUMN sehingga tabel `sessions` dan
+ * `user_devices` yang sudah ada tidak dibangun ulang dan data lama aman.
+ */
+function ensureDurableSessionSchema() {
+  // Sesi: rotasi refresh token + pembatalan paksa + jejak aktivitas.
+  ensureColumn("sessions", "refresh_token_id", "TEXT");
+  ensureColumn("sessions", "rotated_at", "TEXT");
+  ensureColumn("sessions", "reuse_detected_at", "TEXT");
+  ensureColumn("sessions", "revoked_at", "TEXT");
+  ensureColumn("sessions", "revoked_by_name", "TEXT");
+  ensureColumn("sessions", "revoke_reason", "TEXT");
+  ensureColumn("sessions", "last_seen_at", "TEXT");
+  ensureColumn("sessions", "last_heartbeat_at", "TEXT");
+  ensureColumn("sessions", "device_model", "TEXT");
+  ensureColumn("sessions", "os_version", "TEXT");
+  ensureColumn("sessions", "app_version", "TEXT");
+  ensureColumn("sessions", "login_method", "TEXT");
+  ensureColumn("sessions", "company_id", "INTEGER");
+
+  // Perangkat: token push dibarui tiap aplikasi dibuka/login/token berubah.
+  ensureColumn("user_devices", "push_token", "TEXT");
+  ensureColumn("user_devices", "push_platform", "TEXT");
+  ensureColumn("user_devices", "push_updated_at", "TEXT");
+  ensureColumn("user_devices", "app_version", "TEXT");
+  ensureColumn("user_devices", "readiness_json", "TEXT");
+  ensureColumn("user_devices", "readiness_updated_at", "TEXT");
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_sessions_user_active
+      ON sessions (user_id, revoked_at, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_sessions_refresh
+      ON sessions (id, refresh_token_id);
+    CREATE INDEX IF NOT EXISTS idx_user_devices_push
+      ON user_devices (user_id, is_active);
+  `);
+
+  // Sesi lama belum punya company_id: isi dari pemiliknya agar notifikasi
+  // dan filter per PT (Modul 6) dapat memakai kolom ini.
+  db.exec(`
+    UPDATE sessions
+       SET company_id = (SELECT company_id FROM users WHERE users.id = sessions.user_id)
+     WHERE company_id IS NULL;
+  `);
+}
+
+/**
+ * Modul 2 — Master Shift & Jam Kerja.
+ *
+ * Tabel `shifts` yang sudah ada DIPAKAI ULANG (tidak membuat tabel shift baru),
+ * hanya ditambah kolom yang belum ada. Jam kerja yang dipakai perhitungan
+ * (toleransi terlambat, istirahat, bobot lembur) diambil dari sini, bukan
+ * ditulis di kode.
+ *
+ * Perubahan jam shift diberi tanggal "BERLAKU MULAI" lewat tabel riwayat
+ * `shift_versions`: jadwal & absensi masa lalu TIDAK boleh berubah hanya karena
+ * admin memperbaiki jam shift hari ini. Tanpa riwayat, mengubah jam shift akan
+ * membuat laporan keterlambatan bulan lalu ikut berubah.
+ */
+function ensureShiftMasterSchema() {
+  // --- Kolom tambahan pada tabel shifts yang sudah ada ---
+  // Shift boleh khusus satu lokasi (site_id) atau berlaku untuk semua lokasi
+  // di PT itu (site_id NULL).
+  ensureColumn("shifts", "site_id", "INTEGER");
+  // Shift melewati tengah malam (mis. 23:00 - 07:00). Dihitung dari jam, tapi
+  // disimpan agar kueri tidak perlu menebak.
+  ensureColumn("shifts", "crosses_midnight", "INTEGER NOT NULL DEFAULT 0");
+  // Istirahat tidak dihitung sebagai jam kerja berbayar.
+  ensureColumn("shifts", "break_minutes", "INTEGER NOT NULL DEFAULT 0");
+  // Toleransi terlambat & jendela absen KHUSUS shift ini. NULL = ikut
+  // Pengaturan Bertingkat (lokasi -> PT -> global).
+  ensureColumn("shifts", "late_tolerance_minutes", "INTEGER");
+  ensureColumn("shifts", "open_before_minutes", "INTEGER");
+  ensureColumn("shifts", "close_after_minutes", "INTEGER");
+  // Bobot upah shift (mis. malam 1.25). Dipakai Modul 9.
+  ensureColumn("shifts", "wage_multiplier", "REAL NOT NULL DEFAULT 1.0");
+  // Shift nonaktif tidak bisa dipilih saat absen/penjadwalan baru, tetapi
+  // roster & absensi lama yang menunjuk ke shift ini tetap utuh.
+  ensureColumn("shifts", "is_active", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn("shifts", "notes", "TEXT");
+  ensureColumn("shifts", "created_at", "TEXT");
+  ensureColumn("shifts", "updated_at", "TEXT");
+  ensureColumn("shifts", "updated_by_name", "TEXT");
+
+  db.exec(`
+    -- Riwayat jam shift dengan tanggal "BERLAKU MULAI".
+    -- Jam yang berlaku untuk suatu tanggal = baris dengan effective_from
+    -- terbesar yang <= tanggal itu.
+    CREATE TABLE IF NOT EXISTS shift_versions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      shift_id INTEGER NOT NULL,
+      effective_from TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      max_hours REAL NOT NULL,
+      break_minutes INTEGER NOT NULL DEFAULT 0,
+      crosses_midnight INTEGER NOT NULL DEFAULT 0,
+      wage_multiplier REAL NOT NULL DEFAULT 1.0,
+      late_tolerance_minutes INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      created_by_name TEXT,
+      UNIQUE(shift_id, effective_from)
+    );
+    CREATE INDEX IF NOT EXISTS idx_shift_versions_lookup
+      ON shift_versions (shift_id, effective_from);
+    CREATE INDEX IF NOT EXISTS idx_shifts_company_active
+      ON shifts (company_id, is_active);
+    CREATE INDEX IF NOT EXISTS idx_shifts_site
+      ON shifts (company_id, site_id);
+  `);
+
+  // Shift lama belum punya jejak waktu: diisi agar kolom tidak kosong.
+  db.exec(`UPDATE shifts SET created_at = datetime('now') WHERE created_at IS NULL`);
+
+  // Tandai shift yang melewati tengah malam berdasarkan jamnya sendiri.
+  db.exec(`
+    UPDATE shifts
+       SET crosses_midnight = 1
+     WHERE crosses_midnight = 0 AND end_time <= start_time;
+  `);
+
+  // Setiap shift wajib punya minimal satu versi jam, supaya pencarian "jam
+  // yang berlaku pada tanggal X" selalu menemukan baris. Versi pertama diberi
+  // tanggal sangat lampau agar mencakup seluruh absensi yang sudah ada.
+  db.exec(`
+    INSERT INTO shift_versions
+      (company_id, shift_id, effective_from, start_time, end_time, max_hours,
+       break_minutes, crosses_midnight, wage_multiplier, created_by_name)
+    SELECT s.company_id, s.id, '1970-01-01', s.start_time, s.end_time, s.max_hours,
+           COALESCE(s.break_minutes, 0), COALESCE(s.crosses_midnight, 0),
+           COALESCE(s.wage_multiplier, 1.0), 'Migrasi sistem'
+      FROM shifts s
+     WHERE NOT EXISTS (SELECT 1 FROM shift_versions v WHERE v.shift_id = s.id);
+  `);
+}
+
+/**
+ * Modul 3 — Absen wajib memilih shift lebih dulu.
+ *
+ * Shift yang dipilih disimpan di `attendance_logs` BESERTA salinan jamnya
+ * (snapshot). Snapshot penting: bila jam shift diubah admin nanti, status
+ * "terlambat" pada absensi yang sudah tercatat tidak boleh berubah.
+ */
+function ensureAttendanceShiftSchema() {
+  ensureColumn("attendance_logs", "shift_id", "INTEGER");
+  // Salinan jam shift saat absen masuk — bukan duplikat data master, tetapi
+  // bukti jam apa yang dipakai menilai keterlambatan saat itu.
+  ensureColumn("attendance_logs", "shift_code", "TEXT");
+  ensureColumn("attendance_logs", "shift_name", "TEXT");
+  ensureColumn("attendance_logs", "shift_start_time", "TEXT");
+  ensureColumn("attendance_logs", "shift_end_time", "TEXT");
+  ensureColumn("attendance_logs", "shift_break_minutes", "INTEGER");
+  ensureColumn("attendance_logs", "shift_crosses_midnight", "INTEGER");
+  ensureColumn("attendance_logs", "shift_wage_multiplier", "REAL");
+  // Toleransi & menit terlambat yang dihitung server saat absen masuk.
+  ensureColumn("attendance_logs", "late_tolerance_minutes", "INTEGER");
+  ensureColumn("attendance_logs", "minutes_late", "INTEGER");
+  // Dari mana shift didapat: dipilih petugas, atau dari jadwal roster.
+  ensureColumn("attendance_logs", "shift_source", "TEXT");
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_attendance_shift
+      ON attendance_logs (company_id, shift_id, attendance_date);
+  `);
+
+  // Absensi lama belum menyimpan shift: diisi dari roster tanggal itu bila
+  // ada, supaya laporan lampau tetap bisa dikelompokkan per shift. Jamnya
+  // diambil dari versi shift yang BERLAKU pada tanggal absensi, bukan jam
+  // shift hari ini.
+  db.exec(`
+    UPDATE attendance_logs AS a
+       SET shift_id = (
+             SELECT r.shift_id FROM shift_rosters r
+              WHERE r.user_id = a.user_id AND r.roster_date = a.attendance_date
+           ),
+           shift_source = 'roster_migrasi'
+     WHERE a.shift_id IS NULL
+       AND EXISTS (
+             SELECT 1 FROM shift_rosters r
+              WHERE r.user_id = a.user_id AND r.roster_date = a.attendance_date
+           );
+  `);
+  db.exec(`
+    UPDATE attendance_logs AS a
+       SET shift_code = (SELECT s.code FROM shifts s WHERE s.id = a.shift_id),
+           shift_name = (SELECT s.name FROM shifts s WHERE s.id = a.shift_id),
+           shift_start_time = (
+             SELECT v.start_time FROM shift_versions v
+              WHERE v.shift_id = a.shift_id AND v.effective_from <= a.attendance_date
+              ORDER BY v.effective_from DESC LIMIT 1
+           ),
+           shift_end_time = (
+             SELECT v.end_time FROM shift_versions v
+              WHERE v.shift_id = a.shift_id AND v.effective_from <= a.attendance_date
+              ORDER BY v.effective_from DESC LIMIT 1
+           )
+     WHERE a.shift_id IS NOT NULL AND a.shift_code IS NULL;
+  `);
+}
+
+/**
+ * Modul 6 — penerima SOS.
+ *
+ * Dulu SOS disiarkan ke SEMUA perangkat yang login di satu PT
+ * (`broadcastToCompany`), termasuk satpam yang sudah absen pulang dan sedang
+ * tidur. Dua tabel di bawah mencatat, untuk setiap SOS:
+ *
+ *  - `sos_recipients` : siapa saja yang DIPILIH server sebagai penerima,
+ *    beserta ALASAN-nya (sedang bertugas / komandan / admin PT / eskalasi).
+ *    Tanpa catatan ini tidak ada cara membuktikan "kenapa saya tidak dapat
+ *    notifikasi" setelah kejadian.
+ *  - `sos_responders` : siapa yang benar-benar MELIHAT dan MERESPONS, dengan
+ *    waktu server. Dipakai menghitung waktu tanggap.
+ *
+ * Keduanya memakai company_id agar tetap terisolasi per PT.
+ */
+function ensureSosRecipientSchema() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS sos_recipients (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      sos_id INTEGER NOT NULL REFERENCES sos_alerts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL,
+      user_name TEXT NOT NULL,
+      user_role TEXT NOT NULL,
+      site_id INTEGER,
+      /* bertugas | komandan | admin_pt | super_admin | lokasi_lain | pelapor */
+      reason TEXT NOT NULL,
+      /* Tingkat eskalasi saat orang ini ditambahkan (1..3). */
+      escalation_level INTEGER NOT NULL DEFAULT 1,
+      /* Apakah perangkatnya terhubung WebSocket saat SOS dikirim. */
+      was_online INTEGER NOT NULL DEFAULT 0,
+      notified_at TEXT NOT NULL DEFAULT (datetime('now')),
+      seen_at TEXT,
+      UNIQUE(sos_id, user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sos_recipients_sos
+      ON sos_recipients (sos_id);
+    CREATE INDEX IF NOT EXISTS idx_sos_recipients_user
+      ON sos_recipients (company_id, user_id, notified_at);
+
+    CREATE TABLE IF NOT EXISTS sos_responders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      sos_id INTEGER NOT NULL REFERENCES sos_alerts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL,
+      user_name TEXT NOT NULL,
+      user_role TEXT NOT NULL,
+      /* melihat | menuju | selesai */
+      action TEXT NOT NULL,
+      note TEXT,
+      lat REAL,
+      lng REAL,
+      /* Detik dari SOS dibuat sampai aksi ini, dihitung server. */
+      response_seconds INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sos_responders_sos
+      ON sos_responders (sos_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS sos_location_trail (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      sos_id INTEGER NOT NULL REFERENCES sos_alerts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL,
+      lat REAL NOT NULL,
+      lng REAL NOT NULL,
+      accuracy_m REAL,
+      battery_level INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_sos_location_trail_sos
+      ON sos_location_trail (sos_id, id);
+  `);
+
+  // Mode pengiriman SOS disimpan di tiketnya sendiri, supaya laporan lama
+  // tidak berubah arti bila pengaturan PT diubah kemudian.
+  ensureColumn("sos_alerts", "dispatch_mode", "TEXT");
+  ensureColumn("sos_alerts", "recipient_count", "INTEGER");
+  ensureColumn("sos_alerts", "silent_mode", "INTEGER NOT NULL DEFAULT 0");
+  // Modul 6 fields
+  ensureColumn("sos_alerts", "emergency_type", "TEXT");
+  ensureColumn("sos_alerts", "battery_level", "INTEGER");
+  ensureColumn("sos_alerts", "sender_photo_url", "TEXT");
+  ensureColumn("sos_alerts", "evidence_photo_url", "TEXT");
+  ensureColumn("sos_alerts", "evidence_audio_url", "TEXT");
+  ensureColumn("sos_alerts", "cancel_reason", "TEXT");
+  ensureColumn("sos_alerts", "closure_status", "TEXT");
+  ensureColumn("sos_alerts", "closed_by_name", "TEXT");
+  ensureColumn("sos_alerts", "closed_at", "TEXT");
+  ensureColumn("sos_alerts", "first_response_at", "TEXT");
+  ensureColumn("sos_alerts", "last_location_at", "TEXT");
+}
+
+/**
+ * Modul 7 — Customer Service (AI dulu, lalu 3 CS di Telegram).
+ *
+ * Tabel-tabel di bawah SENGAJA terpisah dari `chat_rooms`/`chat_messages` yang
+ * sudah ada: chat itu untuk komunikasi antar petugas di dalam satu PT, dengan
+ * aturan retensi dan moderasi sendiri. Tiket CS punya daur hidup berbeda
+ * (antrean -> diambil satu CS -> selesai -> dinilai), penerusan ke Telegram,
+ * dan WAJIB bisa diaudit. Menggabungkannya akan membuat kedua fitur saling
+ * merusak aturan.
+ *
+ * Catatan isolasi multi-PT: setiap tabel memakai company_id. Pengaturan CS
+ * (token bot, daftar CS, FAQ) juga per-PT, sehingga satu PT tidak bisa melihat
+ * atau memakai bot PT lain.
+ */
+function ensureCustomerServiceSchema() {
+  db.exec(`
+    /* ---------------- Petugas CS (maksimal 3, ditegakkan di server) -------- */
+    CREATE TABLE IF NOT EXISTS cs_agents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      /* Username Telegram atau nomor HP. HANYA untuk ditampilkan ke admin:
+         bot Telegram TIDAK bisa mengirim pesan hanya dengan nomor HP. */
+      telegram_username TEXT,
+      phone TEXT,
+      /* chat_id didapat setelah CS menekan link unik t.me/bot?start=KODE.
+         Selama NULL, CS berstatus "Belum terhubung". */
+      telegram_chat_id TEXT,
+      /* Kode sekali pakai untuk menghubungkan akun. */
+      link_code TEXT,
+      link_code_expires_at TEXT,
+      linked_at TEXT,
+      priority INTEGER NOT NULL DEFAULT 1,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_by_name TEXT
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cs_agent_link_code
+      ON cs_agents (link_code) WHERE link_code IS NOT NULL;
+    /* Satu akun Telegram tidak boleh menjadi dua CS di PT yang sama. */
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cs_agent_chat
+      ON cs_agents (company_id, telegram_chat_id) WHERE telegram_chat_id IS NOT NULL;
+
+    /* ---------------- Basis pengetahuan (FAQ/SOP) -------------------------- */
+    CREATE TABLE IF NOT EXISTS cs_knowledge (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      question TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      tags TEXT,
+      /* Dari tiket mana FAQ ini dibuat (tombol "Jadikan FAQ"). */
+      source_ticket_id INTEGER,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      use_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_by_name TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_cs_knowledge_company
+      ON cs_knowledge (company_id, is_active);
+
+    /* ---------------- Tiket ------------------------------------------------- */
+    CREATE TABLE IF NOT EXISTS cs_tickets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      ticket_no TEXT NOT NULL,
+      user_id INTEGER NOT NULL,
+      user_name TEXT NOT NULL,
+      user_role TEXT NOT NULL,
+      site_id INTEGER,
+      site_name TEXT,
+      category TEXT NOT NULL DEFAULT 'umum',
+      priority TEXT NOT NULL DEFAULT 'normal' CHECK(priority IN ('rendah','normal','tinggi')),
+      /* ai      = masih dijawab AI
+         antrean = sudah diteruskan, belum ada CS yang ambil
+         ditangani = sudah diklaim satu CS
+         selesai / ditutup */
+      status TEXT NOT NULL DEFAULT 'ai'
+        CHECK(status IN ('ai','antrean','ditangani','selesai','ditutup')),
+      /* Mengapa diteruskan ke manusia: diminta | ai_gagal | topik_wajib | frustrasi */
+      escalation_reason TEXT,
+      /* Ringkasan buatan AI, dipakai di notifikasi Telegram. Ringkasan ini
+         SENGAJA tidak memuat NIK/rekening/detail gaji. */
+      ai_summary TEXT,
+      ai_attempts INTEGER NOT NULL DEFAULT 0,
+      claimed_by_agent_id INTEGER REFERENCES cs_agents(id) ON DELETE SET NULL,
+      claimed_by_name TEXT,
+      claimed_at TEXT,
+      escalated_at TEXT,
+      first_response_at TEXT,
+      resolved_at TEXT,
+      resolved_by_name TEXT,
+      /* Apakah diselesaikan tanpa manusia (untuk statistik % selesai oleh AI). */
+      resolved_by_ai INTEGER NOT NULL DEFAULT 0,
+      rating INTEGER CHECK(rating IS NULL OR (rating >= 1 AND rating <= 5)),
+      rating_note TEXT,
+      /* Kapan notifikasi SLA terakhir dikirim ulang, agar tidak membanjiri. */
+      sla_notified_at TEXT,
+      sla_resend_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cs_ticket_no
+      ON cs_tickets (ticket_no);
+    CREATE INDEX IF NOT EXISTS idx_cs_ticket_status
+      ON cs_tickets (company_id, status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_cs_ticket_user
+      ON cs_tickets (company_id, user_id, created_at);
+
+    /* ---------------- Pesan dalam tiket ------------------------------------ */
+    CREATE TABLE IF NOT EXISTS cs_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      ticket_id INTEGER NOT NULL REFERENCES cs_tickets(id) ON DELETE CASCADE,
+      /* pengguna | ai | cs | sistem */
+      sender_type TEXT NOT NULL CHECK(sender_type IN ('pengguna','ai','cs','sistem')),
+      sender_name TEXT NOT NULL,
+      /* Diisi bila pengirimnya CS, untuk membuktikan siapa yang membalas. */
+      agent_id INTEGER REFERENCES cs_agents(id) ON DELETE SET NULL,
+      body TEXT NOT NULL,
+      attachment_url TEXT,
+      /* id pesan di Telegram, dipakai MENGEDIT notifikasi CS lain saat tiket
+         sudah diambil (7.4). */
+      telegram_message_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_cs_messages_ticket
+      ON cs_messages (ticket_id, id);
+
+    /* ---------------- Jejak notifikasi Telegram ---------------------------- */
+    /* Dibutuhkan agar tombol pada notifikasi CS lain bisa dihapus setelah
+       tiket diklaim: kita harus tahu message_id tiap CS. */
+    CREATE TABLE IF NOT EXISTS cs_notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      ticket_id INTEGER NOT NULL REFERENCES cs_tickets(id) ON DELETE CASCADE,
+      agent_id INTEGER NOT NULL REFERENCES cs_agents(id) ON DELETE CASCADE,
+      chat_id TEXT NOT NULL,
+      message_id TEXT,
+      /* Gagal kirim pun dicatat, supaya admin tahu CS mana yang tidak terjangkau. */
+      send_error TEXT,
+      is_superseded INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_cs_notif_ticket
+      ON cs_notifications (ticket_id);
+
+    /* ---------------- Pembatas laju per pengguna (7.6) --------------------- */
+    /* Disimpan di database, bukan memori, supaya pembatas tetap berlaku
+       setelah server di-restart dan tidak bisa dilewati dengan menunggu
+       deploy. */
+    CREATE TABLE IF NOT EXISTS cs_rate_limits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      /* "user:123" atau "tg:456789" */
+      subject TEXT NOT NULL UNIQUE,
+      window_started_at TEXT NOT NULL,
+      hit_count INTEGER NOT NULL DEFAULT 0,
+      blocked_until TEXT
+    );
+  `);
+
+  /* Rahasia per-PT yang TIDAK boleh masuk app_settings biasa, karena nilai di
+     app_settings dikirim apa adanya ke panel admin. Token bot disimpan
+     terenkripsi di tabel terpisah dan hanya dibaca di sisi server. */
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cs_secrets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      /* telegram_bot_token | telegram_webhook_secret | ai_api_key */
+      name TEXT NOT NULL,
+      value_encrypted TEXT NOT NULL,
+      /* Bentuk tersamar untuk ditampilkan ke admin. */
+      masked_hint TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_by_name TEXT,
+      UNIQUE(company_id, name)
+    );
+  `);
+}
+
+/**
  * Menambahkan role `owner` ke constraint tabel users pada database lama.
  * SQLite tidak mendukung perubahan CHECK, jadi tabel dibangun ulang dengan
  * menyalin seluruh kolom yang ada. Referensi foreign key dari tabel lain tetap
@@ -463,6 +953,15 @@ export function initDatabase() {
   ensureColumn("users", "face_embedding", "TEXT");
   ensureColumn("users", "pin_hash", "TEXT");
   ensureOwnerRoleSupport();
+  ensureDurableSessionSchema();
+  ensureShiftMasterSchema();
+  // Harus SETELAH ensureShiftMasterSchema: backfill-nya membaca shift_versions.
+  ensureAttendanceShiftSchema();
+  // Modul 6: memakai sos_alerts yang sudah ada, jadi harus setelah tabel itu
+  // dibuat di blok CREATE TABLE utama di atas.
+  ensureSosRecipientSchema();
+  // Modul 7: tabel CS & tiket. Tidak bergantung tabel lain selain users/sites.
+  ensureCustomerServiceSchema();
 
   // Pengaturan peran per perusahaan: nama jabatan fleksibel + checklist izin.
   // company_id = 0 menyimpan template global (dipakai Super Admin).
@@ -577,8 +1076,6 @@ export function initDatabase() {
   ensureColumn("cash_advances", "approved_installments", "INTEGER");
   ensureColumn("cash_advances", "approval_note", "TEXT");
   ensureColumn("cash_advances", "approved_at", "TEXT");
-  // Periode payroll v2 perlu pemilik perusahaan agar tidak bocor antar-PT.
-  ensureColumn("payroll_periode", "company_id", "INTEGER");
   // Data lama yang sudah disetujui memakai nominal/cicilan pengajuan.
   db.exec(
     `UPDATE cash_advances
@@ -638,12 +1135,154 @@ export function initDatabase() {
     );
   `);
 
-  const settingsCount = db.prepare("SELECT COUNT(*) as c FROM payroll_settings").get() as { c: number };
-  if (settingsCount.c === 0) {
-    db.prepare(
-      `INSERT INTO payroll_settings (hari_kerja_standar, tarif_lembur_default, persen_bpjs_kesehatan, persen_bpjs_tk, progresif_tier_1, progresif_tier_2, progresif_tier_3, batas_maksimal_kasbon_persen)
-       VALUES (26, 25000, 1.0, 3.0, 300000, 150000, 0, 40)`,
-    ).run();
+  // Periode payroll v2 perlu pemilik perusahaan agar tidak bocor antar-PT.
+  ensureColumn("payroll_periode", "company_id", "INTEGER");
+  /* Modul 9 — pengaturan payroll wajib milik satu PT. Tanpa ini satu baris
+     pengaturan dipakai semua PT dan nilai PT lain ikut berubah. */
+  ensureColumn("payroll_settings", "company_id", "INTEGER");
+  ensureColumn("payroll_settings", "cutoff_mulai_hari", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn("payroll_settings", "cutoff_selesai_hari", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("payroll_settings", "pembagi_lembur", "INTEGER NOT NULL DEFAULT 173");
+  ensureColumn("payroll_settings", "pembulatan_rupiah", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn("payroll_settings", "pph21_mode", "TEXT NOT NULL DEFAULT 'NONAKTIF'");
+  ensureColumn("payroll_settings", "updated_at", "TEXT");
+  ensureColumn("payroll_settings", "updated_by_name", "TEXT");
+  /* Profil PT untuk kepala slip. Dipakai ulang dari `companies`, hanya kolom
+     yang belum ada yang ditambah. */
+  ensureColumn("companies", "logo_url", "TEXT");
+  ensureColumn("companies", "city", "TEXT");
+  ensureColumn("companies", "hrd_name", "TEXT");
+  ensureColumn("companies", "hrd_signature_url", "TEXT");
+  /* Tanggal mulai bekerja tampil di kepala slip. */
+  ensureColumn("users", "join_date", "TEXT");
+  /* Snapshot periode: nilai ikut terkunci saat finalisasi. */
+  ensureColumn("payroll_periode", "cutoff_mulai", "TEXT");
+  ensureColumn("payroll_periode", "cutoff_selesai", "TEXT");
+  ensureColumn("payroll_periode", "pembagi_lembur", "INTEGER");
+  ensureColumn("payroll_periode", "pembulatan_rupiah", "INTEGER");
+  ensureColumn("payroll_periode", "hari_kerja_standar", "INTEGER");
+  ensureColumn("payroll_periode", "finalized_at", "TEXT");
+  ensureColumn("payroll_periode", "finalized_by_name", "TEXT");
+  ensureColumn("payroll_periode", "published_at", "TEXT");
+  ensureColumn("payroll_periode", "published_by_name", "TEXT");
+  /* Rangkuman kehadiran + lokasi tugas pada slip (Modul 9.1). */
+  for (const kolom of [
+    "hari_tidak_hadir", "hari_cuti", "hari_izin", "hari_sakit",
+    "kali_terlambat", "kali_pulang_cepat", "kali_lupa_absen",
+    "kali_izin_setengah_hari", "kali_izin_tengah_jam", "kali_shift_malam",
+  ]) {
+    ensureColumn("payroll_detail", kolom, "INTEGER NOT NULL DEFAULT 0");
+  }
+  ensureColumn("payroll_detail", "jam_lembur_terbobot", "REAL NOT NULL DEFAULT 0");
+  ensureColumn("payroll_detail", "persen_checkpoint", "REAL NOT NULL DEFAULT 0");
+  ensureColumn("payroll_detail", "lokasi_tugas", "TEXT");
+  ensureColumn("payroll_detail", "total_pendapatan", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("payroll_detail", "total_potongan", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("payroll_detail", "catatan_koreksi", "TEXT");
+  /* Nilai dasar per karyawan: kolom lama hanya punya gaji pokok. */
+  ensureColumn("master_gaji_karyawan", "company_id", "INTEGER");
+  ensureColumn("master_gaji_karyawan", "tunjangan_jabatan", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("master_gaji_karyawan", "tunjangan_parkir", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("master_gaji_karyawan", "uang_makan_per_hari", "INTEGER NOT NULL DEFAULT 0");
+
+  /* ---------------------------------------------------------------- Modul 9
+     Master komponen gaji per PT. Satu baris = satu baris di slip.
+     `metode` menentukan cara hitung; `nilai` artinya bergantung metode:
+       TETAP            nilai rupiah per bulan
+       PER_HARI_HADIR   nilai rupiah dikali hari hadir
+       PER_KEJADIAN     nilai rupiah dikali jumlah kejadian (`pemicu`)
+       PER_SHIFT        nilai rupiah dikali jumlah shift (`pemicu`)
+       PERSENTASE       persen dari `dasar` (opsional `batas_upah`)
+       LEMBUR           nilai = pengali upah lembur
+       INSENTIF_PATROLI nilai rupiah bila persen checkpoint >= `ambang`
+       MANUAL           diisi HRD saat review, tidak dihitung otomatis
+     Berlaku untuk semua / jabatan / lokasi tertentu; `override` per karyawan
+     disimpan di payroll_komponen_karyawan. */
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payroll_komponen (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      kode TEXT NOT NULL,
+      nama TEXT NOT NULL,
+      tipe TEXT NOT NULL CHECK(tipe IN ('PENDAPATAN','POTONGAN')),
+      metode TEXT NOT NULL CHECK(metode IN (
+        'TETAP','PER_HARI_HADIR','PER_KEJADIAN','PER_SHIFT',
+        'PERSENTASE','LEMBUR','INSENTIF_PATROLI','MANUAL'
+      )),
+      nilai REAL NOT NULL DEFAULT 0,
+      dasar TEXT,
+      batas_upah INTEGER,
+      pemicu TEXT,
+      ambang REAL,
+      urutan INTEGER NOT NULL DEFAULT 0,
+      aktif INTEGER NOT NULL DEFAULT 1,
+      berlaku_untuk TEXT NOT NULL DEFAULT 'SEMUA'
+        CHECK(berlaku_untuk IN ('SEMUA','JABATAN','LOKASI')),
+      berlaku_jabatan TEXT,
+      berlaku_site_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT,
+      updated_by_name TEXT,
+      UNIQUE(company_id, kode)
+    );
+
+    /* Override nilai komponen untuk satu karyawan. NULL nilai = pakai master. */
+    CREATE TABLE IF NOT EXISTS payroll_komponen_karyawan (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      komponen_id INTEGER NOT NULL REFERENCES payroll_komponen(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      nilai REAL,
+      aktif INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT,
+      updated_by_name TEXT,
+      UNIQUE(komponen_id, user_id)
+    );
+
+    /* Rincian slip hasil hitung. Setelah FINAL baris ini jadi snapshot:
+       perubahan tarif di master tidak lagi mengubah slip lama. */
+    CREATE TABLE IF NOT EXISTS payroll_slip_komponen (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      payroll_detail_id INTEGER NOT NULL
+        REFERENCES payroll_detail(id) ON DELETE CASCADE,
+      komponen_id INTEGER,
+      kode TEXT NOT NULL,
+      nama TEXT NOT NULL,
+      tipe TEXT NOT NULL CHECK(tipe IN ('PENDAPATAN','POTONGAN')),
+      metode TEXT NOT NULL,
+      urutan INTEGER NOT NULL DEFAULT 0,
+      dasar_hitung TEXT,
+      jumlah INTEGER NOT NULL DEFAULT 0,
+      diisi_manual INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(payroll_detail_id, kode)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_payroll_komponen_pt
+      ON payroll_komponen (company_id, aktif, urutan);
+    CREATE INDEX IF NOT EXISTS idx_payroll_slip_komponen_detail
+      ON payroll_slip_komponen (payroll_detail_id, urutan);
+  `);
+
+  /* Modul 9 — pengaturan payroll jadi satu baris per PT.
+     Baris lama tanpa company_id dihibahkan ke PT pertama agar nilai yang
+     sudah dipakai HRD tidak hilang; PT lain dapat baris default sendiri. */
+  const ptPertama = db
+    .prepare("SELECT id FROM companies ORDER BY id ASC LIMIT 1")
+    .get() as { id: number } | undefined;
+  if (ptPertama) {
+    db.prepare("UPDATE payroll_settings SET company_id = ? WHERE company_id IS NULL")
+      .run(ptPertama.id);
+  } else {
+    db.prepare("DELETE FROM payroll_settings WHERE company_id IS NULL").run();
+  }
+  /* Satu baris per PT; sisa duplikat (jika ada) dibuang agar `LIMIT 1` tidak
+     memilih baris acak. */
+  db.exec(
+    `DELETE FROM payroll_settings
+      WHERE id NOT IN (SELECT MIN(id) FROM payroll_settings GROUP BY company_id)`,
+  );
+  for (const pt of db.prepare("SELECT id FROM companies").all() as Array<{ id: number }>) {
+    seedPayrollPt(pt.id);
   }
 
   // Nada dering alarm SOS yang dapat diatur super admin. Satu baris (id = 1)
@@ -691,6 +1330,74 @@ export function initDatabase() {
 
   seedInitialData();
   ensureRealLocationSchema();
+}
+
+/**
+ * Modul 9 — menyiapkan pengaturan payroll + komponen gaji default untuk satu PT.
+ * Aman dipanggil berulang: hanya mengisi yang belum ada, tidak menimpa nilai
+ * yang sudah diubah HRD.
+ */
+export function seedPayrollPt(companyId: number) {
+  const ada = db
+    .prepare("SELECT 1 FROM payroll_settings WHERE company_id = ?")
+    .get(companyId);
+  if (!ada) {
+    db.prepare(
+      `INSERT INTO payroll_settings
+         (company_id, hari_kerja_standar, tarif_lembur_default,
+          persen_bpjs_kesehatan, persen_bpjs_tk,
+          progresif_tier_1, progresif_tier_2, progresif_tier_3,
+          batas_maksimal_kasbon_persen,
+          cutoff_mulai_hari, cutoff_selesai_hari, pembagi_lembur,
+          pembulatan_rupiah, pph21_mode)
+       VALUES (?, 26, 25000, 1.0, 3.0, 300000, 150000, 0, 40, 1, 0, 173, 1, 'NONAKTIF')`,
+    ).run(companyId);
+  }
+
+  /* Komponen default Modul 9.2. Semuanya bisa diubah/dinonaktifkan HRD.
+     `nilai` 0 pada komponen TETAP berarti "ambil dari master gaji karyawan"
+     lewat `dasar`; lihat hitungKomponen() di server/payroll-slip.ts. */
+  const bawaan: Array<{
+    kode: string; nama: string; tipe: "PENDAPATAN" | "POTONGAN"; metode: string;
+    nilai?: number; dasar?: string; batas_upah?: number | null;
+    pemicu?: string; ambang?: number; urutan: number;
+  }> = [
+    { kode: "GAJI_POKOK", nama: "Gaji Pokok", tipe: "PENDAPATAN", metode: "TETAP", dasar: "gaji_pokok", urutan: 10 },
+    { kode: "TUNJ_JABATAN", nama: "Tunjangan Jabatan", tipe: "PENDAPATAN", metode: "TETAP", dasar: "tunjangan_jabatan", urutan: 20 },
+    { kode: "TUNJ_PARKIR", nama: "Tunjangan Parkir", tipe: "PENDAPATAN", metode: "TETAP", dasar: "tunjangan_parkir", urutan: 30 },
+    { kode: "UANG_MAKAN", nama: "Uang Makan", tipe: "PENDAPATAN", metode: "PER_HARI_HADIR", dasar: "uang_makan_per_hari", urutan: 40 },
+    { kode: "LEMBUR", nama: "Lembur", tipe: "PENDAPATAN", metode: "LEMBUR", nilai: 1, urutan: 50 },
+    { kode: "TUNJ_SHIFT_MALAM", nama: "Tunjangan Shift Malam", tipe: "PENDAPATAN", metode: "PER_SHIFT", nilai: 0, pemicu: "shift_malam", urutan: 60 },
+    { kode: "INSENTIF_PATROLI", nama: "Insentif Patroli", tipe: "PENDAPATAN", metode: "INSENTIF_PATROLI", nilai: 0, ambang: 90, urutan: 70 },
+    { kode: "POT_ABSEN", nama: "Potongan Absen", tipe: "POTONGAN", metode: "PER_KEJADIAN", nilai: 0, pemicu: "tidak_hadir", urutan: 110 },
+    { kode: "POT_TERLAMBAT", nama: "Potongan Terlambat", tipe: "POTONGAN", metode: "PER_KEJADIAN", nilai: 0, pemicu: "terlambat", urutan: 120 },
+    { kode: "BPJS_KESEHATAN", nama: "BPJS Kesehatan", tipe: "POTONGAN", metode: "PERSENTASE", nilai: 1, dasar: "gaji_pokok", urutan: 130 },
+    { kode: "BPJS_JHT", nama: "BPJS TK - JHT", tipe: "POTONGAN", metode: "PERSENTASE", nilai: 2, dasar: "gaji_pokok", urutan: 140 },
+    { kode: "BPJS_JP", nama: "BPJS TK - JP", tipe: "POTONGAN", metode: "PERSENTASE", nilai: 1, dasar: "gaji_pokok", urutan: 150 },
+    { kode: "PPH21", nama: "PPh 21", tipe: "POTONGAN", metode: "MANUAL", nilai: 0, urutan: 160 },
+  ];
+
+  const sisip = db.prepare(
+    `INSERT OR IGNORE INTO payroll_komponen
+       (company_id, kode, nama, tipe, metode, nilai, dasar, batas_upah,
+        pemicu, ambang, urutan, aktif, berlaku_untuk)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'SEMUA')`,
+  );
+  for (const k of bawaan) {
+    sisip.run(
+      companyId, k.kode, k.nama, k.tipe, k.metode,
+      k.nilai ?? 0, k.dasar ?? null, k.batas_upah ?? null,
+      k.pemicu ?? null, k.ambang ?? null, k.urutan,
+    );
+  }
+
+  /* master_gaji_karyawan lama tidak punya company_id. */
+  db.prepare(
+    `UPDATE master_gaji_karyawan
+        SET company_id = ?
+      WHERE company_id IS NULL
+        AND user_id IN (SELECT id FROM users WHERE company_id = ?)`,
+  ).run(companyId, companyId);
 }
 
 function seedInitialData() {

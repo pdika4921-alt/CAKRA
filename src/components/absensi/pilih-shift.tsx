@@ -1,0 +1,185 @@
+/**
+ * Modul 3 — Layar "Pilih Shift" sebelum absen masuk.
+ *
+ * Shift yang boleh dipilih dan alasan penolakannya datang dari SERVER
+ * (/api/attendance/shift-pilihan), bukan dihitung di aplikasi. Jam yang
+ * ditampilkan juga jam server, bukan jam HP yang bisa diubah petugas.
+ *
+ * Komponen ini hanya memilih; penolakan terakhir tetap dilakukan backend saat
+ * absen masuk dikirim.
+ */
+import React from "react";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, CalendarCheck, Clock, Moon, Sun, Sunset } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+
+export interface ShiftPilihan {
+  id: number;
+  kode: string;
+  nama: string;
+  jamMulai: string;
+  jamSelesai: string;
+  durasiJam: number;
+  istirahatMenit: number;
+  lintasTengahMalam: boolean;
+  terjadwal: boolean;
+  bolehDipilih: boolean;
+  alasan: string | null;
+  menitKeMulai: number;
+  /** Kelebihan di atas toleransi; menentukan apakah akan tercatat terlambat. */
+  akanTerlambatMenit: number;
+  /** Selisih penuh dari jam mulai shift; angka yang nanti DICATAT di absensi. */
+  menitTerlambatDariMulai: number;
+  toleransiTerlambatMenit: number;
+}
+
+interface ShiftPilihanResponse {
+  namaLokasi: string;
+  zonaWaktu: string;
+  jamServer: string;
+  mode: string;
+  tanggal: string;
+  items: ShiftPilihan[];
+  wajibPilih: boolean;
+}
+
+/** Ikon mengikuti jam mulai, bukan nama shift (nama bisa apa saja per PT). */
+function IkonShift({ jamMulai }: { jamMulai: string }) {
+  const jam = Number(String(jamMulai).slice(0, 2));
+  if (jam >= 5 && jam < 12) return <Sun aria-hidden="true" />;
+  if (jam >= 12 && jam < 18) return <Sunset aria-hidden="true" />;
+  return <Moon aria-hidden="true" />;
+}
+
+export function useShiftPilihan(siteId: number | null | undefined, aktif = true) {
+  return useQuery<ShiftPilihanResponse>({
+    queryKey: ["shift-pilihan", siteId],
+    enabled: aktif && Boolean(siteId),
+    queryFn: () =>
+      apiFetch<ShiftPilihanResponse>(`/api/attendance/shift-pilihan?siteId=${siteId}`),
+    // Jendela absen bergeser menurut waktu; disegarkan agar tombol tidak
+    // menampilkan status lama.
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+}
+
+export default function PilihShift({
+  siteId,
+  terpilih,
+  onPilih,
+  aktif = true,
+}: {
+  siteId: number | null | undefined;
+  terpilih: number | null;
+  onPilih: (shift: ShiftPilihan | null) => void;
+  aktif?: boolean;
+}) {
+  const { data, isLoading, error } = useShiftPilihan(siteId, aktif);
+
+  const items = data?.items ?? [];
+  const adaYangBoleh = items.some((i) => i.bolehDipilih);
+
+  return (
+    <section className="lp-pilihshift" aria-labelledby="lp-pilihshift-judul">
+      <header className="lp-pilihshift-head">
+        <span className="lp-pilihshift-ikon" aria-hidden="true">
+          <CalendarCheck />
+        </span>
+        <div>
+          <h2 id="lp-pilihshift-judul">Pilih Shift</h2>
+          <p>
+            {isLoading
+              ? "Memuat daftar shift…"
+              : data
+                ? `${data.namaLokasi} · jam server ${data.jamServer} ${data.zonaWaktu}`
+                : "Pilih shift yang akan Anda jalani."}
+          </p>
+        </div>
+      </header>
+
+      {error && (
+        <p className="lp-pilihshift-galat" role="alert">
+          {error instanceof Error ? error.message : "Gagal memuat daftar shift."}
+        </p>
+      )}
+
+      {data?.mode === "TERJADWAL" && (
+        <p className="lp-pilihshift-catatan">
+          Lokasi ini hanya mengizinkan absen pada shift yang ada di jadwal Anda.
+        </p>
+      )}
+
+      {!isLoading && !error && items.length === 0 && (
+        <p className="lp-pilihshift-galat" role="alert">
+          Belum ada shift aktif di lokasi ini. Hubungi admin PT Anda.
+        </p>
+      )}
+
+      {!isLoading && items.length > 0 && !adaYangBoleh && (
+        <p className="lp-pilihshift-galat" role="alert">
+          Belum ada shift yang bisa diabsen sekarang. Periksa jam shift Anda di bawah.
+        </p>
+      )}
+
+      <ul className="lp-pilihshift-list">
+        {items.map((item) => {
+          const dipilih = terpilih === item.id;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                className={`lp-pilihshift-item ${dipilih ? "is-dipilih" : ""} ${
+                  item.bolehDipilih ? "" : "is-terkunci"
+                }`}
+                aria-pressed={dipilih}
+                disabled={!item.bolehDipilih}
+                onClick={() => onPilih(dipilih ? null : item)}
+              >
+                <span className="lp-pilihshift-item-ikon" aria-hidden="true">
+                  <IkonShift jamMulai={item.jamMulai} />
+                </span>
+                <span className="lp-pilihshift-item-teks">
+                  <strong>
+                    {item.nama}
+                    {item.terjadwal && (
+                      <em className="lp-pilihshift-tag">Jadwal Anda</em>
+                    )}
+                  </strong>
+                  <span className="lp-pilihshift-jam">
+                    <Clock aria-hidden="true" />
+                    {item.jamMulai} – {item.jamSelesai}
+                    {item.lintasTengahMalam ? " (lewat tengah malam)" : ""}
+                  </span>
+                  <small>
+                    {item.durasiJam} jam kerja
+                    {item.istirahatMenit > 0
+                      ? ` · istirahat ${item.istirahatMenit} menit`
+                      : ""}
+                  </small>
+
+                  {/* `akanTerlambatMenit` menentukan APAKAH terlambat, tetapi
+                      angka yang ditampilkan harus sama dengan yang nanti
+                      dicatat server, yaitu selisih dari jam mulai shift.
+                      Kalau dua angka ini berbeda, petugas melihat "terlambat
+                      15 menit" lalu di laporan tercatat 25 menit. */}
+                  {item.bolehDipilih && item.akanTerlambatMenit > 0 && (
+                    <small className="lp-pilihshift-telat">
+                      <AlertTriangle aria-hidden="true" />
+                      Absen sekarang tercatat TERLAMBAT{" "}
+                      {item.menitTerlambatDariMulai ?? item.akanTerlambatMenit} menit
+                      (toleransi {item.toleransiTerlambatMenit} menit)
+                    </small>
+                  )}
+                  {!item.bolehDipilih && item.alasan && (
+                    <small className="lp-pilihshift-alasan">{item.alasan}</small>
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
