@@ -238,7 +238,7 @@ export default function AndroidBerandaPage() {
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           <button
             type="button"
-            onClick={() => navigate("/dashboard/bantuan")}
+            onClick={(e) => { e.stopPropagation(); navigate("/dashboard/bantuan"); }}
             style={{
               display: "flex",
               alignItems: "center",
