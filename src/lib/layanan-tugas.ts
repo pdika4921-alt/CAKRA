@@ -28,6 +28,7 @@ export interface PluginTugas {
   ambilSosTertunda(): Promise<{ ada: boolean }>;
   pasangWidgetSos(): Promise<{ diminta: boolean; alasan?: string }>;
   pasangTileSos(): Promise<{ diminta: boolean; alasan?: string }>;
+  ambilInsetSistem(): Promise<{ atas: number; bawah: number; kiri: number; kanan: number }>;
 }
 
 const Tugas = registerPlugin<PluginTugas>("Tugas");
@@ -187,4 +188,44 @@ export async function pasangTileSos(): Promise<{
       alasan: error instanceof Error ? error.message : "Gagal menambahkan tile.",
     };
   }
+}
+
+/**
+ * Menanam inset sistem (status bar & bilah navigasi) ke CSS custom property.
+ *
+ * Dibutuhkan karena Android WebView memberi env(safe-area-inset-*) = 0px,
+ * sementara targetSdk 36 memaksa aplikasi menggambar di balik status bar. Nilai
+ * aslinya hanya bisa diketahui dari sisi Android, jadi diambil lewat plugin
+ * lalu ditulis sebagai gaya inline di <html> — mengalahkan nilai cadangan di
+ * index.css tanpa perlu mengubah satu pun berkas CSS halaman.
+ *
+ * Di browser biasa fungsi ini tidak melakukan apa-apa; nilai env() yang dipakai.
+ */
+export async function tanamInsetSistem(): Promise<void> {
+  if (!tersedia()) return;
+  try {
+    const inset = await Tugas.ambilInsetSistem();
+    const akar = document.documentElement;
+    akar.style.setProperty("--app-safe-top", `${Math.max(0, Number(inset.atas) || 0)}px`);
+    akar.style.setProperty("--app-safe-bottom", `${Math.max(0, Number(inset.bawah) || 0)}px`);
+    akar.style.setProperty("--app-safe-left", `${Math.max(0, Number(inset.kiri) || 0)}px`);
+    akar.style.setProperty("--app-safe-right", `${Math.max(0, Number(inset.kanan) || 0)}px`);
+  } catch {
+    // Jembatan belum siap: biarkan nilai cadangan di CSS yang dipakai.
+  }
+}
+
+/**
+ * Memasang inset sekali saat APK dibuka lalu menyegarkannya pada rotasi,
+ * perubahan ukuran jendela, dan saat aplikasi kembali ke depan.
+ */
+export function pantauInsetSistem(): void {
+  if (!tersedia()) return;
+  void tanamInsetSistem();
+  const segarkan = () => void tanamInsetSistem();
+  window.addEventListener("resize", segarkan);
+  window.addEventListener("orientationchange", segarkan);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") segarkan();
+  });
 }

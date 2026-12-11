@@ -685,6 +685,103 @@ export function registerCustomerService(deps: DepsCs) {
   );
 
   /**
+   * Kunci API AI per PT.
+   *
+   * Tanpa kunci ini asisten CS tidak dapat menjawab apa pun: setiap pertanyaan
+   * langsung menjadi tiket untuk petugas. Sebelumnya kunci hanya bisa diisi
+   * lewat environment server, sehingga admin melihat asisten "rusak" tanpa
+   * tahu sebabnya — karena itu kolomnya sekarang ada di UI Pengaturan.
+   *
+   * Aturannya sama dengan token Telegram: hanya Super Admin, disimpan
+   * terenkripsi, tidak pernah dikirim ke aplikasi HP, nilainya tidak dicatat.
+   */
+  app.get(
+    "/api/cs/ai/kunci",
+    requireAuth,
+    requirePermission("cs.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const row = db
+        .prepare(
+          `SELECT masked_hint, updated_at, updated_by_name FROM cs_secrets
+            WHERE company_id = ? AND name = 'ai_api_key'`,
+        )
+        .get(companyId) as
+        | { masked_hint?: string; updated_at?: string; updated_by_name?: string }
+        | undefined;
+      res.json({
+        terpasang: Boolean(row),
+        topeng: row?.masked_hint ?? null,
+        diperbaruiPada: row?.updated_at ?? null,
+        diperbaruiOleh: row?.updated_by_name ?? null,
+        // Kunci global server dipakai sebagai cadangan bila PT belum mengisi.
+        adaCadanganServer: Boolean(process.env.ANTHROPIC_API_KEY),
+      });
+    },
+  );
+
+  app.put(
+    "/api/cs/ai/kunci",
+    requireAuth,
+    requirePermission("cs.manage"),
+    (req: AuthenticatedRequest, res) => {
+      if (req.user!.role !== "super_admin") {
+        return res.status(403).json({
+          error: "Hanya Super Admin yang boleh mengisi kunci API AI.",
+          code: "HANYA_SUPER_ADMIN",
+        });
+      }
+      const companyId = resolveCompanyScope(req);
+      const kunci = String(req.body?.kunci || "").trim();
+      /**
+       * Bentuk kunci diperiksa di sini supaya kunci dari layanan lain (mis.
+       * token Google berawalan "AQ.") tidak tersimpan diam-diam lalu membuat
+       * asisten CS tampak rusak tanpa sebab yang jelas.
+       */
+      if (!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(kunci)) {
+        return res.status(400).json({
+          error:
+            "Bentuk kunci tidak sesuai. Kunci API Anthropic selalu diawali " +
+            "'sk-ant-'. Kunci dari layanan lain tidak akan bekerja di sini.",
+        });
+      }
+      tulisRahasiaPt(companyId, "ai_api_key", kunci, req.user!.full_name);
+      logAudit(
+        companyId,
+        req.user,
+        "CS_AI_KEY_SET",
+        "cs_secret",
+        null,
+        "Kunci API AI diperbarui. Nilai kunci tidak dicatat.",
+      );
+      res.json({
+        ok: true,
+        topeng: topengRahasia(kunci),
+        catatan: "Kunci disimpan terenkripsi di server dan tidak pernah dikirim ke aplikasi HP.",
+      });
+    },
+  );
+
+  app.delete(
+    "/api/cs/ai/kunci",
+    requireAuth,
+    requirePermission("cs.manage"),
+    (req: AuthenticatedRequest, res) => {
+      if (req.user!.role !== "super_admin") {
+        return res
+          .status(403)
+          .json({ error: "Hanya Super Admin yang boleh menghapus kunci API AI." });
+      }
+      const companyId = resolveCompanyScope(req);
+      db.prepare(`DELETE FROM cs_secrets WHERE company_id = ? AND name = 'ai_api_key'`).run(
+        companyId,
+      );
+      logAudit(companyId, req.user, "CS_AI_KEY_CLEARED", "cs_secret", null, "Kunci API AI dihapus");
+      res.json({ ok: true });
+    },
+  );
+
+  /**
    * Memasang webhook. URL publik harus diberikan admin karena server tidak
    * dapat mengetahui nama domainnya sendiri di belakang proxy.
    */

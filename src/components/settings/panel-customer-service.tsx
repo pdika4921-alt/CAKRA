@@ -38,6 +38,14 @@ import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 
+interface KunciAi {
+  terpasang: boolean;
+  topeng: string | null;
+  diperbaruiPada: string | null;
+  diperbaruiOleh: string | null;
+  adaCadanganServer: boolean;
+}
+
 interface Agen {
   id: number;
   nama: string;
@@ -102,6 +110,7 @@ export default function PanelCustomerService() {
   const [usernameBaru, setUsernameBaru] = useState("");
   const [teleponBaru, setTeleponBaru] = useState("");
   const [tokenInput, setTokenInput] = useState("");
+  const [kunciAiInput, setKunciAiInput] = useState("");
   const [faqTanya, setFaqTanya] = useState("");
   const [faqJawab, setFaqJawab] = useState("");
   const [pesan, setPesan] = useState<string | null>(null);
@@ -120,11 +129,16 @@ export default function PanelCustomerService() {
     queryKey: ["cs-stat"],
     queryFn: () => apiFetch<Statistik>("/api/cs/statistik?hari=30"),
   });
+  const kunciAiQuery = useQuery<KunciAi>({
+    queryKey: ["cs-ai-kunci"],
+    queryFn: () => apiFetch<KunciAi>("/api/cs/ai/kunci"),
+  });
 
   const segarkan = () => {
     void qc.invalidateQueries({ queryKey: ["cs-agents"] });
     void qc.invalidateQueries({ queryKey: ["cs-faq"] });
     void qc.invalidateQueries({ queryKey: ["cs-stat"] });
+    void qc.invalidateQueries({ queryKey: ["cs-ai-kunci"] });
   };
   const tanganiGalat = (e: unknown) =>
     setGalat(e instanceof Error ? e.message : "Terjadi kesalahan.");
@@ -201,6 +215,31 @@ export default function PanelCustomerService() {
       setTokenInput("");
       setGalat(null);
       setPesan(`Token tersimpan. Bot terhubung: @${data.botUsername}`);
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const simpanKunciAi = useMutation({
+    mutationFn: () =>
+      apiFetch<{ topeng: string }>("/api/cs/ai/kunci", {
+        method: "PUT",
+        body: JSON.stringify({ kunci: kunciAiInput }),
+      }),
+    onSuccess: (hasil) => {
+      setKunciAiInput("");
+      setGalat(null);
+      setPesan(`Kunci API AI tersimpan (${hasil.topeng}). Asisten CS sekarang dapat menjawab.`);
+      segarkan();
+    },
+    onError: tanganiGalat,
+  });
+
+  const hapusKunciAi = useMutation({
+    mutationFn: () => apiFetch("/api/cs/ai/kunci", { method: "DELETE" }),
+    onSuccess: () => {
+      setGalat(null);
+      setPesan("Kunci API AI dihapus. Pertanyaan pengguna akan diteruskan ke petugas CS.");
       segarkan();
     },
     onError: tanganiGalat,
@@ -341,6 +380,74 @@ export default function PanelCustomerService() {
           <p className="rounded-xl bg-[var(--map-pink-tint)] px-3 py-2 leading-relaxed text-[var(--pf-ink-soft)]">
             {data?.catatanTelegram}
           </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm">Kunci API AI</CardTitle>
+          <CardDescription className="text-xs">
+            Tanpa kunci ini asisten CS tidak dapat menjawab: setiap pertanyaan langsung
+            menjadi tiket untuk petugas. Kunci disimpan terenkripsi di server dan tidak
+            pernah dikirim ke aplikasi HP.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">Status:</span>
+            {kunciAiQuery.data?.terpasang ? (
+              <StatusText tone="emerald">
+                Tersimpan ({kunciAiQuery.data.topeng})
+                {kunciAiQuery.data.diperbaruiOleh ? ` · oleh ${kunciAiQuery.data.diperbaruiOleh}` : ""}
+              </StatusText>
+            ) : kunciAiQuery.data?.adaCadanganServer ? (
+              <StatusText tone="amber">Memakai kunci cadangan server</StatusText>
+            ) : (
+              <StatusText tone="red">Belum diisi — asisten CS hanya membuat tiket</StatusText>
+            )}
+          </div>
+
+          {superAdmin ? (
+            <div className="space-y-2">
+              <label className="block font-semibold" htmlFor="cs-kunci-ai">
+                Kunci API Anthropic
+              </label>
+              <Input
+                id="cs-kunci-ai"
+                type="password"
+                autoComplete="off"
+                placeholder="sk-ant-..."
+                value={kunciAiInput}
+                onChange={(e) => setKunciAiInput(e.target.value)}
+              />
+              <p className="text-[var(--pf-ink-soft)]">
+                Kunci Anthropic selalu diawali <strong>sk-ant-</strong>. Kunci dari layanan
+                lain ditolak server karena tidak akan bekerja di sini.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={!kunciAiInput.trim() || simpanKunciAi.isPending}
+                  onClick={() => simpanKunciAi.mutate()}
+                >
+                  {simpanKunciAi.isPending ? "Menyimpan…" : "Simpan Kunci"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!kunciAiQuery.data?.terpasang || hapusKunciAi.isPending}
+                  onClick={() => hapusKunciAi.mutate()}
+                >
+                  <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                  {hapusKunciAi.isPending ? "Menghapus…" : "Hapus"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[var(--pf-ink-soft)]">
+              Hanya Super Admin yang dapat mengisi atau mengubah kunci API AI.
+            </p>
+          )}
         </CardContent>
       </Card>
 

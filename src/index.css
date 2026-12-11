@@ -212,3 +212,8 @@
 .lp-android-main--tanpa-header {
   padding-top: calc(var(--app-safe-top) + 10px);
 }
+
+/* Halaman login APK juga digambar di balik status bar. */
+.lp-login-compact {
+  padding-top: var(--app-safe-top);
+}

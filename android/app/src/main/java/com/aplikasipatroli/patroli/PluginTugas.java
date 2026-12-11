@@ -5,11 +5,14 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Insets;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.view.View;
+import android.view.WindowInsets;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -281,5 +284,65 @@ public class PluginTugas extends Plugin {
                     .put("diminta", false)
                     .put("alasan", "Gagal meminta penambahan tile: " + e.getMessage()));
         }
+    }
+    /**
+     * Tinggi inset sistem (status bar & bilah navigasi) dalam satuan CSS px.
+     *
+     * Android WebView mengembalikan env(safe-area-inset-*) = 0px, dan variabel
+     * --safe-area-inset-* dari Capacitor tidak selalu sampai ke halaman. Karena
+     * targetSdk 36 memaksa aplikasi menggambar edge-to-edge, tanpa angka ini
+     * isi halaman tertutup jam dan ikon sinyal — itulah sebab tampilan Peta,
+     * Chat, dan Payroll terlihat "terlalu naik".
+     *
+     * Jadi angkanya diambil langsung dari sistem, bukan ditebak lewat CSS.
+     */
+    @PluginMethod
+    public void ambilInsetSistem(PluginCall call) {
+        float kerapatan = getContext().getResources().getDisplayMetrics().density;
+        if (kerapatan <= 0f) {
+            kerapatan = 1f;
+        }
+
+        int atas = 0;
+        int bawah = 0;
+        int kiri = 0;
+        int kanan = 0;
+
+        View akar = getBridge() != null && getBridge().getWebView() != null
+                ? getBridge().getWebView().getRootView()
+                : null;
+        if (akar != null) {
+            WindowInsets jendela = akar.getRootWindowInsets();
+            if (jendela != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Insets sistem = jendela.getInsets(WindowInsets.Type.systemBars());
+                    atas = sistem.top;
+                    bawah = sistem.bottom;
+                    kiri = sistem.left;
+                    kanan = sistem.right;
+                } else {
+                    atas = jendela.getSystemWindowInsetTop();
+                    bawah = jendela.getSystemWindowInsetBottom();
+                    kiri = jendela.getSystemWindowInsetLeft();
+                    kanan = jendela.getSystemWindowInsetRight();
+                }
+            }
+        }
+
+        // Cadangan: saat dipanggil terlalu dini, insets belum terpasang. Tinggi
+        // status bar dari resource sistem tetap jauh lebih baik daripada nol.
+        if (atas <= 0) {
+            int id = getContext().getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (id > 0) {
+                atas = getContext().getResources().getDimensionPixelSize(id);
+            }
+        }
+
+        JSObject hasil = new JSObject();
+        hasil.put("atas", Math.round(atas / kerapatan));
+        hasil.put("bawah", Math.round(bawah / kerapatan));
+        hasil.put("kiri", Math.round(kiri / kerapatan));
+        hasil.put("kanan", Math.round(kanan / kerapatan));
+        call.resolve(hasil);
     }
 }
