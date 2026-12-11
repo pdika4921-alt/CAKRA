@@ -1465,6 +1465,15 @@ export default function MonitoringPage() {
         </div>
       )}
 
+      <SosHoldButton
+        companyId={selectedCompanyId}
+        siteId={selectedSiteId || data?.sites[0]?.id || 1}
+        hideTrigger
+        immediate
+        open={sosDialogOpen}
+        onOpenChange={setSosDialogOpen}
+        onTriggered={() => { void refetch(); }}
+      />
       <div
         className={
           IS_ANDROID_BUILD

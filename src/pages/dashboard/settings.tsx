@@ -18,6 +18,7 @@ import {
 } from "@/components/dashboard/android-controls";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import TieredSettingsPanel from "@/components/settings/tiered-settings-panel";
 import {
   formatDeviceLocation,
   getCurrentDeviceLocation,
@@ -30,7 +31,6 @@ import RbacSettingsPanel from "@/pages/dashboard/rbac-settings";
 import PanelMasterShift from "@/components/settings/panel-master-shift";
 import PanelPerangkatSesi from "@/components/settings/panel-perangkat-sesi";
 import PanelCustomerService from "@/components/settings/panel-customer-service";
-import TieredSettingsPanel from "@/components/settings/tiered-settings-panel";
 import {
   DEFAULT_SOS_ALARM_SETTINGS,
   normalizeSosAlarmSettings,
@@ -120,10 +120,10 @@ export default function SettingsPage() {
     | "alarm"
     | "postgres"
     | "rbac"
-    | "tiered"
     | "perangkat"
     | "shift"
     | "cs"
+    | "tiered"
   >("users");
   const [newUserOpen, setNewUserOpen] = useState(false);
   const [uName, setUName] = useState("");
@@ -428,7 +428,7 @@ export default function SettingsPage() {
       ? [{ id: "shift", label: "Shift", hint: "Jam kerja & toleransi", Icon: Clock }]
       : []),
     ...(canViewSettings
-      ? [{ id: "tiered", label: "Nilai", hint: "Global → PT → Lokasi", Icon: SlidersHorizontal }]
+      ? [{ id: "tiered", label: "Aturan", hint: "Absen, SOS, sesi, checkpoint", Icon: SlidersHorizontal }]
       : []),
     { id: "perangkat", label: "Perangkat", hint: "Sesi & paksa logout", Icon: Smartphone },
     ...(canManageCs
@@ -500,9 +500,7 @@ export default function SettingsPage() {
               { id: "users", label: "Pengguna & Device" },
               { id: "sites", label: "TAMBAH PT & Geofence" },
               ...(canViewShift ? [{ id: "shift", label: "Shift & Jam Kerja" }] : []),
-              ...(canViewSettings
-                ? [{ id: "tiered", label: "Pengaturan Bertingkat" }]
-                : []),
+              ...(canViewSettings ? [{ id: "tiered", label: "Aturan Sistem (Non-Payroll)" }] : []),
               { id: "perangkat", label: "Perangkat & Sesi" },
               ...(canManageCs ? [{ id: "cs", label: "Customer Service" }] : []),
               { id: "audit", label: "Audit Log" },
@@ -947,7 +945,8 @@ export default function SettingsPage() {
       {/* Modul 2 — master shift & jam kerja. */}
       {tab === "shift" && canViewShift && <PanelMasterShift />}
 
-      {tab === "tiered" && canViewSettings && <TieredSettingsPanel />}
+      {tab === "tiered" && canViewSettings && <TieredSettingsPanel excludeGroups={["Payroll"]} />}
+
 
       {/* Modul 1.7 — daftar perangkat per pengguna & Paksa Logout. */}
       {tab === "perangkat" && <PanelPerangkatSesi />}

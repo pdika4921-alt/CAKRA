@@ -26,6 +26,7 @@ type Props = {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   hideTrigger?: boolean;
+  immediate?: boolean;
 };
 
 
@@ -93,10 +94,42 @@ function vibrate(pattern: number | number[]) {
   try { (navigator as unknown as { vibrate?: (p: number | number[]) => void })?.vibrate?.(pattern); } catch { /* ignore */ }
 }
 
-export function SosHoldButton({ companyId, siteId, className, label = "SOS", compact, onTriggered, open: controlledOpen, onOpenChange, hideTrigger }: Props) {
+// Sirene lokal singkat (best-effort) agar ada bunyi alarm saat SOS ditekan.
+export function playLocalSiren(durationMs = 4000) {
+  try {
+    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    const now = ctx.currentTime;
+    const end = now + durationMs / 1000;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.7, now + 0.05);
+    // sweep sirene naik-turun
+    for (let t = 0; t < durationMs / 1000; t += 0.4) {
+      osc.frequency.setValueAtTime(700, now + t);
+      osc.frequency.linearRampToValueAtTime(1400, now + t + 0.2);
+      osc.frequency.linearRampToValueAtTime(700, now + t + 0.4);
+    }
+    gain.gain.setValueAtTime(0.7, end - 0.1);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    osc.start(now);
+    osc.stop(end + 0.05);
+    osc.onended = () => { try { ctx.close(); } catch {} };
+  } catch {
+    // ignore (autoplay policy / unsupported)
+  }
+}
+
+export function SosHoldButton({ companyId, siteId, className, label = "SOS", compact, onTriggered, open: controlledOpen, onOpenChange, hideTrigger, immediate }: Props) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen ?? uncontrolledOpen;
   const setOpen = (v: boolean) => { if (controlledOpen === undefined) setUncontrolledOpen(v); onOpenChange?.(v); };
+  const autoTriggeredRef = useRef(false);
 
   const [config, setConfig] = useState<any>(null);
   const [emergencyType, setEmergencyType] = useState<SosEmergencyType>("Darurat Umum");
@@ -169,11 +202,14 @@ export function SosHoldButton({ companyId, siteId, className, label = "SOS", com
   const doTrigger = async () => {
     setSending(true);
     setError(null);
+    // Alarm lokal langsung bunyi saat SOS ditekan (darurat). 
+    try { playLocalSiren(5000); } catch {}
+    try { vibrate([200, 80, 200, 80, 400]); } catch {}
     try {
       let evidencePhotoUrl: string | undefined;
       let evidenceAudioUrl: string | undefined;
       // 6.2: bukti otomatis (best-effort). Foto cepat sebelum trigger; audio direkam setelah trigger agar SOS tidak tertunda.
-      if ((config.allowPhoto ?? config.autoPhoto)) {
+      if ((config?.allowPhoto ?? config?.autoPhoto)) {
         const evidence = await captureSosEvidence({ photo: true, audio: false, durationMs: 0 });
         evidencePhotoUrl = evidence.photoUrl;
       }
@@ -185,7 +221,7 @@ export function SosHoldButton({ companyId, siteId, className, label = "SOS", com
         note: note || undefined,
         ...(evidencePhotoUrl ? { evidencePhotoUrl } : {}),
       } as any);
-      if ((config.allowAudio ?? config.autoAudio) && result?.id) {
+      if ((config?.allowAudio ?? config?.autoAudio) && result?.id) {
         void (async () => {
           const late = await captureSosEvidence({ photo: false, audio: true, durationMs: 15000 });
           if (late.audioUrl) {
@@ -238,6 +274,17 @@ export function SosHoldButton({ companyId, siteId, className, label = "SOS", com
     }
   };
 
+
+  // Mode immediate: klik SOS langsung kirim darurat (tanpa konfirmasi/hold).
+  const doTriggerRef = useRef(doTrigger);
+  doTriggerRef.current = doTrigger;
+  useEffect(() => {
+    if (!open) { autoTriggeredRef.current = false; return; }
+    if (!immediate) return;
+    if (autoTriggeredRef.current || sending || active) return;
+    autoTriggeredRef.current = true;
+    void doTriggerRef.current();
+  }, [open, immediate, sending, active]);
   const circumference = 2 * Math.PI * 46;
   const dashOffset = circumference * (1 - progress);
 
@@ -248,9 +295,23 @@ export function SosHoldButton({ companyId, siteId, className, label = "SOS", com
           {compact ? <><AlertTriangle className="h-4 w-4" /> <span>{label}</span></> : label}
         </button>
       ) : null}
-      <Dialog open={open} onOpenChange={(v) => { if (!sending) { setOpen(v); if (!v) clearHold(); } }} title="SOS Darurat" description="Tahan tombol untuk mengirim sinyal darurat ke petugas yang sedang bertugas.">
+      <Dialog open={open} onOpenChange={(v) => { if (!sending) { setOpen(v); if (!v) clearHold(); } }} title="SOS Darurat" description={immediate ? "Sinyal darurat sedang dikirim." : "Tahan tombol untuk mengirim sinyal darurat ke petugas yang sedang bertugas."}>
         <div style={{ display: "grid", gap: 12 }}>
           {!active ? (
+            immediate ? (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-center">
+                <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-full bg-red-600 text-white shadow-lg">
+                  {sending ? <Loader2 className="h-9 w-9 animate-spin" /> : <AlertTriangle className="h-9 w-9" />}
+                </div>
+                <p className="text-base font-bold text-red-800">{sending ? "Mengirim SOS darurat..." : (error ? "SOS gagal dikirim" : "SOS darurat")}</p>
+                <p className="mt-1 text-xs text-red-700">{sending ? "Alarm aktif. Lokasi GPS sedang dikirim ke petugas." : (error ? "Periksa koneksi/GPS lalu coba lagi." : "Menyiapkan sinyal darurat...")}</p>
+                {!sending && error ? (
+                  <div className="mt-3 flex justify-center">
+                    <Button size="sm" variant="destructive" onClick={() => { setError(null); autoTriggeredRef.current = false; void doTrigger(); }}>Kirim Ulang SOS</Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
             <>
               <div>
                 <label className="text-xs font-medium">Jenis darurat</label>
@@ -294,6 +355,7 @@ export function SosHoldButton({ companyId, siteId, className, label = "SOS", com
               </div>
               <p className="text-[11px] text-[var(--lp-ink-soft)]">Catatan: web/PWA tidak bisa menjamin alarm berbunyi saat HP silent/background. Android/iOS butuh izin notifikasi prioritas tinggi.</p>
             </>
+            )
           ) : (
             <>
               <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">

@@ -563,6 +563,73 @@ function ensureCustomerServiceSchema() {
  * menyalin seluruh kolom yang ada. Referensi foreign key dari tabel lain tetap
  * menunjuk ke `users` karena `legacy_alter_table` diaktifkan saat rename.
  */
+/**
+ * Mengizinkan status 'PUBLISHED' pada payroll_periode.
+ *
+ * Tabel lama dibuat dengan CHECK(status IN ('DRAFT','FINAL')) sementara
+ * endpoint "terbitkan slip" menulis 'PUBLISHED'. Akibatnya SQLite menolak
+ * dengan "CHECK constraint failed" dan penerbitan slip TIDAK PERNAH berhasil
+ * di database mana pun — bukan hanya database lama, karena definisi tabelnya
+ * memang begitu sejak awal.
+ *
+ * SQLite tidak bisa mengubah CHECK lewat ALTER TABLE, jadi tabelnya dibangun
+ * ulang. Skema baru disalin dari skema yang SEDANG berlaku lalu klausa
+ * CHECK-nya saja yang diganti — bukan ditulis ulang dari nol — supaya kolom
+ * yang ditambahkan ensureColumn di versi-versi sebelumnya (cutoff_mulai,
+ * pembagi_lembur, published_at, dan seterusnya) ikut terbawa persis apa
+ * adanya. Menulis ulang skema dari nol di sini berarti setiap kolom baru di
+ * masa depan harus diingat dua kali, dan yang terlupa akan hilang diam-diam
+ * beserta datanya.
+ */
+function ensurePayrollPublishedStatus() {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payroll_periode'")
+    .get() as { sql?: string } | undefined;
+  if (!row?.sql) return;
+  // Sudah benar (termasuk database baru): tidak ada yang perlu dikerjakan.
+  if (row.sql.includes("'PUBLISHED'")) return;
+
+  const skemaBaru = row.sql.replace(
+    /CHECK\s*\(\s*status\s+IN\s*\([^)]*\)\s*\)/i,
+    "CHECK(status IN ('DRAFT','FINAL','PUBLISHED'))",
+  );
+  // Bila polanya tidak cocok, lebih baik berhenti daripada membangun ulang
+  // tabel memakai skema yang tidak berubah (hanya memindahkan data tanpa guna).
+  if (skemaBaru === row.sql) {
+    console.warn(
+      "[db] Lewati migrasi status payroll: klausa CHECK tidak dikenali. " +
+        "Penerbitan slip akan tetap gagal sampai skemanya diperiksa manual.",
+    );
+    return;
+  }
+
+  const kolom = (
+    db.prepare("PRAGMA table_info(payroll_periode)").all() as Array<{ name: string }>
+  ).map((c) => c.name);
+  if (!kolom.length) return;
+  const daftarKolom = kolom.join(", ");
+  const foreignKeys = db.pragma("foreign_keys", { simple: true }) as number;
+
+  db.pragma("foreign_keys = OFF");
+  db.pragma("legacy_alter_table = ON");
+  db.exec("BEGIN");
+  try {
+    db.exec("ALTER TABLE payroll_periode RENAME TO payroll_periode_legacy_status");
+    db.exec(skemaBaru);
+    db.exec(
+      `INSERT INTO payroll_periode (${daftarKolom}) SELECT ${daftarKolom} FROM payroll_periode_legacy_status`,
+    );
+    db.exec("DROP TABLE payroll_periode_legacy_status");
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    db.pragma("legacy_alter_table = OFF");
+    db.pragma(`foreign_keys = ${foreignKeys ? "ON" : "OFF"}`);
+  }
+}
+
 function ensureOwnerRoleSupport() {
   const schema = db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
@@ -1115,7 +1182,7 @@ export function initDatabase() {
       bulan TEXT NOT NULL,
       tahun INTEGER NOT NULL,
       site_lokasi TEXT,
-      status TEXT NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','FINAL')),
+      status TEXT NOT NULL DEFAULT 'DRAFT' CHECK(status IN ('DRAFT','FINAL','PUBLISHED')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE TABLE IF NOT EXISTS payroll_detail (
@@ -1137,6 +1204,7 @@ export function initDatabase() {
 
   // Periode payroll v2 perlu pemilik perusahaan agar tidak bocor antar-PT.
   ensureColumn("payroll_periode", "company_id", "INTEGER");
+  ensurePayrollPublishedStatus();
   /* Modul 9 — pengaturan payroll wajib milik satu PT. Tanpa ini satu baris
      pengaturan dipakai semua PT dan nilai PT lain ikut berubah. */
   ensureColumn("payroll_settings", "company_id", "INTEGER");

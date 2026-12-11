@@ -352,7 +352,7 @@ export default function PayrollV2Page() {
     },
   });
   const publishMutation = useMutation({
-    mutationFn: () => apiFetch(`/api/payroll/v2/periods/${selectedPeriodId}/publish`, { method: "POST" }),
+    mutationFn: (periodId: number) => apiFetch(`/api/payroll/v2/periods/${periodId}/publish`, { method: "POST" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] });
       qc.invalidateQueries({ queryKey: ["payroll-v2-periods"] });
@@ -563,7 +563,7 @@ export default function PayrollV2Page() {
             <button
               type="button"
               className="lp-payroll-btn-outline"
-              onClick={() => publishMutation.mutate()}
+              onClick={() => selectedPeriodId && publishMutation.mutate(selectedPeriodId)}
               disabled={!isFinal || publishMutation.isPending || !selectedPeriodId || period?.status === "PUBLISHED"}
             >
               {period?.status === "PUBLISHED" ? "Sudah Terbit" : (publishMutation.isPending ? "Menerbitkan..." : "Terbitkan Slip")}

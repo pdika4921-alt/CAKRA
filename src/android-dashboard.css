@@ -437,7 +437,7 @@ body[data-open-overlays] .lp-android-main {
 .lp-dialog-overlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 6000;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -928,16 +928,18 @@ body[data-face-camera="open"] .lp-android-tabbar {
 
 .lp-map-sheet {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: calc(104px + env(safe-area-inset-bottom, 0px));
-  z-index: 1000;
-  padding: 14px;
-  border-radius: 24px;
+  left: 12px;
+  right: 12px;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  z-index: 900;
+  padding: 12px;
+  border-radius: 20px;
   color: var(--lp-ink);
   background: #ffffff;
   border: 1px solid rgba(139, 0, 0, 0.12);
-  box-shadow: 0 18px 40px rgba(28, 20, 20, 0.16);
+  box-shadow: 0 14px 30px rgba(28, 20, 20, 0.14);
+  max-height: 38vh;
+  overflow: auto;
 }
 
 .lp-map-sheet-head {
@@ -1059,21 +1061,21 @@ body[data-face-camera="open"] .lp-android-tabbar {
 
 .lp-map-sos-fab {
   position: absolute;
-  left: 14px;
-  bottom: calc(286px + env(safe-area-inset-bottom, 0px));
-  z-index: 1000;
+  right: 14px;
+  bottom: calc(290px + env(safe-area-inset-bottom, 0px));
+  z-index: 1100;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  width: 64px;
-  height: 64px;
+  width: 60px;
+  height: 60px;
   border-radius: 50%;
   color: #fff;
   background: linear-gradient(145deg, #db2020, #760000);
   border: 2px solid rgba(255, 180, 180, 0.6);
-  box-shadow: 0 0 0 6px rgba(139, 0, 0, 0.18), 0 14px 30px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 5px rgba(139, 0, 0, 0.16), 0 12px 26px rgba(0, 0, 0, 0.45);
   cursor: pointer;
 }
 

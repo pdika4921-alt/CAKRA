@@ -44,3 +44,7 @@ android/.kotlin/
 # Cadangan lokal berisi rahasia (keystore, .env, path SDK mesin ini).
 # WAJIB ikut saat pindah komputer, tapi JANGAN pernah di-commit.
 _PENTING-JANGAN-HILANG/
+
+# Cadangan database lokal (berisi data asli) dan skrip coba-coba.
+data/*.cadangan-*
+_tmp_*

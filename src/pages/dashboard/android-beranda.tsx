@@ -22,6 +22,7 @@ import {
   UserCheck,
   Users,
   Wallet,
+  MessageSquare,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -119,6 +120,14 @@ export default function AndroidBerandaPage() {
       hint: "Persetujuan pengajuan",
       Icon: UserCheck,
       roles: ["super_admin", "owner", "company_admin", "supervisor"],
+    },
+    {
+      to: "/dashboard/chat",
+      label: "Chat Interaktif",
+      hint: "Komunikasi & atensi regu",
+      Icon: MessageSquare,
+      image: "/gambar/ICONMENU/ikon_chat.png",
+      roles: ALL_ROLES,
     },
     {
       to: "/dashboard/incidents",
@@ -238,7 +247,7 @@ export default function AndroidBerandaPage() {
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           <button
             type="button"
-            onClick={(e) => { e.stopPropagation(); navigate("/dashboard/bantuan"); }}
+            onClick={(e) => { e.stopPropagation(); navigate("/dashboard/cs"); }}
             style={{
               display: "flex",
               alignItems: "center",

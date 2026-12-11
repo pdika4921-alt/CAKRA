@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  ArrowRight,
   Building2,
   Fingerprint,
   Headset,
@@ -17,7 +18,7 @@ import {
   FieldIcon,
   ProSignInAnimation,
 } from "@/components/login/pro-sign-in-animation";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getDeviceIdentity } from "@/lib/device";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
@@ -62,6 +63,78 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [csOpen, setCsOpen] = useState(false);
+  const [csInput, setCsInput] = useState("");
+  const [csSending, setCsSending] = useState(false);
+  const [csMessages, setCsMessages] = useState<Array<{from:"ai"|"user"; text:string}>>([
+    { from: "ai", text: "Halo, saya Asisten Cakra Guard. Ada kendala login? Ketik masalah Anda (contoh: lupa sandi, OTP tidak masuk, akun terkunci)." }
+  ]);
+
+  /**
+   * Jawaban cadangan yang dihitung di HP, dipakai HANYA bila server tidak
+   * dapat dijangkau.
+   *
+   * Sebelumnya enam pola ini adalah satu-satunya "asisten" di halaman login:
+   * pertanyaan di luar polanya selalu dijawab satu kalimat umum yang sama.
+   * Sekarang jawaban sebenarnya datang dari server (/api/cs/publik/pesan) yang
+   * memegang pengetahuan aplikasi. Pola ini tetap dipertahankan karena layar
+   * login justru sering dibuka ketika koneksi sedang bermasalah — dan saat itu
+   * jawaban kasar masih lebih berguna daripada pesan galat.
+   */
+  const balasanCadanganLokal = (t: string): string => {
+    const lower = t.toLowerCase();
+    if (/(lupa|reset|sandi|password|kata sandi)/.test(lower)) return "Untuk lupa kata sandi: gunakan menu reset/lupa sandi jika tersedia, atau minta admin perusahaan/super admin reset akses Anda. Siapkan NIK/email terdaftar untuk verifikasi.";
+    if (/(otp|kode|verifikasi)/.test(lower)) return "Jika OTP/kode verifikasi tidak masuk: pastikan nomor/email benar, cek koneksi internet, tunggu sebentar lalu minta kode ulang. Jika masih gagal, hubungi admin perusahaan.";
+    if (/(terkunci|blokir|salah sandi|gagal login)/.test(lower)) return "Jika akun terkunci/gagal login: pastikan NIK/email dan kata sandi benar, lalu coba lagi. Bila tetap terkunci, minta admin perusahaan/super admin untuk membuka/reset akses.";
+    if (/(daftar|registrasi|persetujuan)/.test(lower)) return "Untuk pendaftaran petugas baru: akun perlu verifikasi dan persetujuan Admin Perusahaan sebelum aktif. Jika sudah mendaftar, konfirmasi ke admin perusahaan Anda.";
+    if (/(perangkat|device|hp|imei)/.test(lower)) return "Sesi menerapkan ikatan satu perangkat aktif. Jika ganti perangkat, minta admin perusahaan/super admin melakukan reset perangkat/akses.";
+    return "Baik, saya catat kendalanya. Untuk bantuan lebih lanjut, hubungi admin perusahaan/super admin Anda agar akun bisa dicek dan direset dengan aman.";
+  };
+
+  /**
+   * Mengirim pertanyaan ke asisten dan menampilkan jawabannya (dua arah).
+   *
+   * Riwayat ikut dikirim agar asisten memahami pertanyaan susulan seperti
+   * "kalau yang tadi gagal, lalu bagaimana?" — tanpa riwayat, setiap pesan
+   * terbaca sebagai percakapan yang baru dimulai. Server memotong riwayat ini
+   * dan tetap memakai instruksinya sendiri, jadi riwayat dari HP tidak dapat
+   * dipakai memperluas kewenangan asisten.
+   */
+  const sendCsChat = async () => {
+    const t = csInput.trim();
+    if (!t || csSending) return;
+
+    // Riwayat diambil SEBELUM pesan ini ditambahkan, supaya pertanyaan
+    // sekarang tidak terkirim dua kali (server menaruhnya sendiri di akhir).
+    const riwayat = csMessages.slice(-8).map((m) => ({
+      peran: m.from === "user" ? "pengguna" : "asisten",
+      isi: m.text,
+    }));
+
+    setCsMessages((m) => [...m, { from: "user", text: t }]);
+    setCsInput("");
+    setCsSending(true);
+    try {
+      const res = await apiFetch<{ balasan?: string }>("/api/cs/publik/pesan", {
+        method: "POST",
+        body: JSON.stringify({ pesan: t, riwayat }),
+      });
+      setCsMessages((m) => [
+        ...m,
+        { from: "ai", text: res.balasan || balasanCadanganLokal(t) },
+      ]);
+    } catch (error) {
+      // Batas laju dijawab apa adanya: itu pesan yang perlu dibaca pengguna.
+      // Kegagalan lain (server mati, offline) jatuh ke jawaban lokal supaya
+      // layar bantuan tidak menjadi jalan buntu saat koneksi buruk.
+      const pesanGalat =
+        error instanceof ApiError && error.status === 429
+          ? error.message
+          : balasanCadanganLokal(t);
+      setCsMessages((m) => [...m, { from: "ai", text: pesanGalat }]);
+    } finally {
+      setCsSending(false);
+    }
+  };
   const [claimPassword, setClaimPassword] = useState("");
   const [claimConfirm, setClaimConfirm] = useState("");
 
@@ -509,9 +582,7 @@ export default function LoginPage() {
       compact={IS_ANDROID_BUILD}
       title={
         IS_ANDROID_BUILD
-          ? csOpen
-            ? "Bantuan CS"
-            : "Cakra Guard"
+          ? "Cakra Guard"
           : mode === "claim"
             ? "Aktivasi awal Super Admin"
             : mode === "company"
@@ -522,9 +593,7 @@ export default function LoginPage() {
       }
       subtitle={
         IS_ANDROID_BUILD
-          ? csOpen
-            ? "Panduan singkat memakai aplikasi dan menghubungi admin perusahaan."
-            : "Sistem Patroli & Pengamanan"
+          ? "Sistem Patroli & Pengamanan"
           : mode === "claim"
             ? `Tetapkan kata sandi pertama untuk akun ${adminEmail} guna mengamankan portal multi-tenant.`
             : mode === "company"
@@ -547,6 +616,49 @@ export default function LoginPage() {
               </span>
               Bantuan CS
             </button>
+            {csOpen ? (
+              <div className="lp-login-cs-chat" role="status" aria-label="Chat bantuan AI">
+                <div className="lp-login-cs-chat-head">
+                  <span className="lp-login-cs-chat-dot" aria-hidden="true" />
+                  <strong>Asisten Cakra Guard</strong>
+                  <span className="lp-login-cs-chat-tag">AI aktif</span>
+                </div>
+                <div className="lp-login-cs-chat-body">
+                  {csMessages.map((m, i) => (
+                    <div key={i} className={m.from === "user" ? "lp-login-cs-msg is-user" : "lp-login-cs-msg is-ai"}>
+                      <span className="lp-login-cs-msg-name">{m.from === "user" ? "Anda" : "AI"}</span>
+                      <p>{m.text}</p>
+                    </div>
+                  ))}
+                  {csSending ? (
+                    <div className="lp-login-cs-msg is-ai" aria-live="polite">
+                      <span className="lp-login-cs-msg-name">AI</span>
+                      <p>Sedang mengetik...</p>
+                    </div>
+                  ) : null}
+                </div>
+                <div className="lp-login-cs-chat-input">
+                  <input
+                    value={csInput}
+                    maxLength={500}
+                    disabled={csSending}
+                    onChange={(e) => setCsInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void sendCsChat(); } }}
+                    placeholder="Ketik kendala login Anda..."
+                    aria-label="Ketik kendala login"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void sendCsChat()}
+                    disabled={csSending || !csInput.trim()}
+                    aria-label={csSending ? "Mengirim pertanyaan" : "Kirim"}
+                  >
+                    <ArrowRight aria-hidden="true" />
+                  </button>
+                </div>
+                <p className="lp-login-cs-chat-note">Untuk reset akses/verifikasi akun, admin perusahaan/super admin tetap diperlukan.</p>
+              </div>
+            ) : null}
           </div>
         ) : IS_NATIVE_APP ? null : (
           <Link to="/" className="lp-login-back">
@@ -562,43 +674,6 @@ export default function LoginPage() {
       }
     >
       <>
-        {IS_ANDROID_BUILD && csOpen ? (
-          /*
-           * Saat panel CS dibuka, FORM LOGIN DISEMBUNYIKAN sepenuhnya agar
-           * pengguna fokus membaca panduan. Menutup panel mengembalikan form
-           * seperti semula.
-           */
-          <div className="lp-login-cs-panel" role="dialog" aria-label="Bantuan CS">
-            <div className="lp-login-cs-panel-head">
-              <span className="lp-login-cs-panel-icon" aria-hidden="true">
-                <Headset />
-              </span>
-              <div>
-                <strong>Butuh bantuan?</strong>
-                <p>Panduan singkat memakai Cakra Guard.</p>
-              </div>
-            </div>
-            <ul className="lp-login-cs-list">
-              <li><strong>Masuk</strong> — gunakan email atau NIK dan kata sandi. Tersedia juga fingerprint dan OTP email.</li>
-              <li><strong>Absensi</strong> — menu Absensi, pilih shift, lalu absen masuk/pulang dengan selfie dan GPS.</li>
-              <li><strong>Patroli</strong> — menu Patroli, pindai QR/barcode di setiap checkpoint.</li>
-              <li><strong>Darurat</strong> — tekan dan tahan tombol SOS; lokasi langsung dikirim ke Danru.</li>
-              <li><strong>Lainnya</strong> — Chat regu, Insiden, Kasbon, Payroll, dan Jadwal shift ada di beranda.</li>
-            </ul>
-            <p className="lp-login-cs-note is-block">
-              <strong>Lupa kata sandi atau akun terkunci?</strong> Hubungi admin
-              perusahaan atau super admin Anda untuk reset akses.
-            </p>
-            <button
-              type="button"
-              className="lp-login-cs-close"
-              onClick={() => setCsOpen(false)}
-            >
-              Tutup bantuan & kembali masuk
-            </button>
-          </div>
-        ) : (
-          <>
         {!trialOpen && !(IS_ANDROID_BUILD && mode === "login") ? (
           <div className="lp-login-mode">
             {needsAdminClaim ? (
@@ -1262,8 +1337,6 @@ export default function LoginPage() {
             </button>
           </form>
         ) : null}
-          </>
-        )}
       </>
     </ProSignInAnimation>
   );

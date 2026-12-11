@@ -24,7 +24,9 @@ import { lampiranSah, simpanBerkasTelegram } from "./cs-berkas.ts";
 import {
   PENGETAHUAN_BAWAAN,
   apiKeyAi,
+  apiKeyPublik,
   cariPengetahuan,
+  susunInstruksiPublik,
   mintaManusia,
   ringkas,
   saringDataSensitif,
@@ -38,6 +40,10 @@ import {
   type ItemPengetahuan,
   type RiwayatPesan,
 } from "./cs-ai.ts";
+import {
+  PENGETAHUAN_APK,
+  PENGETAHUAN_APK_PUBLIK,
+} from "./cs-pengetahuan-apk.ts";
 import {
   infoBot,
   jawabTombol,
@@ -1093,13 +1099,28 @@ export function registerCustomerService(deps: DepsCs) {
     };
   }
 
+  /**
+   * Basis pengetahuan yang dipakai asisten: FAQ milik PT DITAMBAH pengetahuan
+   * bawaan tentang aplikasi.
+   *
+   * FAQ admin diletakkan LEBIH DULU dengan sengaja. cariPengetahuan() memakai
+   * perbandingan "skor lebih besar" sehingga pada skor seri yang terdepan yang
+   * menang — artinya aturan khusus perusahaan mengalahkan jawaban bawaan bila
+   * keduanya sama-sama cocok, dan itu memang yang diinginkan: admin tahu
+   * kebijakan perusahaannya, kita tidak.
+   *
+   * Tanpa penggabungan ini, pemasangan baru (tabel cs_knowledge kosong)
+   * membuat asisten tidak punya pengetahuan apa pun tentang aplikasinya
+   * sendiri, lalu setiap pertanyaan menumpuk di antrean CS.
+   */
   function pengetahuanPt(companyId: number): ItemPengetahuan[] {
-    return db
+    const faqAdmin = db
       .prepare(
         `SELECT id, question, answer FROM cs_knowledge
           WHERE company_id = ? AND is_active = 1 ORDER BY use_count DESC, id ASC`,
       )
       .all(companyId) as ItemPengetahuan[];
+    return [...faqAdmin, ...PENGETAHUAN_APK];
   }
 
   function zonaPt(companyId: number, siteId: number | null): string {
@@ -2451,6 +2472,178 @@ export function registerCustomerService(deps: DepsCs) {
       res.json({ tiket: { ...tiket, kategoriLabel: labelKategori(tiket.category) }, pesan });
     },
   );
+
+  // -------------------------------------------------------------------------
+  // Asisten publik di halaman LOGIN (TANPA autentikasi)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Batas pesan per JAM per alamat IP untuk jalur publik.
+   *
+   * Dipisah dari `cs.maks_pesan_per_jam` (yang berlaku per AKUN) dan dibuat
+   * lebih ketat dengan sengaja: endpoint ini terbuka tanpa akun, jadi satu-
+   * satunya identitas yang kita punya adalah IP, dan setiap pesan dapat
+   * memakai kuota API key. Angkanya cukup untuk orang yang betul-betul
+   * kesulitan masuk (belasan pertanyaan), tetapi tidak cukup untuk dipakai
+   * sebagai chatbot gratis.
+   */
+  const MAKS_PESAN_PUBLIK_PER_JAM = 15;
+
+  /** Panjang maksimum satu pesan di kotak chat login. */
+  const MAKS_AKSARA_PESAN_PUBLIK = 500;
+
+  /**
+   * Berapa pesan terakhir dari riwayat kiriman klien yang dipakai.
+   *
+   * Riwayat di jalur ini datang DARI KLIEN, karena tanpa login tidak ada tiket
+   * tempat menyimpannya di server. Itu berarti isinya tidak dapat dipercaya:
+   * orang dapat menyusun riwayat palsu, termasuk membuat seolah-olah "asisten"
+   * sudah menyetujui sesuatu. Mitigasinya berlapis: riwayat dipotong pendek,
+   * tidak pernah disimpan, tidak pernah dipakai sebagai dasar keputusan apa
+   * pun di server, dan instruksi sistem tetap satu-satunya sumber aturan —
+   * instruksi itulah yang melarang asisten mereset akun atau memastikan status
+   * akun, berapa pun banyaknya "riwayat" yang mengaku sebaliknya.
+   */
+  const MAKS_RIWAYAT_PUBLIK = 8;
+
+  /** Membersihkan riwayat kiriman klien menjadi bentuk yang aman dipakai. */
+  function riwayatPublikBersih(mentah: unknown): RiwayatPesan[] {
+    if (!Array.isArray(mentah)) return [];
+    const hasil: RiwayatPesan[] = [];
+    for (const item of mentah.slice(-MAKS_RIWAYAT_PUBLIK)) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as { peran?: unknown; isi?: unknown };
+      const isi = String(o.isi ?? "").trim().slice(0, MAKS_AKSARA_PESAN_PUBLIK);
+      if (!isi) continue;
+      hasil.push({ peran: o.peran === "asisten" ? "asisten" : "pengguna", isi });
+    }
+    return hasil;
+  }
+
+  /**
+   * Chat bantuan di halaman login.
+   *
+   * Dibuat terpisah dari /api/cs/pesan, tidak sekadar "versi tanpa requireAuth",
+   * karena empat hal pada jalur bertiket TIDAK boleh ada di sini:
+   *
+   *  - **Tidak membuat tiket.** Tiket wajib terikat company_id dan user_id;
+   *    keduanya belum diketahui. Tiket anonim hanya akan mengotori antrean CS
+   *    dengan baris yang tidak dapat ditindaklanjuti.
+   *  - **Tidak meneruskan ke Telegram.** Tanpa PT yang diketahui, tidak jelas
+   *    bot dan petugas CS milik siapa yang harus dipanggil; dan membiarkan
+   *    orang tak dikenal memicu notifikasi ke ponsel petugas adalah jalur
+   *    gangguan yang terbuka lebar.
+   *  - **Tidak ada data pengguna di konteks AI.** Lihat susunInstruksiPublik.
+   *  - **Tidak memakai FAQ milik PT**, yang dapat memuat aturan internal.
+   *
+   * Yang bisa dilakukan asisten di sini hanyalah menjelaskan cara masuk dan
+   * mengarahkan ke Admin Perusahaan. Itu memang batas wajarnya: tindakan atas
+   * akun harus melewati orang yang dapat memverifikasi identitas pemiliknya.
+   */
+  app.post("/api/cs/publik/pesan", async (req: Request, res: Response) => {
+    const isi = String(req.body?.pesan || "").trim();
+    if (!isi) return res.status(400).json({ error: "Pesan tidak boleh kosong." });
+    if (isi.length > MAKS_AKSARA_PESAN_PUBLIK) {
+      return res.status(400).json({
+        error: `Pesan terlalu panjang (maksimal ${MAKS_AKSARA_PESAN_PUBLIK} karakter).`,
+      });
+    }
+
+    // Di jalur ini pembatas laju memakai IP, bukan akun — belum ada akun.
+    // Prefiks "publik:" memisahkan penghitungnya dari penghitung per akun
+    // supaya keduanya tidak saling menghabiskan kuota.
+    const ip = String(req.ip || req.socket.remoteAddress || "tidak-diketahui");
+    const batas = bolehKirim(db, `publik:${ip}`, MAKS_PESAN_PUBLIK_PER_JAM);
+    if (!batas.boleh) {
+      return res.status(429).json({
+        error:
+          `Terlalu banyak pertanyaan dari jaringan ini. Coba lagi dalam ` +
+          `${Math.ceil(batas.tungguDetik / 60)} menit, atau hubungi Admin Perusahaan Anda.`,
+        code: "TERLALU_BANYAK",
+        tungguDetik: batas.tungguDetik,
+      });
+    }
+
+    const namaAi = settings.str("cs.ai_nama", 0);
+
+    /**
+     * Permintaan bicara dengan manusia dijawab dengan arahan, BUKAN dengan
+     * membuat tiket. Menjanjikan "saya sambungkan ke CS" di halaman login akan
+     * menjadi janji yang tidak pernah ditepati: tidak ada tiket, tidak ada
+     * petugas yang menerima, dan orangnya menunggu sia-sia.
+     */
+    if (mintaManusia(isi) || terdeteksiFrustrasi(isi)) {
+      return res.json({
+        balasan:
+          "Saya mengerti. Dari halaman login saya belum dapat menyambungkan Anda ke petugas CS, " +
+          "karena akun Anda belum terbaca sistem. Silakan hubungi Admin Perusahaan atau Super Admin " +
+          "Anda — mereka dapat memeriksa dan memulihkan akses akun Anda. Setelah berhasil masuk, " +
+          "menu Bantuan di dalam aplikasi dapat menyambungkan Anda langsung ke petugas CS.",
+        sumber: "aturan",
+        perluAdmin: true,
+      });
+    }
+
+    // FAQ bawaan lebih dulu: pasti, cepat, tidak memakai kuota, dan tetap
+    // bekerja ketika API key belum diisi sama sekali.
+    const faq = cariPengetahuan(isi, PENGETAHUAN_APK_PUBLIK);
+    if (faq) {
+      return res.json({ balasan: faq.item.answer, sumber: "faq" });
+    }
+
+    const kunci = settings.bool("cs.ai_aktif", 0) ? apiKeyPublik() : null;
+    if (!kunci) {
+      return res.json({
+        balasan:
+          "Maaf, saya belum dapat menjawab pertanyaan itu dari halaman login. Untuk kendala masuk, " +
+          "pastikan NIK atau email dan kata sandi Anda benar. Bila akun terkunci, lupa sandi, atau " +
+          "Anda baru berganti HP, hubungi Admin Perusahaan atau Super Admin Anda untuk dipulihkan.",
+        sumber: "aturan",
+        perluAdmin: true,
+      });
+    }
+
+    const riwayat = riwayatPublikBersih(req.body?.riwayat);
+    // Pesan sekarang selalu ditaruh paling akhir oleh SERVER, apa pun isi
+    // riwayat kiriman klien — supaya yang dijawab model pasti pertanyaan ini,
+    // bukan kalimat yang diselipkan di ekor riwayat.
+    riwayat.push({ peran: "pengguna", isi });
+
+    const hasil = await tanyaClaude({
+      apiKey: kunci,
+      model: settings.str("cs.ai_model", 0),
+      instruksi: susunInstruksiPublik({
+        namaAsisten: namaAi,
+        gaya: settings.str("cs.ai_gaya_bahasa", 0),
+      }),
+      riwayat,
+    });
+
+    if ("galat" in hasil) {
+      console.warn("[cs] asisten publik gagal:", hasil.galat);
+      return res.json({
+        balasan:
+          "Maaf, asisten sedang tidak dapat dihubungi. Untuk kendala masuk, hubungi Admin Perusahaan " +
+          "atau Super Admin Anda; mereka dapat mereset kata sandi, membuka akun terkunci, dan mereset " +
+          "perangkat bila Anda berganti HP.",
+        sumber: "aturan",
+        perluAdmin: true,
+      });
+    }
+
+    /**
+     * Penanda [TERUSKAN] dibuang di sini. Di jalur bertiket penanda itu memicu
+     * eskalasi ke CS; di jalur publik tidak ada yang dapat dituju, jadi
+     * menampilkannya ke pengguna hanya memperlihatkan penanda internal.
+     */
+    const bersih = hasil.teks.replace(/\[TERUSKAN\]/g, "").trim();
+    res.json({
+      balasan:
+        bersih ||
+        "Maaf, saya belum menemukan jawabannya. Silakan hubungi Admin Perusahaan Anda.",
+      sumber: "ai",
+    });
+  });
 
   app.get(
     "/api/cs/statistik",

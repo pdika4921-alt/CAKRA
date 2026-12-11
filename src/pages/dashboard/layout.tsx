@@ -600,6 +600,7 @@ export default function DashboardLayout() {
           companyId={selectedCompanyId}
           siteId={selectedSiteId || visibleSites[0]?.id || 1}
           hideTrigger
+          immediate
           open={sosDialogOpen}
           onOpenChange={setSosDialogOpen}
           onTriggered={() => navigate("/dashboard/monitoring")}

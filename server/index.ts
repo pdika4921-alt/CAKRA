@@ -5141,9 +5141,77 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     } catch { return 0; }
   }
 
+  /**
+   * Membaca waktu dari kolom absensi.
+   *
+   * Nilainya tersimpan sebagai "YYYY-MM-DD HH:MM:SS" (waktu server). Dibaca
+   * sebagai UTC secara eksplisit supaya kedua ujungnya ditafsirkan dengan
+   * aturan yang sama; `new Date("...")` pada bentuk berspasi ditafsirkan
+   * sebagai waktu lokal oleh Node dan hasilnya bisa bergeser saat server dan
+   * data berada di zona berbeda.
+   */
+  function waktuAbsen(nilai: unknown): number {
+    const teks = String(nilai || "").trim();
+    if (!teks) return Number.NaN;
+    const iso = teks.includes("T") ? teks : teks.replace(" ", "T");
+    return Date.parse(/[Zz]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : `${iso}Z`);
+  }
+
+  /** "HH:MM" menjadi jumlah menit sejak tengah malam; null bila tidak terbaca. */
+  function menitJam(nilai: unknown): number | null {
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(nilai || "").trim());
+    if (!m) return null;
+    const jam = Number(m[1]);
+    const menit = Number(m[2]);
+    if (!Number.isFinite(jam) || !Number.isFinite(menit)) return null;
+    return jam * 60 + menit;
+  }
+
+  /**
+   * Jam lembur satu hari, DIBOBOT dengan pengali upah shift.
+   *
+   * Sebelumnya lembur dihitung sebagai "jam kerja di atas 8". Itu keliru untuk
+   * perusahaan jaga: shift satpam lazim 12 jam, sehingga setiap hari kerja
+   * normal otomatis menghasilkan 4 jam lembur — dan pada shift 09.00-17.00
+   * dengan istirahat satu jam, jam istirahat ikut terhitung lembur.
+   *
+   * Yang benar: lembur adalah selisih waktu kerja NYATA terhadap durasi shift
+   * yang DIJADWALKAN, setelah istirahat dipotong. Durasi jadwal diambil dari
+   * kolom shift yang memang sudah disalin ke setiap baris absensi.
+   *
+   * Bila baris absensi lama tidak punya data shift, dipakai 8 jam seperti
+   * perilaku sebelumnya — supaya periode lama tetap dapat dihitung ulang dan
+   * hasilnya tidak berubah tanpa alasan.
+   */
+  function jamLemburSatuHari(l: any): number {
+    const masuk = waktuAbsen(l?.check_in_at);
+    const pulang = waktuAbsen(l?.check_out_at);
+    if (!Number.isFinite(masuk) || !Number.isFinite(pulang)) return 0;
+    const jamKerja = (pulang - masuk) / 3_600_000;
+    if (!(jamKerja > 0)) return 0;
+
+    const istirahat = Math.max(0, Number(l?.shift_break_minutes) || 0) / 60;
+    const mulai = menitJam(l?.shift_start_time);
+    const selesai = menitJam(l?.shift_end_time);
+    let jamJadwal = 8;
+    if (mulai !== null && selesai !== null) {
+      let durasi = selesai - mulai;
+      // Shift malam melewati tengah malam: 23:00-07:00 bernilai negatif.
+      if (durasi <= 0 || Number(l?.shift_crosses_midnight) === 1) durasi += 24 * 60;
+      if (durasi > 0) jamJadwal = durasi / 60;
+    }
+    jamJadwal = Math.max(0, jamJadwal - istirahat);
+
+    const lembur = jamKerja - istirahat - jamJadwal;
+    if (!(lembur > 0)) return 0;
+    const pengali = Number(l?.shift_wage_multiplier) > 0 ? Number(l.shift_wage_multiplier) : 1;
+    return lembur * pengali;
+  }
+
   function buildRekap(companyId: number, userId: number, _bulan: string, _tahun: number, cutoffMulai: string, cutoffSelesai: string) {
     const logs = db.prepare(
-      "SELECT status, check_in_at, check_out_at, shift_code, shift_name FROM attendance_logs " +
+      "SELECT status, check_in_at, check_out_at, shift_code, shift_name, shift_start_time, shift_end_time, " +
+      "shift_break_minutes, shift_crosses_midnight, shift_wage_multiplier FROM attendance_logs " +
       "WHERE company_id = ? AND user_id = ? AND attendance_date >= ? AND attendance_date <= ?"
     ).all(companyId, userId, cutoffMulai, cutoffSelesai) as any[];
     let hari_hadir=0, hari_tidak_hadir=0, kali_terlambat=0, kali_pulang_cepat=0, kali_lupa_absen=0;
@@ -5157,11 +5225,7 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
       if (st.includes("lupa")) kali_lupa_absen += 1;
       const shiftText = (((l as any).shift_code || "") + " " + ((l as any).shift_name || "")).toLowerCase();
       if (shiftText.includes("malam") || shiftText.includes("night")) kali_shift_malam += 1;
-      if ((l as any).check_in_at && (l as any).check_out_at) {
-        const ms = new Date((l as any).check_out_at).getTime() - new Date((l as any).check_in_at).getTime();
-        const hours = ms / (1000 * 60 * 60);
-        if (hours > 8) jam_lembur_terbobot += (hours - 8);
-      }
+      jam_lembur_terbobot += jamLemburSatuHari(l);
     }
     let hari_cuti=0, hari_izin=0, hari_sakit=0, kali_izin_setengah_hari=0, kali_izin_tengah_jam=0;
     try {
@@ -5195,6 +5259,51 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
       jam_lembur_terbobot: Math.round(jam_lembur_terbobot * 100) / 100, persen_checkpoint: Math.round(persen_checkpoint * 100) / 100 };
   }
 
+  /**
+   * Cicilan kasbon yang dipotong satu periode, untuk satu karyawan.
+   *
+   * Dua cacat yang diperbaiki di sini:
+   *
+   *  1. **Kasbon kedua dulu terabaikan.** Query lama memakai
+   *     "ORDER BY id ASC LIMIT 1", jadi karyawan dengan dua kasbon berjalan
+   *     hanya dipotong satu. Sisanya tidak pernah tertagih.
+   *  2. **THP bisa menjadi negatif.** Tidak ada batas sama sekali, padahal
+   *     pengaturan `batas_maksimal_kasbon_persen` sudah disediakan dan tidak
+   *     pernah dipakai. Sekarang total cicilan dijepit ke persentase itu dari
+   *     pendapatan periode berjalan. Sisa yang tidak tertagih tetap menempel
+   *     sebagai saldo kasbon dan tertagih periode berikutnya — lebih baik
+   *     tagihan mundur sebulan daripada satpam menerima slip bernilai minus.
+   *
+   * Rinciannya dikembalikan agar finalisasi memotong saldo pada kasbon yang
+   * sama persis dengan yang diperhitungkan saat slip dibuat.
+   */
+  function cicilanKasbon(companyId: number, userId: number, batasRupiah: number) {
+    const daftar = db
+      .prepare(
+        `SELECT id, remaining_balance, amount, installments, approved_amount, approved_installments
+           FROM cash_advances
+          WHERE company_id = ? AND user_id = ? AND status = 'approved' AND remaining_balance > 0
+          ORDER BY id ASC`,
+      )
+      .all(companyId, userId) as Array<any>;
+
+    const batas = Number.isFinite(batasRupiah) && batasRupiah > 0 ? Math.round(batasRupiah) : Number.POSITIVE_INFINITY;
+    const rincian: Array<{ id: number; jumlah: number }> = [];
+    let total = 0;
+    for (const k of daftar) {
+      if (total >= batas) break;
+      const cicilanPenuh = Math.round(
+        Number(k.approved_amount || k.amount || 0) /
+          Math.max(1, Number(k.approved_installments || k.installments || 1)),
+      );
+      const bisa = Math.min(cicilanPenuh, Number(k.remaining_balance) || 0, batas - total);
+      if (bisa <= 0) continue;
+      rincian.push({ id: Number(k.id), jumlah: bisa });
+      total += bisa;
+    }
+    return { total, rincian };
+  }
+
   function computeAndStoreSlip(opts: any) {
     const { companyId, periodId, userId, siteId, jabatan, mg, settings, bulan, tahun, cutoffMulai, cutoffSelesai } = opts;
     const rekap = buildRekap(companyId, userId, bulan, tahun, cutoffMulai, cutoffSelesai);
@@ -5211,7 +5320,14 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
       manualValues[pphKom.kode] = pph21TerFor(gross, ptkp);
     }
     const hasil = hitungSlip(komponen, dasar, rekap, aturan, manualValues);
-    const gajiAbsen = (hasil.baris.find(b=>b.kode==="UANG_MAKAN")?.jumlah) ?? Math.min(dasar.gaji_pokok, Math.round((rekap.hari_hadir / Math.max(1, aturan.hari_kerja_standar)) * dasar.gaji_pokok));
+    /* Kolom `gaji_absen` pada payroll_detail adalah gaji pokok periode ini.
+       Sebelumnya baris ini mengambil komponen UANG_MAKAN — uang makan tampil
+       sebagai gaji pokok di slip dan di rekap. Yang dipakai sekarang adalah
+       komponen GAJI_POKOK; bila PT belum memilikinya, dipakai gaji pokok
+       proporsional terhadap hari hadir seperti perhitungan lama. */
+    const gajiAbsen =
+      (hasil.baris.find((b) => b.kode === "GAJI_POKOK")?.jumlah) ??
+      Math.min(dasar.gaji_pokok, Math.round((rekap.hari_hadir / Math.max(1, aturan.hari_kerja_standar)) * dasar.gaji_pokok));
     const lemburRow = hasil.baris.find(b=>b.metode==="LEMBUR");
     const potBpjs = hasil.baris.filter(b=>b.tipe==="POTONGAN" && /bpjs/i.test(b.nama)).reduce((s,b)=>s+b.jumlah,0);
     const tunjProg = hasil.baris.find(b=>/tunjangan progresif/i.test(b.nama))?.jumlah ?? 0;
@@ -5226,12 +5342,20 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     } catch {}
     let potonganKasbon = 0;
     try {
-      const kasbon = db.prepare(
-        "SELECT remaining_balance, amount, installments, approved_amount, approved_installments FROM cash_advances " +
-        "WHERE company_id = ? AND user_id = ? AND status = 'approved' AND remaining_balance > 0 ORDER BY id ASC LIMIT 1"
-      ).get(companyId, userId) as any;
-      if (kasbon) potonganKasbon = Math.min(Number((kasbon as any).remaining_balance||0), Math.round(Number((kasbon as any).approved_amount || (kasbon as any).amount || 0) / Math.max(1, Number((kasbon as any).approved_installments || (kasbon as any).installments || 1))));
-    } catch {}
+      /* Batas cicilan dihitung dari pendapatan periode ini dikurangi potongan
+         lain yang sudah pasti (BPJS, PPh 21, dan seterusnya), lalu dijepit
+         lagi oleh batas persen dari pengaturan. Keduanya diperlukan: tanpa
+         pengurangan potongan lain, cicilan maksimal masih bisa membuat THP
+         minus ketika potongan wajibnya besar. */
+      const persenBatas = Number((settings as any)?.batas_maksimal_kasbon_persen);
+      const batasPersen = Number.isFinite(persenBatas) && persenBatas > 0
+        ? Math.round((hasil.total_pendapatan * persenBatas) / 100)
+        : Number.POSITIVE_INFINITY;
+      const sisaSetelahPotonganLain = Math.max(0, hasil.total_pendapatan - hasil.total_potongan);
+      potonganKasbon = cicilanKasbon(companyId, userId, Math.min(batasPersen, sisaSetelahPotonganLain)).total;
+    } catch (error) {
+      console.warn("[payroll] cicilan kasbon gagal dihitung:", error);
+    }
     const hasKasbonKomponen = hasil.baris.some((b:any)=>/kasbon/i.test(b.nama));
     const totalPot = hasil.total_potongan + (hasKasbonKomponen ? 0 : potonganKasbon);
     const totalThp = hasil.total_pendapatan - totalPot;
@@ -5245,10 +5369,403 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     const detailId = Number(info.lastInsertRowid);
     const ins = db.prepare("INSERT OR REPLACE INTO payroll_slip_komponen (payroll_detail_id,komponen_id,kode,nama,tipe,metode,urutan,dasar_hitung,jumlah,diisi_manual) VALUES (?,?,?,?,?,?,?,?,?,?)");
     for (const b of hasil.baris) { const kom = komponen.find(k=>k.kode===b.kode); ins.run(detailId, kom?.id ?? null, b.kode,b.nama,b.tipe,b.metode,b.urutan,b.dasar_hitung,b.jumlah,b.diisi_manual?1:0); }
-    if (!hasKasbonKomponen && potonganKasbon > 0) ins.run(detailId,null,"KASBON","Potongan Kasbon","POTONGAN","MANUAL",900,"Cicilan kasbon disetujui",potonganKasbon,1);
+    /* diisi_manual = 0: cicilan kasbon dihitung mesin, bukan diketik HRD.
+       Bila ditandai 1, hitung ulang akan menganggapnya penimpaan manual dan
+       membekukan angkanya walaupun saldo kasbonnya sudah berubah. */
+    if (!hasKasbonKomponen && potonganKasbon > 0) ins.run(detailId,null,"KASBON","Potongan Kasbon","POTONGAN","OTOMATIS",900,"Cicilan kasbon disetujui",potonganKasbon,0);
     return { detailId, rekap, hasil, totalThp, total_pendapatan: hasil.total_pendapatan, total_potongan: totalPot, lokasi_tugas };
   }
 
+  /**
+   * Hitung ulang satu slip DRAFT yang sudah ada.
+   *
+   * Inilah inti "pengisian manual, penghitungan otomatis":
+   *
+   *  - Setiap baris dengan `diisi_manual = 1` adalah angka yang diketik HRD.
+   *    Angka itu DIPERTAHANKAN apa adanya, termasuk pada komponen yang
+   *    biasanya dihitung mesin (lembur, BPJS, dan seterusnya).
+   *  - Semua baris lain dihitung ulang dari mesin komponen memakai rekap
+   *    kehadiran terbaru dan aturan periode yang dibekukan saat periode
+   *    dibuat (bukan pengaturan terkini), supaya slip lama tidak ikut
+   *    berubah ketika admin mengubah pengaturan.
+   *  - Total pendapatan, total potongan, THP, dan kolom ringkasan
+   *    (`gaji_absen`, `nominal_lembur`, `potongan_bpjs`, `potongan_kasbon`)
+   *    selalu diturunkan dari baris komponen, tidak pernah diketik.
+   *
+   * `tambahKomponenBaru = false` dipakai sesudah HRD menyimpan daftar
+   * komponen dari layar: baris yang dia hapus tidak boleh muncul lagi.
+   * `true` dipakai tombol "Hitung Ulang Otomatis" dan saat master gaji
+   * berubah, supaya komponen PT yang baru ditambahkan ikut masuk.
+   */
+  function hitungUlangSlip(
+    companyId: number,
+    detailId: number,
+    opsi: { tambahKomponenBaru?: boolean } = {},
+  ) {
+    const tambahKomponenBaru = opsi.tambahKomponenBaru !== false;
+    const det = db
+      .prepare(
+        `SELECT pd.*, pp.status AS period_status, pp.bulan, pp.tahun, pp.cutoff_mulai, pp.cutoff_selesai,
+                pp.pembagi_lembur AS p_pembagi, pp.pembulatan_rupiah AS p_pembulatan,
+                pp.hari_kerja_standar AS p_hari_kerja, u.site_id AS user_site_id
+           FROM payroll_detail pd
+           JOIN payroll_periode pp ON pp.id = pd.payroll_id
+           LEFT JOIN users u ON u.id = pd.user_id
+          WHERE pd.id = ? AND pp.company_id = ?`,
+      )
+      .get(detailId, companyId) as any;
+    if (!det) return null;
+
+    const mg =
+      (db.prepare("SELECT * FROM master_gaji_karyawan WHERE user_id = ?").get(det.user_id) as any) || {};
+    const pengaturan = getPayrollSettingsRow(companyId) as any;
+    const settings = {
+      ...(pengaturan || {}),
+      pembagi_lembur: det.p_pembagi ?? pengaturan?.pembagi_lembur,
+      pembulatan_rupiah: det.p_pembulatan ?? pengaturan?.pembulatan_rupiah,
+      hari_kerja_standar: det.p_hari_kerja ?? pengaturan?.hari_kerja_standar,
+    };
+
+    /* Periode lama bisa belum punya cutoff beku (dibuat endpoint versi
+       sebelumnya). Untuk itu rentangnya dihitung lagi dari pengaturan. */
+    let cutoffMulai = det.cutoff_mulai ? String(det.cutoff_mulai) : "";
+    let cutoffSelesai = det.cutoff_selesai ? String(det.cutoff_selesai) : "";
+    if (!cutoffMulai || !cutoffSelesai) {
+      const r = rentangPeriode(
+        Number(det.tahun),
+        Number(det.bulan),
+        Number(pengaturan?.cutoff_mulai_hari ?? 1),
+        Number(pengaturan?.cutoff_selesai_hari ?? 0),
+      );
+      cutoffMulai = r.cutoffMulai;
+      cutoffSelesai = r.cutoffSelesai;
+    }
+
+    const jabatan = String(mg.jabatan || "Anggota");
+    const siteId = det.user_site_id != null ? Number(det.user_site_id) : null;
+    const rekap = buildRekap(
+      companyId,
+      Number(det.user_id),
+      String(det.bulan),
+      Number(det.tahun),
+      cutoffMulai,
+      cutoffSelesai,
+    );
+    const dasar = {
+      gaji_pokok: Number(mg.gaji_pokok || 0),
+      tunjangan_jabatan: Number(mg.tunjangan_jabatan || 0),
+      tunjangan_parkir: Number(mg.tunjangan_parkir || 0),
+      uang_makan_per_hari: Number(mg.uang_makan_per_hari || 0),
+      tarif_lembur_per_jam: Number(mg.tarif_lembur_per_jam || 0),
+    };
+    const aturan = {
+      pembagi_lembur: Number(settings?.pembagi_lembur || 173),
+      pembulatan_rupiah: Number(settings?.pembulatan_rupiah || 1),
+      hari_kerja_standar: Number(settings?.hari_kerja_standar || 26),
+    };
+
+    const barisLama = db
+      .prepare(
+        "SELECT kode, nama, tipe, jumlah, urutan, diisi_manual FROM payroll_slip_komponen WHERE payroll_detail_id = ?",
+      )
+      .all(detailId) as any[];
+    const kodeLama = new Set(barisLama.map((r) => String(r.kode)));
+    const manualRows = barisLama.filter((r) => Number(r.diisi_manual) === 1);
+    const penimpaanManual: Record<string, number> = {};
+    for (const r of manualRows) penimpaanManual[String(r.kode)] = Math.round(Number(r.jumlah) || 0);
+
+    const komponen = loadKomponenForUser(companyId, Number(det.user_id), siteId, jabatan);
+    const kodeMesin = new Set(komponen.map((k) => k.kode));
+    const nilaiManual: Record<string, number> = { ...penimpaanManual };
+
+    /* PPh 21 otomatis tetap jalan, kecuali HRD sudah menimpanya sendiri. */
+    const pphMode = String(settings?.pph21_mode || "NONAKTIF").toUpperCase();
+    const pphKom = komponen.find((k) => /pph\s*21|pph21/i.test(k.nama || k.kode));
+    if (pphKom && pphMode === "OTOMATIS_TER" && !(pphKom.kode in penimpaanManual)) {
+      const gross =
+        dasar.gaji_pokok +
+        dasar.tunjangan_jabatan +
+        dasar.tunjangan_parkir +
+        dasar.uang_makan_per_hari * rekap.hari_hadir;
+      nilaiManual[pphKom.kode] = pph21TerFor(gross, String(mg.ptkp_status || "TK/0"));
+    }
+
+    const hasil = hitungSlip(komponen, dasar, rekap, aturan, nilaiManual);
+    type Baris = {
+      kode: string;
+      nama: string;
+      tipe: string;
+      metode: string;
+      urutan: number;
+      dasar_hitung: string | null;
+      jumlah: number;
+      diisi_manual: boolean;
+    };
+    const baris: Baris[] = [];
+    for (const b of hasil.baris) {
+      // Komponen PT yang baru, sementara slip ini sudah dikunci daftarnya.
+      if (!tambahKomponenBaru && !kodeLama.has(b.kode)) continue;
+      if (Object.prototype.hasOwnProperty.call(penimpaanManual, b.kode)) {
+        baris.push({
+          ...b,
+          jumlah: penimpaanManual[b.kode],
+          diisi_manual: true,
+          dasar_hitung: "diisi manual oleh HRD",
+        });
+        continue;
+      }
+      baris.push({ ...b });
+    }
+    /* Baris manual tanpa komponen induk: item tambahan yang diketik HRD
+       sendiri lewat tombol "+ Tambah item". Mesin tidak mengenalinya, jadi
+       harus ikut disalin, kalau tidak akan hilang setiap hitung ulang. */
+    for (const r of manualRows) {
+      const kode = String(r.kode);
+      if (kodeMesin.has(kode)) continue;
+      baris.push({
+        kode,
+        nama: String(r.nama || kode),
+        tipe: String(r.tipe) === "POTONGAN" ? "POTONGAN" : "PENDAPATAN",
+        metode: "MANUAL",
+        urutan: Number(r.urutan) || 900,
+        dasar_hitung: "diisi manual oleh HRD",
+        jumlah: Math.round(Number(r.jumlah) || 0),
+        diisi_manual: true,
+      });
+    }
+    baris.sort((x, y) => x.urutan - y.urutan || x.kode.localeCompare(y.kode));
+
+    let totalPendapatan = 0;
+    let totalPotongan = 0;
+    for (const b of baris) {
+      if (b.tipe === "PENDAPATAN") totalPendapatan += b.jumlah;
+      else totalPotongan += b.jumlah;
+    }
+
+    /* Kasbon: kalau PT punya komponen kasbon sendiri, mesin sudah
+       menghitungnya. Kalau tidak, cicilan ditambahkan di sini dan dijepit
+       agar THP tidak minus. */
+    const barisKasbon = baris.find((b) => /kasbon/i.test(b.nama) || /KASBON/i.test(b.kode));
+    let potonganKasbon = barisKasbon ? barisKasbon.jumlah : 0;
+    if (!barisKasbon) {
+      try {
+        const persenBatas = Number(settings?.batas_maksimal_kasbon_persen);
+        const batasPersen =
+          Number.isFinite(persenBatas) && persenBatas > 0
+            ? Math.round((totalPendapatan * persenBatas) / 100)
+            : Number.POSITIVE_INFINITY;
+        const sisa = Math.max(0, totalPendapatan - totalPotongan);
+        potonganKasbon = cicilanKasbon(
+          companyId,
+          Number(det.user_id),
+          Math.min(batasPersen, sisa),
+        ).total;
+      } catch (error) {
+        console.warn("[payroll] cicilan kasbon gagal dihitung ulang:", error);
+        potonganKasbon = 0;
+      }
+      if (potonganKasbon > 0) {
+        baris.push({
+          kode: "KASBON",
+          nama: "Potongan Kasbon",
+          tipe: "POTONGAN",
+          metode: "OTOMATIS",
+          urutan: 900,
+          dasar_hitung: "Cicilan kasbon disetujui",
+          jumlah: potonganKasbon,
+          diisi_manual: false,
+        });
+        totalPotongan += potonganKasbon;
+      }
+    }
+
+    const lemburRow = baris.find((b) => b.metode === "LEMBUR" || b.kode === "LEMBUR");
+    const potBpjs = baris
+      .filter((b) => b.tipe === "POTONGAN" && /bpjs/i.test(b.nama))
+      .reduce((t, b) => t + b.jumlah, 0);
+    const tunjProg = baris.find((b) => /tunjangan progresif/i.test(b.nama))?.jumlah ?? 0;
+    const gajiAbsen =
+      baris.find((b) => b.kode === "GAJI_POKOK")?.jumlah ??
+      Math.min(
+        dasar.gaji_pokok,
+        Math.round((rekap.hari_hadir / Math.max(1, aturan.hari_kerja_standar)) * dasar.gaji_pokok),
+      );
+    const totalThp = totalPendapatan - totalPotongan;
+
+    const tx = db.transaction(() => {
+      db.prepare("DELETE FROM payroll_slip_komponen WHERE payroll_detail_id = ?").run(detailId);
+      const ins = db.prepare(
+        "INSERT INTO payroll_slip_komponen (payroll_detail_id,komponen_id,kode,nama,tipe,metode,urutan,dasar_hitung,jumlah,diisi_manual) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      );
+      for (const b of baris) {
+        const kom = komponen.find((k) => k.kode === b.kode);
+        ins.run(
+          detailId,
+          kom?.id ?? null,
+          b.kode,
+          b.nama,
+          b.tipe,
+          b.metode,
+          b.urutan,
+          b.dasar_hitung,
+          b.jumlah,
+          b.diisi_manual ? 1 : 0,
+        );
+      }
+      db.prepare(
+        `UPDATE payroll_detail
+            SET total_hadir = ?, gaji_absen = ?, total_jam_lembur = ?, nominal_lembur = ?,
+                tunjangan_progresif = ?, potongan_bpjs = ?, potongan_kasbon = ?,
+                hari_tidak_hadir = ?, hari_cuti = ?, hari_izin = ?, hari_sakit = ?,
+                kali_terlambat = ?, kali_pulang_cepat = ?, kali_lupa_absen = ?,
+                kali_izin_setengah_hari = ?, kali_izin_tengah_jam = ?, kali_shift_malam = ?,
+                jam_lembur_terbobot = ?, persen_checkpoint = ?,
+                total_pendapatan = ?, total_potongan = ?, total_thp = ?
+          WHERE id = ?`,
+      ).run(
+        rekap.hari_hadir,
+        Number(gajiAbsen || 0),
+        rekap.jam_lembur_terbobot,
+        Number(lemburRow?.jumlah || 0),
+        Number(tunjProg || 0),
+        Number(potBpjs || 0),
+        Number(potonganKasbon || 0),
+        rekap.hari_tidak_hadir,
+        rekap.hari_cuti,
+        rekap.hari_izin,
+        rekap.hari_sakit,
+        rekap.kali_terlambat,
+        rekap.kali_pulang_cepat,
+        rekap.kali_lupa_absen,
+        rekap.kali_izin_setengah_hari,
+        rekap.kali_izin_tengah_jam,
+        rekap.kali_shift_malam,
+        rekap.jam_lembur_terbobot,
+        rekap.persen_checkpoint,
+        totalPendapatan,
+        totalPotongan,
+        totalThp,
+        detailId,
+      );
+    });
+    tx();
+
+    return {
+      detailId,
+      rekap,
+      komponen: baris,
+      total_pendapatan: totalPendapatan,
+      total_potongan: totalPotongan,
+      total_thp: totalThp,
+    };
+  }
+
+  /**
+   * Angka ringkasan untuk dasbor payroll: tren antar periode + komposisi
+   * pendapatan/potongan satu periode.
+   *
+   * Dihitung di server dalam dua query agregat. Alternatifnya adalah layar
+   * mengunduh detail seluruh periode satu per satu — belasan permintaan
+   * yang mengirim data pegawai lengkap hanya untuk digambar jadi balok.
+   *
+   * Periode lama (dibuat sebelum mesin komponen terpasang) tidak punya baris
+   * `payroll_slip_komponen` sama sekali. Untuk itu komposisinya dirangkai
+   * dari kolom ringkasan `payroll_detail`, supaya grafiknya tidak kosong
+   * melompong pada periode yang sudah ada datanya.
+   */
+  app.get(
+    "/api/payroll/v2/ringkasan",
+    requireAuth,
+    requirePermission("payroll.manage", "payroll.view_all"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const BATAS_PERIODE = 12;
+
+      const trenTerbaru = db
+        .prepare(
+          `SELECT pp.id, pp.bulan, pp.tahun, pp.status,
+                  COUNT(pd.id) AS jumlah_karyawan,
+                  COALESCE(SUM(pd.total_pendapatan), 0) AS total_pendapatan,
+                  COALESCE(SUM(pd.total_potongan), 0) AS total_potongan,
+                  COALESCE(SUM(pd.total_thp), 0) AS total_thp,
+                  COALESCE(SUM(pd.jam_lembur_terbobot), 0) AS jam_lembur
+             FROM payroll_periode pp
+             LEFT JOIN payroll_detail pd ON pd.payroll_id = pp.id
+            WHERE pp.company_id = ?
+            GROUP BY pp.id
+            ORDER BY pp.tahun DESC, CAST(pp.bulan AS INTEGER) DESC, pp.id DESC
+            LIMIT ?`,
+        )
+        .all(companyId, BATAS_PERIODE) as any[];
+      // Dibalik supaya grafik terbaca dari periode terlama ke terbaru.
+      const tren = trenTerbaru.slice().reverse().map((r) => ({
+        id: Number(r.id),
+        bulan: String(r.bulan),
+        tahun: Number(r.tahun),
+        status: String(r.status),
+        jumlah_karyawan: Number(r.jumlah_karyawan || 0),
+        total_pendapatan: Number(r.total_pendapatan || 0),
+        total_potongan: Number(r.total_potongan || 0),
+        total_thp: Number(r.total_thp || 0),
+        jam_lembur: Math.round(Number(r.jam_lembur || 0) * 100) / 100,
+      }));
+
+      const periodeDiminta = Number(req.query.periodId);
+      const periodeId = Number.isFinite(periodeDiminta) && periodeDiminta > 0
+        ? periodeDiminta
+        : (tren.length ? tren[tren.length - 1].id : 0);
+      let komposisi: Array<{ kode: string; nama: string; tipe: string; jumlah: number }> = [];
+      if (periodeId > 0) {
+        const sah = db
+          .prepare("SELECT id FROM payroll_periode WHERE id = ? AND company_id = ?")
+          .get(periodeId, companyId);
+        if (sah) {
+          komposisi = (db
+            .prepare(
+              `SELECT sk.kode, sk.nama, sk.tipe, SUM(sk.jumlah) AS jumlah
+                 FROM payroll_slip_komponen sk
+                 JOIN payroll_detail pd ON pd.id = sk.payroll_detail_id
+                WHERE pd.payroll_id = ?
+                GROUP BY sk.kode, sk.nama, sk.tipe
+               HAVING SUM(sk.jumlah) > 0
+                ORDER BY jumlah DESC`,
+            )
+            .all(periodeId) as any[]).map((r) => ({
+              kode: String(r.kode),
+              nama: String(r.nama),
+              tipe: String(r.tipe) === "POTONGAN" ? "POTONGAN" : "PENDAPATAN",
+              jumlah: Number(r.jumlah || 0),
+            }));
+
+          if (komposisi.length === 0) {
+            const ring = db
+              .prepare(
+                `SELECT COALESCE(SUM(gaji_absen), 0) AS gaji_pokok,
+                        COALESCE(SUM(nominal_lembur), 0) AS lembur,
+                        COALESCE(SUM(tunjangan_progresif), 0) AS tunjangan,
+                        COALESCE(SUM(potongan_bpjs), 0) AS bpjs,
+                        COALESCE(SUM(potongan_kasbon), 0) AS kasbon
+                   FROM payroll_detail WHERE payroll_id = ?`,
+              )
+              .get(periodeId) as any;
+            const cadangan: Array<[string, string, string, number]> = [
+              ["GAJI_POKOK", "Gaji Pokok", "PENDAPATAN", Number(ring?.gaji_pokok || 0)],
+              ["LEMBUR", "Lembur", "PENDAPATAN", Number(ring?.lembur || 0)],
+              ["TUNJANGAN", "Tunjangan", "PENDAPATAN", Number(ring?.tunjangan || 0)],
+              ["BPJS", "Potongan BPJS", "POTONGAN", Number(ring?.bpjs || 0)],
+              ["KASBON", "Potongan Kasbon", "POTONGAN", Number(ring?.kasbon || 0)],
+            ];
+            komposisi = cadangan
+              .filter(([, , , jumlah]) => jumlah > 0)
+              .map(([kode, nama, tipe, jumlah]) => ({ kode, nama, tipe, jumlah }))
+              .sort((a, b) => b.jumlah - a.jumlah);
+          }
+        }
+      }
+
+      res.json({ tren, komposisi, periode_komposisi: periodeId });
+    },
+  );
   app.get("/api/payroll/v2/settings", requireAuth, requirePermission("payroll.manage", "payroll.view_all"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const row = getPayrollSettingsRow(companyId);
@@ -5299,130 +5816,265 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     res.json(rows);
   });
 
-  app.put("/api/payroll/v2/master-gaji/:userId", requireAuth, requirePermission("payroll.manage"), (req, res) => {
-    const companyId = resolveCompanyScope(req);
-    const { jabatan, gaji_pokok, tarif_lembur_per_jam, ikut_bpjs } = req.body || {};
-    const targetUser = db
-      .prepare(`SELECT id FROM users WHERE id = ? AND company_id = ?`)
-      .get(Number(req.params.userId), companyId);
-    if (!targetUser) {
-      return res.status(404).json({ error: "Karyawan tidak ditemukan di perusahaan ini." });
+  /**
+   * Master gaji satu karyawan — semuanya diisi manual oleh HRD.
+   *
+   * Tiga perbaikan dibanding versi sebelumnya:
+   *
+   *  1. Tunjangan jabatan, tunjangan parkir, dan uang makan per hari kini
+   *     bisa disimpan. Kolomnya sudah ada dan dipakai mesin komponen, tapi
+   *     endpoint ini tidak pernah menulisnya sehingga selalu bernilai 0.
+   *  2. Potongan BPJS tidak lagi dipatok `gaji * 0.04`. Persentasenya
+   *     diambil dari pengaturan PT (kesehatan + tenaga kerja), supaya PT
+   *     dengan persentase berbeda tidak ikut terkena angka 4%.
+   *  3. Slip DRAFT karyawan ini langsung dihitung ulang. Inilah "isi
+   *     manual, hitung otomatis": HRD mengubah gaji pokok, nominal lembur
+   *     dan BPJS pada slip berjalan menyesuaikan sendiri.
+   */
+  app.put(
+    "/api/payroll/v2/master-gaji/:userId",
+    requireAuth,
+    requirePermission("payroll.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const userId = Number(req.params.userId);
+      const b = req.body || {};
+      const targetUser = db
+        .prepare("SELECT id FROM users WHERE id = ? AND company_id = ?")
+        .get(userId, companyId);
+      if (!targetUser) {
+        return res.status(404).json({ error: "Karyawan tidak ditemukan di perusahaan ini." });
+      }
+      const cur =
+        (db.prepare("SELECT * FROM master_gaji_karyawan WHERE user_id = ?").get(userId) as any) || {};
+      const bulat = (nilai: unknown, bawaan: number) => {
+        const x = Number(nilai);
+        return Number.isFinite(x) && x >= 0 ? Math.round(x) : bawaan;
+      };
+      const jabatan = String(b.jabatan || cur.jabatan || "Anggota") === "Danru" ? "Danru" : "Anggota";
+      const gaji = bulat(b.gaji_pokok, Number(cur.gaji_pokok || 0));
+      const tarifLembur = bulat(b.tarif_lembur_per_jam, Number(cur.tarif_lembur_per_jam || 25000));
+      const tunjJabatan = bulat(b.tunjangan_jabatan, Number(cur.tunjangan_jabatan || 0));
+      const tunjParkir = bulat(b.tunjangan_parkir, Number(cur.tunjangan_parkir || 0));
+      const uangMakan = bulat(b.uang_makan_per_hari, Number(cur.uang_makan_per_hari || 0));
+      const ikut = b.ikut_bpjs === undefined ? Number(cur.ikut_bpjs || 0) ? 1 : 0 : b.ikut_bpjs ? 1 : 0;
+      const pengaturan = getPayrollSettingsRow(companyId) as any;
+      const persenBpjs =
+        Number(pengaturan?.persen_bpjs_kesehatan ?? 1) + Number(pengaturan?.persen_bpjs_tk ?? 3);
+      const potongan =
+        b.potongan_bpjs_tetap !== undefined
+          ? bulat(b.potongan_bpjs_tetap, 0)
+          : ikut
+            ? Math.round((gaji * (Number.isFinite(persenBpjs) ? persenBpjs : 4)) / 100)
+            : 0;
+
+      db.prepare(
+        `INSERT INTO master_gaji_karyawan
+           (user_id, company_id, jabatan, gaji_pokok, tarif_lembur_per_jam, ikut_bpjs,
+            potongan_bpjs_tetap, tunjangan_jabatan, tunjangan_parkir, uang_makan_per_hari)
+         VALUES (?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           company_id = excluded.company_id, jabatan = excluded.jabatan,
+           gaji_pokok = excluded.gaji_pokok, tarif_lembur_per_jam = excluded.tarif_lembur_per_jam,
+           ikut_bpjs = excluded.ikut_bpjs, potongan_bpjs_tetap = excluded.potongan_bpjs_tetap,
+           tunjangan_jabatan = excluded.tunjangan_jabatan,
+           tunjangan_parkir = excluded.tunjangan_parkir,
+           uang_makan_per_hari = excluded.uang_makan_per_hari`,
+      ).run(
+        userId,
+        companyId,
+        jabatan,
+        gaji,
+        tarifLembur,
+        ikut,
+        potongan,
+        tunjJabatan,
+        tunjParkir,
+        uangMakan,
+      );
+
+      /* Slip DRAFT ikut menyesuaikan. Penimpaan manual yang sudah diketik
+         HRD tetap dihormati, jadi koreksi tangan tidak hilang. */
+      let slipDihitungUlang = 0;
+      try {
+        const draf = db
+          .prepare(
+            `SELECT pd.id FROM payroll_detail pd
+               JOIN payroll_periode pp ON pp.id = pd.payroll_id
+              WHERE pd.user_id = ? AND pp.company_id = ? AND pp.status = 'DRAFT'`,
+          )
+          .all(userId, companyId) as any[];
+        for (const d of draf) {
+          if (hitungUlangSlip(companyId, Number(d.id), { tambahKomponenBaru: true })) {
+            slipDihitungUlang += 1;
+          }
+        }
+      } catch (error) {
+        console.warn("[payroll] slip draft gagal dihitung ulang:", error);
+      }
+
+      logAudit(companyId, req.user!, "PAYROLL_EDIT", "master_gaji_karyawan", userId, "Ubah master gaji");
+      res.json({ ok: true, slip_dihitung_ulang: slipDihitungUlang });
+    },
+  );
+
+  /**
+   * Rentang tanggal satu periode payroll, dari pengaturan cutoff milik PT.
+   *
+   * cutoff_selesai_hari = 0 berarti "sampai akhir bulan". Bila hari selesai
+   * lebih kecil daripada hari mulai, periodenya menyeberang bulan (pola umum
+   * "tanggal 26 sampai 25"), sehingga ujungnya jatuh di bulan berikutnya.
+   * Tanggal selalu dijepit ke jumlah hari bulan bersangkutan supaya tanggal 31
+   * di bulan Februari tidak menghasilkan tanggal yang tidak ada.
+   */
+  function rentangPeriode(tahun: number, bulan1: number, mulaiHari: number, selesaiHari: number) {
+    const hariDalamBulan = (t: number, b: number) => new Date(Date.UTC(t, b, 0)).getUTCDate();
+    const pad = (x: number) => String(x).padStart(2, "0");
+    const awalHari = Math.min(Math.max(1, mulaiHari || 1), hariDalamBulan(tahun, bulan1));
+    const cutoffMulai = `${tahun}-${pad(bulan1)}-${pad(awalHari)}`;
+
+    if (!selesaiHari || selesaiHari <= 0) {
+      return { cutoffMulai, cutoffSelesai: `${tahun}-${pad(bulan1)}-${pad(hariDalamBulan(tahun, bulan1))}` };
     }
-    const gaji = Number(gaji_pokok) || 0;
-    const ikut = ikut_bpjs ? 1 : 0;
-    const potongan = ikut ? Math.round(gaji * 0.04) : 0;
-    db.prepare(
-      `UPDATE master_gaji_karyawan
-       SET jabatan = ?, gaji_pokok = ?, tarif_lembur_per_jam = ?, ikut_bpjs = ?, potongan_bpjs_tetap = ?
-       WHERE user_id = ?`,
-    ).run(String(jabatan || "Anggota"), gaji, Number(tarif_lembur_per_jam) || 25000, ikut, potongan, Number(req.params.userId));
-    res.json({ ok: true });
-  });
+    let tAkhir = tahun;
+    let bAkhir = bulan1;
+    if (selesaiHari < awalHari) {
+      bAkhir += 1;
+      if (bAkhir > 12) { bAkhir = 1; tAkhir += 1; }
+    }
+    const akhirHari = Math.min(selesaiHari, hariDalamBulan(tAkhir, bAkhir));
+    return { cutoffMulai, cutoffSelesai: `${tAkhir}-${pad(bAkhir)}-${pad(akhirHari)}` };
+  }
 
-  app.post("/api/payroll/v2/periods", requireAuth, requirePermission("payroll.manage"), (req, res) => {
+  /**
+   * Membuat periode payroll beserta seluruh slipnya.
+   *
+   * Ditulis ulang pada Desember 2026. Versi sebelumnya menghitung sendiri
+   * dengan rumus sederhana di dalam endpoint ini dan TIDAK PERNAH memanggil
+   * computeAndStoreSlip, sehingga seluruh mesin komponen (server/payroll-
+   * komponen.ts) menganggur: tunjangan jabatan, tunjangan parkir, uang makan,
+   * pembagi lembur, pembulatan per komponen, PPh 21, dan seluruh master
+   * `payroll_komponen` tidak ikut terhitung. Buktinya tabel
+   * payroll_slip_komponen selalu kosong walau master komponen terisi.
+   *
+   * Empat hal lain yang diperbaiki sekalian, semuanya pernah terlihat di data
+   * nyata:
+   *  - pengaturan dibaca per PT; sebelumnya "LIMIT 1" tanpa company_id membuat
+   *    semua PT memakai pengaturan PT dengan id terkecil,
+   *  - periode kembar ditolak; sebelumnya satu bulan bisa dibuat berkali-kali
+   *    (ditemukan 6 periode DRAFT untuk bulan yang sama),
+   *  - seluruh pembuatan dibungkus satu transaksi, supaya kegagalan di tengah
+   *    tidak meninggalkan periode separuh jadi,
+   *  - aturan yang dipakai (cutoff, pembagi lembur, pembulatan, hari kerja)
+   *    DIBEKUKAN di baris periode. Slip yang sudah terbit harus tetap dapat
+   *    dijelaskan walau admin mengubah pengaturan sesudahnya.
+   */
+  app.post("/api/payroll/v2/periods", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
-    const { bulan, tahun, site_lokasi } = req.body || {};
-    const settings = db.prepare("SELECT * FROM payroll_settings ORDER BY id ASC LIMIT 1").get() as any;
-    const standardDays = Number(settings?.hari_kerja_standar) || 26;
-    const prog1 = Number(settings?.progresif_tier_1) || 0;
-    const prog2 = Number(settings?.progresif_tier_2) || 0;
-    const prog3 = Number(settings?.progresif_tier_3) || 0;
+    const body = req.body || {};
 
-    const periodResult = db
-      .prepare(`INSERT INTO payroll_periode (company_id, bulan, tahun, site_lokasi, status) VALUES (?, ?, ?, ?, 'DRAFT')`)
-      .run(companyId, String(bulan), Number(tahun), String(site_lokasi || ""));
-    const periodId = periodResult.lastInsertRowid;
+    const bulanNo = Number(body.bulan);
+    const tahun = Number(body.tahun);
+    if (!Number.isInteger(bulanNo) || bulanNo < 1 || bulanNo > 12) {
+      return res.status(400).json({ error: "Bulan harus angka 1 sampai 12." });
+    }
+    if (!Number.isInteger(tahun) || tahun < 2000 || tahun > 2200) {
+      return res.status(400).json({ error: "Tahun tidak valid." });
+    }
+    const bulan = String(bulanNo).padStart(2, "0");
+    const siteLokasi = String(body.site_lokasi ?? "");
+
+    // Periode kembar ditolak dengan 409 beserta id yang sudah ada, supaya
+    // aplikasi bisa menawarkan membuka periode itu alih-alih diam-diam
+    // membuat salinan kedua yang isinya sama.
+    const sudahAda = db
+      .prepare(
+        `SELECT id, status FROM payroll_periode
+          WHERE company_id = ? AND bulan = ? AND tahun = ? AND IFNULL(site_lokasi,'') = ?`,
+      )
+      .get(companyId, bulan, tahun, siteLokasi) as { id: number; status: string } | undefined;
+    if (sudahAda) {
+      return res.status(409).json({
+        error: `Periode ${bulan}/${tahun} sudah pernah dibuat (status ${sudahAda.status}).`,
+        code: "PERIODE_SUDAH_ADA",
+        id: sudahAda.id,
+      });
+    }
+
+    const settings = getPayrollSettingsRow(companyId);
+    const { cutoffMulai, cutoffSelesai } = rentangPeriode(
+      tahun,
+      bulanNo,
+      Number(settings?.cutoff_mulai_hari) || 1,
+      Number(settings?.cutoff_selesai_hari) || 0,
+    );
 
     let users = db
       .prepare(
-        `SELECT u.id, u.site_id
+        `SELECT u.id, u.site_id, mg.jabatan
          FROM users u
          JOIN master_gaji_karyawan mg ON mg.user_id = u.id
-         WHERE u.company_id = ? AND u.approval_status = 'approved'`,
+         WHERE u.company_id = ? AND u.approval_status = 'approved' AND u.is_active = 1`,
       )
-      .all(companyId) as Array<{ id: number; site_id: number | null }>;
+      .all(companyId) as Array<{ id: number; site_id: number | null; jabatan: string | null }>;
 
-    if (site_lokasi && !Number.isNaN(Number(site_lokasi))) {
-      users = users.filter((u) => String(u.site_id) === String(site_lokasi));
+    if (siteLokasi && !Number.isNaN(Number(siteLokasi))) {
+      users = users.filter((u) => String(u.site_id) === siteLokasi);
+    }
+    if (!users.length) {
+      return res.status(400).json({
+        error: "Tidak ada karyawan aktif dengan master gaji pada lingkup ini.",
+        code: "TANPA_KARYAWAN",
+      });
     }
 
-    const monthPrefix = `${tahun}-${String(bulan).padStart(2, "0")}`;
-    for (const u of users) {
-      const mg = db.prepare("SELECT * FROM master_gaji_karyawan WHERE user_id = ?").get(u.id) as any;
-      const logs = db
-        .prepare(
-          `SELECT status, check_in_at, check_out_at
-           FROM attendance_logs
-           WHERE company_id = ? AND user_id = ? AND attendance_date LIKE ?`,
-        )
-        .all(companyId, u.id, `${monthPrefix}%`) as Array<{
-        status: string;
-        check_in_at: string;
-        check_out_at: string;
-      }>;
-
-      const totalHadir = logs.length;
-      const telat = logs.filter((l) => {
-        const s = String((l as any).status || "").toLowerCase();
-        return s.includes("telat") || s.includes("terlambat") || s === "late";
-      }).length;
-      const alpa = totalHadir < standardDays;
-
-      let tunjangan = prog3;
-      if (!alpa) {
-        if (telat === 0) tunjangan = prog1;
-        else if (telat <= 2) tunjangan = prog2;
-        else tunjangan = prog3;
-      }
-
-      const gajiAbsen = Math.min(mg.gaji_pokok, Math.round((totalHadir / standardDays) * mg.gaji_pokok));
-
-      let totalJamLembur = 0;
-      for (const l of logs) {
-        if ((l as any).check_in_at && (l as any).check_out_at) {
-          const ms = new Date((l as any).check_out_at).getTime() - new Date((l as any).check_in_at).getTime();
-          const hours = ms / (1000 * 60 * 60);
-          if (hours > 8) totalJamLembur += hours - 8;
-        }
-      }
-      totalJamLembur = Math.round(totalJamLembur * 100) / 100;
-      const nominalLembur = Math.round(totalJamLembur * (mg.tarif_lembur_per_jam || 25000));
-      const potonganBpjs = mg.ikut_bpjs ? mg.potongan_bpjs_tetap : 0;
-      // Potongan kasbon memakai nominal & tenor yang disetujui approver.
-      const kasbon = db
-        .prepare(
-          `SELECT remaining_balance, amount, installments, approved_amount, approved_installments
-             FROM cash_advances
-            WHERE company_id = ? AND user_id = ? AND status = 'approved' AND remaining_balance > 0
-            ORDER BY id ASC LIMIT 1`,
-        )
-        .get(companyId, u.id) as
-        | {
-            remaining_balance: number;
-            amount: number;
-            installments: number;
-            approved_amount?: number | null;
-            approved_installments?: number | null;
-          }
-        | undefined;
-      const potonganKasbon = kasbon
-        ? Math.min(
-            Number(kasbon.remaining_balance),
-            Math.round(
-              Number(kasbon.approved_amount || kasbon.amount) /
-                Math.max(1, Number(kasbon.approved_installments || kasbon.installments || 1)),
-            ),
+    let periodId = 0;
+    try {
+      db.transaction(() => {
+        const hasil = db
+          .prepare(
+            `INSERT INTO payroll_periode
+               (company_id, bulan, tahun, site_lokasi, status,
+                cutoff_mulai, cutoff_selesai, pembagi_lembur, pembulatan_rupiah, hari_kerja_standar)
+             VALUES (?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)`,
           )
-        : 0;
-      const totalThp = gajiAbsen + nominalLembur + tunjangan - (potonganBpjs + potonganKasbon);
+          .run(
+            companyId, bulan, tahun, siteLokasi,
+            cutoffMulai, cutoffSelesai,
+            Number(settings?.pembagi_lembur) || 173,
+            Number(settings?.pembulatan_rupiah) || 1,
+            Number(settings?.hari_kerja_standar) || 26,
+          );
+        periodId = Number(hasil.lastInsertRowid);
 
-      db.prepare(
-        `INSERT INTO payroll_detail (payroll_id, user_id, total_hadir, gaji_absen, total_jam_lembur, nominal_lembur, tunjangan_progresif, potongan_bpjs, potongan_kasbon, total_thp)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(periodId, u.id, totalHadir, gajiAbsen, totalJamLembur, nominalLembur, tunjangan, potonganBpjs, potonganKasbon, totalThp);
+        for (const u of users) {
+          const mg = db.prepare("SELECT * FROM master_gaji_karyawan WHERE user_id = ?").get(u.id) as any;
+          if (!mg) continue;
+          computeAndStoreSlip({
+            companyId,
+            periodId,
+            userId: u.id,
+            siteId: u.site_id,
+            jabatan: String(u.jabatan || mg.jabatan || "Anggota"),
+            mg,
+            settings,
+            bulan,
+            tahun,
+            cutoffMulai,
+            cutoffSelesai,
+          });
+        }
+      })();
+    } catch (error) {
+      console.error("[payroll] gagal membuat periode:", error);
+      return res.status(500).json({
+        error: "Periode gagal dibuat dan tidak ada data yang tersimpan. Periksa master gaji & komponen.",
+      });
     }
 
-    res.status(201).json({ id: periodId });
+    logAudit(companyId, req.user!, "PAYROLL_GENERATE", "payroll_periode", periodId,
+      `Buat periode ${bulan}/${tahun} (${users.length} karyawan, ${cutoffMulai} s/d ${cutoffSelesai})`);
+    res.status(201).json({ id: periodId, jumlah_karyawan: users.length, cutoffMulai, cutoffSelesai });
   });
 
   app.get("/api/payroll/v2/periods", requireAuth, requirePermission("payroll.self", "payroll.view_all", "payroll.manage"), (req: AuthenticatedRequest, res) => {
@@ -5505,19 +6157,31 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
         .prepare(`SELECT user_id, potongan_kasbon FROM payroll_detail WHERE payroll_id = ? AND potongan_kasbon > 0`)
         .all(periodId) as Array<{ user_id: number; potongan_kasbon: number }>;
       for (const row of rows) {
-        const ka = db
+        /* Potongan dibagikan ke kasbon dengan urutan yang sama seperti saat
+           slip dihitung. Versi lama selalu mengurangi kasbon PERTAMA sebesar
+           total potongan; bila potongan itu berasal dari dua kasbon, saldo
+           kasbon pertama berkurang terlalu banyak dan kasbon kedua tidak
+           pernah berkurang sama sekali. */
+        let sisa = Number(row.potongan_kasbon) || 0;
+        const daftar = db
           .prepare(
             `SELECT id, remaining_balance FROM cash_advances
               WHERE user_id = ? AND status = 'approved' AND remaining_balance > 0
-              ORDER BY id ASC LIMIT 1`,
+              ORDER BY id ASC`,
           )
-          .get(row.user_id) as { id: number; remaining_balance: number } | undefined;
-        if (!ka) continue;
-        db.prepare(`UPDATE cash_advances SET remaining_balance = ?, status = ? WHERE id = ?`).run(
-          Math.max(0, Number(ka.remaining_balance) - Number(row.potongan_kasbon)),
-          Math.max(0, Number(ka.remaining_balance) - Number(row.potongan_kasbon)) <= 0 ? "settled" : "approved",
-          ka.id,
-        );
+          .all(row.user_id) as Array<{ id: number; remaining_balance: number }>;
+        for (const ka of daftar) {
+          if (sisa <= 0) break;
+          const ambil = Math.min(sisa, Number(ka.remaining_balance) || 0);
+          if (ambil <= 0) continue;
+          const saldoBaru = Math.max(0, Number(ka.remaining_balance) - ambil);
+          db.prepare(`UPDATE cash_advances SET remaining_balance = ?, status = ? WHERE id = ?`).run(
+            saldoBaru,
+            saldoBaru <= 0 ? "settled" : "approved",
+            ka.id,
+          );
+          sisa -= ambil;
+        }
       }
     })();
     logAudit(companyId, req.user!, "PAYROLL_FINALIZE", "payroll_periode", periodId, "Finalisasi periode payroll");
@@ -5530,7 +6194,18 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     const period = db.prepare("SELECT * FROM payroll_periode WHERE id=? AND company_id=?").get(periodId, companyId) as any;
     if (!period) return res.status(404).json({ error: "Periode payroll tidak ditemukan." });
     if (period.status !== "FINAL" && period.status !== "PUBLISHED") return res.status(400).json({ error: "Finalisasi dulu sebelum terbitkan." });
-    db.prepare("UPDATE payroll_periode SET status='PUBLISHED', published_at=datetime('now'), published_by_name=? WHERE id=?").run(req.user?.full_name || 'Admin', periodId);
+    try {
+      db.prepare("UPDATE payroll_periode SET status='PUBLISHED', published_at=datetime('now'), published_by_name=? WHERE id=?").run(req.user?.full_name || 'Admin', periodId);
+    } catch (error) {
+      /* Database yang belum menjalankan migrasi status masih memakai
+         CHECK(status IN ('DRAFT','FINAL')) dan menolak 'PUBLISHED'. Dulu ini
+         keluar sebagai 500 tanpa penjelasan; sekarang pesannya menyebut
+         sebabnya supaya tidak dikira slipnya yang bermasalah. */
+      console.error("[payroll] gagal menerbitkan periode:", error);
+      return res.status(500).json({
+        error: "Status periode tidak dapat diubah menjadi PUBLISHED. Jalankan ulang server agar migrasi skema payroll diterapkan.",
+      });
+    }
     try {
       const rows = db.prepare("SELECT DISTINCT user_id FROM payroll_detail WHERE payroll_id=?").all(periodId) as any[];
       const ins = db.prepare("INSERT INTO notifications (company_id, user_id, type, title, body, ref_type, ref_id, created_at) VALUES (?,?,?,?,?,?,?,datetime('now'))");
@@ -5610,33 +6285,162 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
   });
 
   // --- Update manual komponen / koreksi (DRAFT only) ---
-  app.put("/api/payroll/v2/details/:id/components", requireAuth, requirePermission("payroll.manage"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
-    const detailId = Number(req.params.id);
-    const row = db.prepare(`SELECT pd.*, pp.status as period_status FROM payroll_detail pd JOIN payroll_periode pp ON pp.id=pd.payroll_id WHERE pd.id=? AND pp.company_id=?`).get(detailId, companyId) as any;
-    if(!row) return res.status(404).json({error:"Detail tidak ditemukan."});
-    if(row.period_status !== 'DRAFT') return res.status(400).json({error:"Slip sudah final/terbit. Tidak bisa diubah."});
-    const items = Array.isArray(req.body?.items) ? req.body.items : [];
-    const note = typeof req.body?.catatan_koreksi === 'string' ? req.body.catatan_koreksi : row.catatan_koreksi;
-    const tx = db.transaction(() => {
-      for (const it of items) {
-        const kode = String(it.kode||"").trim();
-        if(!kode) continue;
-        const jumlah = Math.max(0, Math.round(Number(it.jumlah)||0));
-        const exists = db.prepare("SELECT id FROM payroll_slip_komponen WHERE payroll_detail_id=? AND kode=?").get(detailId, kode) as any;
-        if (exists) db.prepare("UPDATE payroll_slip_komponen SET jumlah=? WHERE id=?").run(jumlah, exists.id);
-        else db.prepare("INSERT INTO payroll_slip_komponen (payroll_detail_id,komponen_id,kode,nama,tipe,metode,urutan,dasar_hitung,jumlah,diisi_manual) VALUES (?,?,?,?,?,?,?,?,?,1)")
-          .run(detailId, null, kode, String(it.nama||kode), String(it.tipe||'PENDAPATAN'), 'MANUAL', Number(it.urutan||900), null, jumlah);
+  /**
+   * Simpan komponen yang diketik HRD, lalu hitung ulang sisanya.
+   *
+   * Nominal yang dikirim dari layar disimpan sebagai PENIMPAAN MANUAL
+   * (`diisi_manual = 1`) sehingga tidak akan tergeser oleh perhitungan
+   * berikutnya. Setelah itu `hitungUlangSlip` menurunkan total pendapatan,
+   * total potongan, THP, dan kolom ringkasan dari baris komponen — jadi
+   * total tidak pernah dikirim klien dan tidak bisa ngawur.
+   *
+   * `tambahKomponenBaru: false` dipakai di sini karena daftar yang dikirim
+   * adalah daftar lengkap yang dilihat HRD; baris yang dia hapus tidak boleh
+   * dihidupkan lagi oleh mesin.
+   */
+  app.put(
+    "/api/payroll/v2/details/:id/components",
+    requireAuth,
+    requirePermission("payroll.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const detailId = Number(req.params.id);
+      if (!Number.isFinite(detailId) || detailId <= 0) {
+        return res.status(400).json({ error: "Id detail slip tidak sah." });
       }
-      // recompute totals
-      const rows = db.prepare("SELECT tipe,jumlah FROM payroll_slip_komponen WHERE payroll_detail_id=?").all(detailId) as any[];
-      let pend=0,pot=0; for(const r of rows as any[]){ if((r as any).tipe==='PENDAPATAN') pend+=Number((r as any).jumlah||0); else pot+=Number((r as any).jumlah||0); }
-      db.prepare("UPDATE payroll_detail SET total_pendapatan=?, total_potongan=?, total_thp=?, catatan_koreksi=? WHERE id=?").run(pend,pot,pend-pot,note??null,detailId);
-    });
-    tx();
-    logAudit(companyId, req.user!, "PAYROLL_EDIT", "payroll_detail", detailId, "Koreksi komponen slip");
-    res.json({ok:true});
-  });
+      const row = db
+        .prepare(
+          `SELECT pd.id, pd.catatan_koreksi, pp.status AS period_status
+             FROM payroll_detail pd
+             JOIN payroll_periode pp ON pp.id = pd.payroll_id
+            WHERE pd.id = ? AND pp.company_id = ?`,
+        )
+        .get(detailId, companyId) as any;
+      if (!row) return res.status(404).json({ error: "Detail tidak ditemukan." });
+      if (row.period_status !== "DRAFT") {
+        return res.status(400).json({ error: "Slip sudah final/terbit. Tidak bisa diubah." });
+      }
+
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      if (items.length === 0) {
+        /* Daftar kosong dulu diterima dan membuat slip bernilai nol tanpa
+           peringatan. Lebih baik ditolak: HRD yang memang ingin menolkan
+           satu komponen cukup mengisi 0 pada barisnya. */
+        return res.status(400).json({ error: "Tidak ada komponen yang dikirim." });
+      }
+      const note =
+        typeof req.body?.catatan_koreksi === "string" ? req.body.catatan_koreksi : row.catatan_koreksi;
+
+      const tx = db.transaction(() => {
+        const dikirim = new Set<string>();
+        for (const it of items) {
+          const kode = String(it?.kode || "").trim().toUpperCase();
+          if (!kode) continue;
+          dikirim.add(kode);
+          const jumlah = Math.max(0, Math.round(Number(it?.jumlah) || 0));
+          const tipe = String(it?.tipe) === "POTONGAN" ? "POTONGAN" : "PENDAPATAN";
+          const nama = String(it?.nama || kode).trim() || kode;
+          const urutan = Number(it?.urutan) || 900;
+          const ada = db
+            .prepare("SELECT id FROM payroll_slip_komponen WHERE payroll_detail_id = ? AND kode = ?")
+            .get(detailId, kode) as any;
+          if (ada) {
+            db.prepare(
+              "UPDATE payroll_slip_komponen SET nama = ?, tipe = ?, jumlah = ?, urutan = ?, diisi_manual = 1 WHERE id = ?",
+            ).run(nama, tipe, jumlah, urutan, ada.id);
+          } else {
+            db.prepare(
+              "INSERT INTO payroll_slip_komponen (payroll_detail_id,komponen_id,kode,nama,tipe,metode,urutan,dasar_hitung,jumlah,diisi_manual) VALUES (?,?,?,?,?,?,?,?,?,1)",
+            ).run(detailId, null, kode, nama, tipe, "MANUAL", urutan, null, jumlah);
+          }
+        }
+        /* Baris yang tidak ada lagi di layar benar-benar dihapus. Dulu
+           endpoint ini hanya menimpa, jadi komponen yang dihapus HRD tetap
+           ikut terhitung di slip dan di THP. */
+        const sisa = db
+          .prepare("SELECT id, kode FROM payroll_slip_komponen WHERE payroll_detail_id = ?")
+          .all(detailId) as any[];
+        for (const r of sisa) {
+          if (!dikirim.has(String(r.kode))) {
+            db.prepare("DELETE FROM payroll_slip_komponen WHERE id = ?").run(r.id);
+          }
+        }
+        db.prepare("UPDATE payroll_detail SET catatan_koreksi = ? WHERE id = ?").run(
+          note ?? null,
+          detailId,
+        );
+      });
+      tx();
+
+      const hasil = hitungUlangSlip(companyId, detailId, { tambahKomponenBaru: false });
+      logAudit(
+        companyId,
+        req.user!,
+        "PAYROLL_EDIT",
+        "payroll_detail",
+        detailId,
+        "Koreksi komponen slip (manual) + hitung ulang otomatis",
+      );
+      res.json({
+        ok: true,
+        total_pendapatan: hasil?.total_pendapatan ?? 0,
+        total_potongan: hasil?.total_potongan ?? 0,
+        total_thp: hasil?.total_thp ?? 0,
+        komponen: hasil?.komponen ?? [],
+      });
+    },
+  );
+
+  /**
+   * Hitung ulang satu slip DRAFT dari mesin komponen.
+   *
+   * Nilai yang sudah diketik HRD tetap dipertahankan. Kirim
+   * `{ lepas_manual: true }` untuk membuang semua penimpaan manual dan
+   * kembali ke angka mesin sepenuhnya — ini yang dipakai tombol
+   * "Kembalikan ke Hitungan Otomatis".
+   */
+  app.post(
+    "/api/payroll/v2/details/:id/hitung-ulang",
+    requireAuth,
+    requirePermission("payroll.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const detailId = Number(req.params.id);
+      if (!Number.isFinite(detailId) || detailId <= 0) {
+        return res.status(400).json({ error: "Id detail slip tidak sah." });
+      }
+      const row = db
+        .prepare(
+          `SELECT pd.id, pp.status AS period_status
+             FROM payroll_detail pd
+             JOIN payroll_periode pp ON pp.id = pd.payroll_id
+            WHERE pd.id = ? AND pp.company_id = ?`,
+        )
+        .get(detailId, companyId) as any;
+      if (!row) return res.status(404).json({ error: "Detail tidak ditemukan." });
+      if (row.period_status !== "DRAFT") {
+        return res.status(400).json({ error: "Slip sudah final/terbit. Tidak bisa dihitung ulang." });
+      }
+      if (req.body?.lepas_manual === true) {
+        db.prepare(
+          "UPDATE payroll_slip_komponen SET diisi_manual = 0 WHERE payroll_detail_id = ?",
+        ).run(detailId);
+      }
+      const hasil = hitungUlangSlip(companyId, detailId, { tambahKomponenBaru: true });
+      if (!hasil) return res.status(404).json({ error: "Detail tidak ditemukan." });
+      logAudit(
+        companyId,
+        req.user!,
+        "PAYROLL_EDIT",
+        "payroll_detail",
+        detailId,
+        req.body?.lepas_manual === true
+          ? "Hitung ulang slip, penimpaan manual dibuang"
+          : "Hitung ulang slip, penimpaan manual dipertahankan",
+      );
+      res.json({ ok: true, ...hasil });
+    },
+  );
   // ==================== PAYROLL EXCEL TEMPLATE & IMPORT ====================
   // Unduh template Excel payroll (isi manual nilai gaji karyawan per periode).
   app.get(

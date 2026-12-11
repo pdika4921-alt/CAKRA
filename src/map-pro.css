@@ -1,0 +1,411 @@
+/* map-pro.css - override tampilan halaman peta APK (visual only) */
+:root {
+  --mp-red: #a51414;
+  --mp-maroon: #7b0d0d;
+  --mp-white: #ffffff;
+  --mp-on-red: #ffffff;
+  --mp-on-red-soft: rgba(255,255,255,0.82);
+}
+
+/* ===== Peta fokus utama ===== */
+.lp-map-home.is-android,
+.lp-map-home {
+  background: #e9e2da;
+}
+.lp-map-home .lp-map-home-canvas {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 1 !important;
+}
+
+/* ===== Header mengambang (tanpa panel) ===== */
+.lp-map-home .map-header {
+  max-width: none !important;
+  left: 0 !important;
+  right: 0 !important;
+  padding: calc(var(--map-safe-top, env(safe-area-inset-top, 0px)) + 10px) 16px 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  gap: 10px !important;
+  pointer-events: none;
+}
+.lp-map-home .map-header-row {
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding-right: 68px; /* ruang untuk tombol SOS */
+}
+.lp-map-home .map-greeting { min-width: 0; }
+.lp-map-home .map-greeting-eyebrow {
+  margin: 0 0 2px !important;
+  font-size: 12px !important;
+  line-height: 1.2 !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  color: var(--mp-maroon) !important;
+  text-shadow: 0 1px 2px rgba(255,255,255,0.85);
+}
+.lp-map-home .map-greeting-name {
+  margin: 0 0 8px !important;
+  font-size: 23px !important;
+  line-height: 1.15 !important;
+  font-weight: 800 !important;
+  color: var(--mp-maroon) !important;
+  text-shadow: 0 1px 2px rgba(255,255,255,0.85);
+}
+.lp-map-home .map-pill-badge {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 6px 12px !important;
+  border-radius: 999px !important;
+  background: var(--mp-red) !important;
+  color: var(--mp-white) !important;
+  border: 1px solid rgba(255,255,255,0.22) !important;
+  box-shadow: 0 6px 14px rgba(70, 8, 8, 0.2) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  max-width: 100%;
+}
+.lp-map-home .map-pill-badge-icon,
+.lp-map-home .map-pill-badge-label { color: var(--mp-white) !important; }
+.lp-map-home .map-weather {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 50% !important;
+  background: var(--mp-red) !important;
+  color: var(--mp-white) !important;
+  border: 1px solid rgba(255,255,255,0.22) !important;
+  box-shadow: 0 6px 14px rgba(70, 8, 8, 0.2) !important;
+  display: grid !important;
+  place-items: center !important;
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.lp-map-home .map-weather svg { width: 22px; height: 22px; color: var(--mp-white); }
+
+/* ===== SOS pojok kanan atas ===== */
+.lp-map-home .lp-map-sos-fab {
+  top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+  right: 16px !important;
+  bottom: auto !important;
+  width: 56px !important;
+  height: 56px !important;
+  min-width: 56px !important;
+  min-height: 56px !important;
+  border-radius: 50% !important;
+  padding: 0 !important;
+  gap: 2px !important;
+  background: linear-gradient(180deg, #c71b1b, #8f0f0f) !important;
+  color: #fff !important;
+  border: 2px solid rgba(255,255,255,0.35) !important;
+  box-shadow: 0 10px 20px rgba(83, 8, 8, 0.32) !important;
+  z-index: 1400 !important;
+}
+.lp-map-home .lp-map-sos-fab span:last-child {
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.lp-map-home .lp-map-sos-fab .lp-map-sos-glyph { transform: scale(0.9); }
+
+/* ===== Dua kartu Site / Perusahaan ===== */
+.lp-map-home .map-filter-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr) !important;
+  gap: 10px !important;
+  width: 100% !important;
+  align-items: stretch !important;
+  pointer-events: auto;
+}
+.lp-map-home .map-info-chip {
+  min-width: 0 !important;
+  min-height: 52px !important;
+  padding: 8px 10px !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg, var(--mp-red), #941111) !important;
+  border: 1px solid rgba(255,255,255,0.16) !important;
+  box-shadow: 0 8px 18px rgba(66, 8, 8, 0.2) !important;
+  color: var(--mp-white) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  text-align: left !important;
+}
+.lp-map-home .map-info-chip.is-blue {
+  background: linear-gradient(180deg, #b01616, var(--mp-maroon)) !important;
+}
+.lp-map-home .map-info-chip-icon {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 10px !important;
+  background: rgba(255,255,255,0.16) !important;
+  color: #fff !important;
+  display: grid !important;
+  place-items: center !important;
+  flex: 0 0 auto;
+}
+.lp-map-home .map-info-chip-icon svg,
+.lp-map-home .map-info-chip-caret { color: #fff !important; }
+.lp-map-home .map-info-chip-copy {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  align-items: flex-start !important;
+  text-align: left !important;
+}
+.lp-map-home .map-info-chip-label {
+  color: rgba(255,255,255,0.82) !important;
+  font-size: 9px !important;
+  font-weight: 700 !important;
+  line-height: 1.1 !important;
+  margin-bottom: 2px;
+  text-align: left !important;
+}
+.lp-map-home .map-info-chip-value {
+  color: #fff !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  line-height: 1.2 !important;
+  white-space: normal !important;
+  overflow: hidden !important;
+  text-overflow: clip !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow-wrap: anywhere;
+  max-height: 2.4em;
+  text-align: left !important;
+}
+.lp-map-home .map-info-chip-caret {
+  width: 16px; height: 16px; flex: 0 0 auto; align-self: center;
+}
+
+/* ===== Rail tombol peta (kanan tengah) ===== */
+.lp-map-home .lp-map-rail {
+  top: 50% !important;
+  right: 12px !important;
+  bottom: auto !important;
+  transform: translateY(-50%);
+  z-index: 1200 !important;
+  gap: 10px !important;
+}
+.lp-map-home .lp-map-rail-btn {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 12px !important;
+  background: rgba(255,255,255,0.96) !important;
+  color: var(--mp-maroon) !important;
+  border: 1px solid rgba(123, 13, 13, 0.16) !important;
+  box-shadow: 0 6px 14px rgba(30, 20, 20, 0.16) !important;
+}
+.lp-map-home .lp-map-rail-btn svg { color: var(--mp-maroon) !important; }
+
+/* ===== Kartu bawah kecil ===== */
+.lp-map-home .lp-map-sheet {
+  left: 18px !important;
+  right: 18px !important;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+  padding: 10px 12px 12px !important;
+  border-radius: 14px !important;
+  background: linear-gradient(180deg, var(--mp-red), var(--mp-maroon)) !important;
+  border: 1px solid rgba(255,255,255,0.14) !important;
+  box-shadow: 0 10px 24px rgba(55, 8, 8, 0.28) !important;
+  z-index: 1100 !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+.lp-map-home .lp-map-sheet-head {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  margin-bottom: 10px !important;
+  text-align: left !important;
+}
+.lp-map-home .lp-map-sheet-head > div { min-width: 0; }
+.lp-map-home .lp-map-sheet-eyebrow { display: none !important; } /* hilangkan "Ringkasan Kehadiran" */
+.lp-map-home .lp-map-sheet-title {
+  margin: 0 !important;
+  font-size: 12px !important;
+  line-height: 1.2 !important;
+  font-weight: 800 !important;
+  color: #fff !important;
+  text-shadow: none !important;
+  text-align: left !important;
+}
+.lp-map-home .lp-map-sheet-link {
+  flex: 0 0 auto;
+  max-width: none !important;
+  min-height: 30px !important;
+  padding: 6px 10px !important;
+  border-radius: 999px !important;
+  background: #fff !important;
+  color: var(--mp-maroon) !important;
+  border: 0 !important;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  gap: 4px !important;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+}
+.lp-map-home .lp-map-sheet-link span { white-space: nowrap; }
+.lp-map-home .lp-map-sheet-link svg { width: 12px; height: 12px; color: var(--mp-maroon) !important; }
+
+/* 4 kotak putih sejajar */
+.lp-map-home .lp-map-stats {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+  margin-top: 0 !important;
+}
+.lp-map-home .lp-map-stat {
+  min-width: 0 !important;
+  min-height: 56px !important;
+  padding: 8px 4px !important;
+  border-radius: 10px !important;
+  background: #fff !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  text-align: center !important;
+}
+.lp-map-home .lp-map-stat-value {
+  font-size: 15px !important;
+  line-height: 1 !important;
+  font-weight: 800 !important;
+  color: var(--mp-maroon) !important;
+  margin: 0 !important;
+}
+.lp-map-home .lp-map-stat-label {
+  font-size: 9px !important;
+  line-height: 1.2 !important;
+  font-weight: 700 !important;
+  color: var(--mp-maroon) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  max-width: 100%;
+  opacity: 1 !important;
+}
+/* netralkan warna-warni bawaan */
+.lp-map-home .lp-map-stat--safe,
+.lp-map-home .lp-map-stat--amber,
+.lp-map-home .lp-map-stat--info,
+.lp-map-home .lp-map-stat--alert {
+  background: #fff !important;
+  color: var(--mp-maroon) !important;
+  border-color: transparent !important;
+}
+
+/* ===== Atribusi OSM tetap terlihat ===== */
+.lp-map-home .leaflet-control-attribution {
+  background: rgba(255,255,255,0.82) !important;
+  color: #5a3a3a !important;
+  margin: 0 8px 6px 0 !important;
+  padding: 2px 6px !important;
+  border-radius: 6px;
+  font-size: 10px !important;
+  line-height: 1.2;
+  max-width: calc(100vw - 120px);
+}
+.lp-map-home .leaflet-control-attribution a { color: #7b0d0d !important; }
+.lp-map-home .leaflet-bottom.leaflet-right { bottom: 4px; }
+
+/* ===== Menu bawah (halaman peta) - transparan agar peta terlihat ===== */
+.lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-top: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
+}
+.lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map::before,
+.lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map::after {
+  display: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+/* Ikon bulat tetap terlihat di atas peta */
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 50% !important;
+  background: rgba(255,255,255,0.92) !important;
+  border: 1px solid rgba(123,13,13,0.14) !important;
+  box-shadow: 0 4px 10px rgba(30,15,15,0.12) !important;
+}
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle svg {
+  color: #7b4a4a !important;
+}
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-label {
+  color: #5a2a2a !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  text-shadow: 0 1px 2px rgba(255,255,255,0.95), 0 0 6px rgba(255,255,255,0.9) !important;
+}
+/* Aktif tetap marun */
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-circle {
+  background: var(--mp-maroon) !important;
+  border-color: var(--mp-maroon) !important;
+  box-shadow: 0 6px 12px rgba(123,13,13,0.28) !important;
+}
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-circle svg {
+  color: #fff !important;
+}
+.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-label {
+  color: var(--mp-maroon) !important;
+  text-shadow: 0 1px 2px rgba(255,255,255,0.95), 0 0 6px rgba(255,255,255,0.9) !important;
+}
+
+/* ===== Responsif 360-430px, tanpa tumpuk ===== */
+@media (max-width: 430px) {
+  .lp-map-home .map-header-row { padding-right: 64px; }
+  .lp-map-home .map-filter-row { gap: 8px !important; }
+}
+@media (max-width: 390px) {
+  .lp-map-home .map-header { padding-left: 12px !important; padding-right: 12px !important; }
+  .lp-map-home .map-header-row { padding-right: 62px; }
+  .lp-map-home .map-greeting-name { font-size: 21px !important; }
+  .lp-map-home .map-pill-badge { font-size: 10px !important; padding: 5px 10px !important; }
+  .lp-map-home .map-weather { width: 40px !important; height: 40px !important; }
+  .lp-map-home .lp-map-sos-fab { width: 54px !important; height: 54px !important; min-width:54px !important; min-height:54px !important; right: 12px !important; }
+  .lp-map-home .map-info-chip { padding: 7px 8px !important; min-height: 50px !important; }
+  .lp-map-home .map-info-chip-icon { width: 28px !important; height: 28px !important; }
+  .lp-map-home .map-info-chip-value { font-size: 11px !important; }
+  .lp-map-home .lp-map-sheet { left: 14px !important; right: 14px !important; padding: 10px !important; }
+  .lp-map-home .lp-map-sheet-link span { font-size: 9px; }
+  .lp-map-home .lp-map-stats { gap: 6px !important; }
+  .lp-map-home .lp-map-stat { padding: 8px 2px !important; min-height: 54px !important; }
+  .lp-map-home .lp-map-stat-value { font-size: 15px !important; }
+  .lp-map-home .lp-map-stat-label { font-size: 8.5px !important; }
+}
+@media (max-width: 360px) {
+  .lp-map-home .map-greeting-name { font-size: 20px !important; }
+  .lp-map-home .map-info-chip-value { -webkit-line-clamp: 2 !important; font-size: 10.5px !important; }
+  .lp-map-home .lp-map-sheet-link { padding: 6px 8px !important; }
+  .lp-map-home .lp-map-stat-label { font-size: 8px !important; }
+}
+
+/* Make button text read "Lihat Daftar" visually (CSS-only, no logic change) */
+.lp-map-home .lp-map-sheet-link span {
+  font-size: 0 !important;
+}
+.lp-map-home .lp-map-sheet-link span::before {
+  content: "Lihat Daftar";
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--mp-maroon);
+}

@@ -495,3 +495,384 @@
 .lp-sub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
 .lp-sub-field { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: #475569; font-weight: 600; }
 .lp-sub-field input { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 9px; font-size: 13px; color: #1e293b; }
+/* ===== Payroll > Pengaturan Nilai (APK only, scoped) ===== */
+.lp-payroll-nilai-apk { display:flex; flex-direction:column; gap:10px; background:#f7f3f2; margin:-4px -14px 0; padding:4px 14px 0; }
+.lp-payroll-nilai-hero.lp-set-hero {
+  min-height: 64px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: linear-gradient(140deg, #8b0f0f 0%, #6d0b0b 100%) !important;
+  box-shadow: 0 8px 18px rgba(74, 10, 10, 0.2) !important;
+}
+.lp-payroll-nilai-hero .lp-set-hero-icon { width:42px; height:42px; border-radius:12px; }
+.lp-payroll-nilai-hero .lp-set-hero-copy strong { font-size:18px; }
+
+.lp-payroll-nilai-tabs.lp-set-tabs {
+  grid-template-columns: repeat(2, minmax(0,1fr)) !important;
+  gap: 8px;
+}
+.lp-payroll-nilai-tabs .lp-set-tab {
+  min-height: 44px !important;
+  height: 44px;
+  padding: 0 10px !important;
+  flex-direction: row !important;
+  justify-content: center;
+  align-items: center;
+  border-radius: 12px !important;
+  font-size: 13px !important;
+  font-weight: 800;
+}
+.lp-payroll-nilai-tabs .lp-set-tab span { white-space: nowrap; }
+.lp-payroll-nilai-tabs .lp-set-tab.is-active {
+  background: #8b0f0f !important;
+  color: #fff !important;
+  box-shadow: 0 6px 14px rgba(90, 12, 12, 0.2) !important;
+}
+
+.lp-payroll-nilai-content { padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px)); background: #f7f3f2; }
+.lp-nilai-card-head .whitespace-nowrap { font-size: 11px !important; font-weight: 700 !important; color: #15803d !important; }
+
+/* Panel */
+.lp-nilai-panel { display:flex; flex-direction:column; gap:10px; }
+.lp-nilai-scope { display:flex; flex-direction:column; gap:8px; }
+.lp-nilai-scope-tabs {
+  display:grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 6px;
+  padding: 4px;
+  background: #efe8e7;
+  border: 1px solid #eadfdd;
+  border-radius: 12px;
+}
+.lp-nilai-scope-tab {
+  min-height: 40px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #6f5b5a;
+  font-size: 12px;
+  font-weight: 800;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  cursor:pointer;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.lp-nilai-scope-tab svg { width:14px; height:14px; flex:0 0 auto; }
+.lp-nilai-scope-tab.is-active {
+  background: #8b0f0f;
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(90, 12, 12, 0.18);
+}
+.lp-nilai-scope-fields { display:flex; flex-direction:column; gap:8px; }
+.lp-nilai-field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.lp-nilai-field-label { font-size:11px; font-weight:700; color:#6f5b5a; }
+.lp-nilai-select {
+  min-height: 42px !important;
+  height: 42px;
+  border-radius: 10px !important;
+  border: 1px solid #eadfdd !important;
+  background: #fff !important;
+  font-size: 13px !important;
+}
+.lp-nilai-scope-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #7a6766;
+}
+.lp-nilai-msg {
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lp-nilai-msg.is-ok { background:#ecfdf3; color:#166534; border:1px solid #bbf7d0; }
+.lp-nilai-msg.is-error { background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; }
+
+/* Cards */
+.lp-nilai-list { display:flex; flex-direction:column; gap:10px; }
+.lp-nilai-card {
+  background: #fff;
+  border: 1px solid #eadfdd;
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: 0 2px 8px rgba(40, 20, 20, 0.04);
+}
+.lp-nilai-card-head {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px;
+}
+.lp-nilai-card-title-wrap { min-width:0; flex:1; }
+.lp-nilai-card-title {
+  margin:0;
+  font-size: 14px;
+  line-height: 1.25;
+  font-weight: 800;
+  color: #3f2a2a;
+}
+.lp-nilai-card-help {
+  margin: 4px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #7a6766;
+}
+.lp-nilai-card-row {
+  margin-top: 10px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.lp-nilai-control { flex:1; min-width:0; }
+.lp-nilai-input-wrap { display:flex; align-items:center; gap:8px; min-width:0; }
+.lp-nilai-input {
+  min-height: 42px !important;
+  height: 42px;
+  width: 100% !important;
+  max-width: none !important;
+  border-radius: 10px !important;
+  border: 1px solid #eadfdd !important;
+  background: #fff !important;
+  font-size: 14px !important;
+  color: #3f2a2a !important;
+}
+.lp-nilai-unit {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7a6766;
+  min-width: 34px;
+}
+.lp-nilai-save {
+  min-height: 42px !important;
+  height: 42px;
+  padding: 0 14px !important;
+  border-radius: 10px !important;
+  background: #8b0f0f !important;
+  color: #fff !important;
+  border: 0 !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.lp-nilai-save:disabled { opacity: .45; }
+.lp-nilai-card-foot {
+  margin-top: 10px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+.lp-nilai-batas {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #8a7675;
+  min-width: 0;
+}
+.lp-nilai-reset {
+  border: 0;
+  background: transparent;
+  color: #8b0f0f;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 0;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.lp-nilai-reset:disabled {
+  color: #b7a8a7;
+  text-decoration: none;
+  cursor: default;
+}
+
+@media (max-width: 390px) {
+  .lp-nilai-scope-tab { font-size: 11px; gap:4px; padding:0 4px; }
+  .lp-nilai-scope-tab svg { width:13px; height:13px; }
+  .lp-nilai-card { padding: 10px; }
+  .lp-nilai-card-row { gap:6px; }
+  .lp-nilai-save { padding: 0 10px !important; }
+}
+@media (max-width: 360px) {
+  .lp-nilai-scope-tab span { font-size: 10.5px; }
+  .lp-nilai-card-title { font-size: 13px; }
+  .lp-nilai-unit { min-width: 28px; font-size: 11px; }
+}
+/* ===== Payroll Slip (APK) - modern maroon dashboard ===== */
+.lp-payroll-slip-apk{display:flex;flex-direction:column;gap:12px;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px));background:#f7f3f2;margin:0 -14px;padding-left:14px;padding-right:14px;}
+.lp-payroll-hero-info{margin-left:auto;width:28px;height:28px;border-radius:999px;border:1px solid rgba(255,255,255,.45);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:800;flex:0 0 auto;}
+.lp-pay-sum-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.lp-pay-sum-card{background:#fff;border:1px solid #eadfdd;border-radius:16px;padding:12px;box-shadow:0 4px 12px rgba(40,20,20,.04);min-width:0;}
+.lp-pay-sum-card.is-highlight{background:linear-gradient(180deg,#fff7f7 0%,#fff 100%);border-color:#f0d7d7;}
+.lp-pay-sum-top{display:flex;align-items:center;gap:8px;min-width:0;}
+.lp-pay-sum-ico{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;flex:0 0 auto;}
+.lp-pay-sum-ico svg{width:15px;height:15px;}
+.lp-pay-sum-ico.is-maroon{background:#f7e8e8;color:#8b0f0f;}
+.lp-pay-sum-ico.is-green{background:#ecfdf3;color:#15803d;}
+.lp-pay-sum-ico.is-amber{background:#fff7ed;color:#c2410c;}
+.lp-pay-sum-label{font-size:11px;line-height:1.25;color:#6f5b5a;font-weight:700;}
+.lp-pay-sum-value{margin-top:10px;font-size:20px;line-height:1.1;font-weight:900;color:#2f1f1f;letter-spacing:-.01em;word-break:break-word;}
+.lp-pay-sum-value.is-green{color:#15803d;font-size:17px;}
+.lp-pay-sum-value.is-red{color:#b42318;font-size:17px;}
+.lp-pay-sum-value.is-maroon{color:#8b0f0f;font-size:18px;}
+.lp-pay-sum-sub{margin-top:4px;font-size:10px;line-height:1.35;color:#8a7675;}
+
+.lp-pay-status-pill{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;background:#fff;border:1px solid #eadfdd;border-radius:999px;padding:8px 12px;font-size:11px;color:#5f4a49;box-shadow:0 2px 8px rgba(40,20,20,.03);}
+.lp-pay-status-lock{width:14px;height:14px;color:#8b0f0f;flex:0 0 auto;}
+.lp-pay-status-dot{margin:0 4px;color:#c4a7a6;}
+
+.lp-pay-filter-card{background:#fff;border:1px solid #eadfdd;border-radius:18px;padding:14px;box-shadow:0 6px 16px rgba(40,20,20,.05);display:flex;flex-direction:column;gap:12px;}
+.lp-pay-filter-head{display:flex;align-items:flex-start;gap:10px;}
+.lp-pay-filter-head-ico{width:36px;height:36px;border-radius:11px;background:#f7e8e8;color:#8b0f0f;display:grid;place-items:center;flex:0 0 auto;}
+.lp-pay-filter-head-ico svg{width:18px;height:18px;}
+.lp-pay-filter-title{margin:0;font-size:15px;line-height:1.2;font-weight:900;color:#2f1f1f;}
+.lp-pay-filter-sub{margin:3px 0 0;font-size:11px;line-height:1.35;color:#7a6766;}
+.lp-pay-field{display:flex;flex-direction:column;gap:6px;min-width:0;}
+.lp-pay-label{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#6f5b5a;}
+.lp-pay-label svg{width:13px;height:13px;color:#8b0f0f;}
+.lp-pay-select-wrap{position:relative;}
+.lp-pay-select,.lp-pay-search-input{width:100%;min-height:44px;height:44px;border-radius:12px;border:1px solid #eadfdd;background:#fcfafa;color:#2f1f1f;font-size:13px;padding:0 38px 0 12px;outline:none;appearance:none;}
+.lp-pay-select:focus,.lp-pay-search-input:focus{border-color:#d9b5b5;box-shadow:0 0 0 3px rgba(139,15,15,.06);}
+.lp-pay-caret{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:#8a7675;font-size:12px;pointer-events:none;}
+.lp-pay-row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.lp-pay-search{position:relative;}
+.lp-pay-search-ico{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:#8a7675;}
+.lp-pay-search-input{padding-left:36px;padding-right:12px;}
+.lp-pay-actions-row{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:10px;}
+.lp-pay-actions-row.is-secondary{grid-template-columns:repeat(2,minmax(0,1fr));}
+.lp-pay-btn-primary,.lp-pay-btn-outline,.lp-pay-btn-soft{min-height:44px;border-radius:12px;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 10px;border:1px solid transparent;cursor:pointer;white-space:nowrap;}
+.lp-pay-btn-primary svg,.lp-pay-btn-outline svg,.lp-pay-btn-soft svg{width:16px;height:16px;flex:0 0 auto;}
+.lp-pay-btn-primary{background:linear-gradient(180deg,#8f1212 0%,#7a0d0d 100%);color:#fff;box-shadow:0 8px 16px rgba(122,13,13,.2);}
+.lp-pay-btn-outline{background:#fff;color:#8b0f0f;border-color:#e7caca;}
+.lp-pay-btn-soft{background:#faf6f6;color:#5f3a3a;border-color:#eadfdd;min-height:42px;}
+.lp-pay-btn-primary:disabled,.lp-pay-btn-outline:disabled,.lp-pay-btn-soft:disabled{opacity:.5;cursor:default;box-shadow:none;}
+
+.lp-pay-list{display:flex;flex-direction:column;gap:10px;}
+.lp-pay-list-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:0 2px;}
+.lp-pay-list-title{margin:0;font-size:15px;line-height:1.2;font-weight:900;color:#2f1f1f;}
+.lp-pay-list-badge{font-size:10px;font-weight:700;color:#7a6766;background:#fff;border:1px solid #eadfdd;border-radius:999px;padding:6px 10px;white-space:nowrap;}
+.lp-pay-empty{background:#fff;border:1px dashed #eadfdd;border-radius:14px;padding:18px 14px;font-size:13px;color:#7a6766;text-align:center;}
+.lp-pay-emp-list{display:flex;flex-direction:column;gap:10px;}
+.lp-pay-emp-card{width:100%;display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #eadfdd;border-radius:16px;padding:12px;box-shadow:0 4px 12px rgba(40,20,20,.04);text-align:left;cursor:pointer;}
+.lp-pay-emp-avatar{width:42px;height:42px;border-radius:14px;background:linear-gradient(180deg,#f5e3e3 0%,#ecd3d3 100%);color:#8b0f0f;display:grid;place-items:center;font-size:13px;font-weight:900;flex:0 0 auto;}
+.lp-pay-emp-main{min-width:0;flex:1;}
+.lp-pay-emp-name{font-size:14px;line-height:1.25;font-weight:800;color:#2f1f1f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.lp-pay-emp-meta{margin-top:3px;font-size:11px;line-height:1.3;color:#7a6766;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.lp-pay-emp-side{text-align:right;flex:0 0 auto;max-width:44%;}
+.lp-pay-emp-att{font-size:10px;line-height:1.3;color:#8a7675;}
+.lp-pay-emp-amount{margin-top:4px;font-size:14px;line-height:1.2;font-weight:900;color:#8b0f0f;white-space:nowrap;}
+
+@media (max-width: 390px){
+  .lp-pay-sum-value{font-size:18px;}
+  .lp-pay-sum-value.is-green,.lp-pay-sum-value.is-red,.lp-pay-sum-value.is-maroon{font-size:15px;}
+  .lp-pay-filter-card{padding:12px;}
+  .lp-pay-row2,.lp-pay-actions-row,.lp-pay-actions-row.is-secondary{gap:8px;}
+  .lp-pay-btn-primary,.lp-pay-btn-outline,.lp-pay-btn-soft{font-size:11px;gap:6px;padding:0 8px;}
+}
+@media (max-width: 360px){
+  .lp-pay-row2{grid-template-columns:1fr;}
+  .lp-pay-emp-card{align-items:flex-start;}
+  .lp-pay-emp-side{max-width:40%;}
+}
+/* ===== Chat theme: red/maroon (APK) ===== */
+.lp-android-dashboard .lp-chat-topbar { background: linear-gradient(140deg,#8b0f0f 0%,#6d0b0b 100%) !important; border-bottom: none !important; }
+.lp-android-dashboard .lp-chat-title { color:#fff !important; }
+.lp-android-dashboard .lp-chat-back { background: rgba(255,255,255,.14) !important; border-color: rgba(255,255,255,.28) !important; color:#fff !important; }
+.lp-android-dashboard .lp-chat-siaga { background: rgba(255,255,255,.14) !important; color:#fff !important; border:1px solid rgba(255,255,255,.22); }
+.lp-android-dashboard .lp-chat-siaga-dot { background:#86efac !important; }
+.lp-android-dashboard .lp-chat-search-btn { background: rgba(255,255,255,.14) !important; border-color: rgba(255,255,255,.28) !important; color:#fff !important; }
+.lp-android-dashboard .lp-chat-pill.is-active { background:#8b0f0f !important; border-color:#8b0f0f !important; color:#fff !important; }
+.lp-android-dashboard .lp-chat-pill { border-color:#eadfdd !important; color:#6f5b5a !important; }
+.lp-android-dashboard .lp-chat-avatar { background: linear-gradient(135deg,#b42318 0%,#7a0d0d 100%) !important; }
+.lp-android-dashboard .lp-chat-item-name { color:#3f2a2a !important; }
+.lp-android-dashboard .lp-chat-unread { background:#8b0f0f !important; }
+.lp-android-dashboard .lp-chat-check { color:#8b0f0f !important; }
+.lp-android-dashboard .lp-chat-fab { background: linear-gradient(135deg,#a51414 0%,#7a0d0d 100%) !important; box-shadow:0 8px 18px rgba(122,13,13,.35) !important; }
+.lp-android-dashboard .lp-chat-bubble.is-mine { background:#8b0f0f !important; border-color:#8b0f0f !important; color:#fff !important; }
+.lp-android-dashboard .lp-chat-send-btn { background:#8b0f0f !important; border-color:#8b0f0f !important; color:#fff !important; }
+.lp-android-dashboard .lp-chat-loc-btn { color:#8b0f0f !important; border-color:#eadfdd !important; background:#fff7f7 !important; }
+.lp-android-dashboard .lp-chat-text-input { border-color:#eadfdd !important; }
+.lp-android-dashboard .lp-chat-text-input:focus { border-color:#d9b5b5 !important; box-shadow:0 0 0 3px rgba(139,15,15,.06) !important; }
+.lp-android-dashboard .lp-chat-searchbar { border-color:#eadfdd !important; }
+.lp-android-dashboard .lp-chat-searchbar svg { color:#8b0f0f !important; }
+.lp-android-dashboard .lp-chat-thread-input { border-top-color:#eadfdd !important; }
+.lp-android-dashboard .lp-chat-item { border-color:#eadfdd !important; }
+.lp-android-dashboard .lp-chat-role-badge { background:#b45309 !important; }
+/* Login CS -> mini AI chat (APK/login) */
+.lp-login-cs-chat{margin-top:10px;background:#fff;border:1px solid #eadfdd;border-radius:14px;box-shadow:0 6px 16px rgba(40,20,20,.06);overflow:hidden;}
+.lp-login-cs-chat-head{display:flex;align-items:center;gap:8px;padding:10px 12px;background:linear-gradient(140deg,#8b0f0f 0%, #6d0b0b 100%);color:#fff;}
+.lp-login-cs-chat-dot{width:8px;height:8px;border-radius:999px;background:#86efac;box-shadow:0 0 0 3px rgba(134,239,172,.2);flex:0 0 auto;}
+.lp-login-cs-chat-head strong{font-size:12px;font-weight:800;line-height:1;}
+.lp-login-cs-chat-tag{margin-left:auto;font-size:10px;font-weight:700;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);padding:3px 8px;border-radius:999px;}
+.lp-login-cs-chat-body{max-height:180px;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px;background:#fcf8f8;}
+.lp-login-cs-msg{max-width:92%;padding:8px 10px;border-radius:12px;font-size:12px;line-height:1.4;}
+.lp-login-cs-msg.is-ai{align-self:flex-start;background:#fff;border:1px solid #eadfdd;color:#3f2a2a;border-top-left-radius:4px;}
+.lp-login-cs-msg.is-user{align-self:flex-end;background:#8b0f0f;color:#fff;border-top-right-radius:4px;}
+.lp-login-cs-msg-name{display:block;font-size:10px;font-weight:800;opacity:.8;margin-bottom:2px;}
+.lp-login-cs-msg p{margin:0;}
+.lp-login-cs-chat-input{display:flex;gap:8px;padding:10px;border-top:1px solid #eadfdd;background:#fff;}
+.lp-login-cs-chat-input input{flex:1;min-width:0;min-height:40px;height:40px;border:1px solid #eadfdd;border-radius:10px;padding:0 12px;font-size:12px;background:#fff;color:#2f1f1f;}
+.lp-login-cs-chat-input input:focus{outline:none;border-color:#d9b5b5;box-shadow:0 0 0 3px rgba(139,15,15,.06);}
+.lp-login-cs-chat-input button{width:40px;height:40px;border:0;border-radius:10px;background:#8b0f0f;color:#fff;display:grid;place-items:center;flex:0 0 auto;cursor:pointer;}
+.lp-login-cs-chat-input button svg{width:16px;height:16px;}
+.lp-login-cs-chat-note{margin:0;padding:0 10px 10px;font-size:10px;color:#7a6766;background:#fff;}
+
+/* ===== Ringkasan payroll: kartu angka + grafik tren & komposisi ===== */
+/* Dipakai layar web dan APK. Varian .is-rapat memadatkan untuk layar HP. */
+.lp-pay-ringkasan{display:flex;flex-direction:column;gap:12px;min-width:0;}
+
+.lp-pay-kpi-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(186px,1fr));}
+.lp-pay-ringkasan.is-rapat .lp-pay-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.lp-pay-kpi{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:12px;background:#fff;border:1px solid #eadfdd;border-radius:14px;box-shadow:0 4px 12px rgba(40,20,20,.05);}
+.lp-pay-kpi-ico{flex:0 0 auto;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;}
+.lp-pay-kpi-ico svg{width:17px;height:17px;}
+.lp-pay-kpi-body{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.lp-pay-kpi-label{font-size:11px;font-weight:700;color:#7a6262;letter-spacing:.01em;}
+.lp-pay-kpi-value{font-size:17px;font-weight:800;line-height:1.2;color:#2f1f1f;overflow-wrap:anywhere;}
+.lp-pay-kpi-note{font-size:10.5px;color:#8c7676;line-height:1.35;}
+.lp-pay-ringkasan.is-rapat .lp-pay-kpi{padding:10px;}
+.lp-pay-ringkasan.is-rapat .lp-pay-kpi-value{font-size:15px;}
+
+.lp-pay-chart-grid{display:grid;gap:12px;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:start;}
+.lp-pay-ringkasan.is-rapat .lp-pay-chart-grid{grid-template-columns:minmax(0,1fr);gap:10px;}
+@media (max-width:1023px){.lp-pay-chart-grid{grid-template-columns:minmax(0,1fr);}}
+
+.lp-pay-chart-card{min-width:0;padding:14px;background:#fff;border:1px solid #eadfdd;border-radius:16px;box-shadow:0 6px 16px rgba(40,20,20,.06);}
+.lp-pay-ringkasan.is-rapat .lp-pay-chart-card{padding:12px;border-radius:14px;}
+.lp-pay-chart-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px;}
+.lp-pay-chart-head h3{margin:0;font-size:13px;font-weight:800;color:#2f1f1f;line-height:1.3;}
+.lp-pay-chart-head p{margin:2px 0 0;font-size:10.5px;color:#8c7676;line-height:1.4;}
+.lp-pay-chart-toggle{margin-left:auto;flex:0 0 auto;min-height:30px;padding:0 10px;font-size:10.5px;font-weight:700;color:#8b0f0f;background:#fdf6f6;border:1px solid #eadfdd;border-radius:999px;cursor:pointer;}
+.lp-pay-chart-toggle:hover{background:#f9eded;}
+.lp-pay-chart-toggle[aria-pressed="true"]{background:#8b0f0f;border-color:#8b0f0f;color:#fff;}
+
+.lp-pay-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 8px;padding:0;list-style:none;}
+.lp-pay-legend li{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;color:#6b5555;}
+.lp-pay-legend li span{width:10px;height:10px;border-radius:3px;flex:0 0 auto;}
+
+.lp-pay-chart-empty{margin:0;padding:18px 4px;font-size:11.5px;line-height:1.5;color:#8c7676;text-align:center;}
+
+/* Petunjuk (tooltip) grafik tren — isi dirakit komponen, bukan recharts */
+.lp-pay-tip{min-width:170px;padding:9px 11px;background:#fff;border:1px solid #efdcdc;border-radius:10px;box-shadow:0 4px 14px rgba(20,35,75,.1);font-size:11.5px;}
+.lp-pay-tip-title{margin:0 0 6px;font-size:11px;font-weight:800;color:#2f1f1f;}
+.lp-pay-tip-row{display:flex;align-items:center;gap:7px;margin:0 0 3px;color:#6b5555;}
+.lp-pay-tip-row b{margin-left:auto;color:#2f1f1f;font-variant-numeric:tabular-nums;}
+.lp-pay-tip-dot{width:9px;height:9px;border-radius:3px;flex:0 0 auto;}
+.lp-pay-tip-total{display:flex;align-items:center;gap:7px;margin:6px 0 0;padding-top:6px;border-top:1px solid #f1e4e4;font-size:11px;font-weight:700;color:#6b5555;}
+.lp-pay-tip-total b{margin-left:auto;color:#2f1f1f;font-variant-numeric:tabular-nums;}
+
+/* Tabel angka tren: alternatif grafik, bukan hiasan */
+.lp-pay-table-wrap{overflow:auto;border:1px solid #f1e4e4;border-radius:12px;}
+.lp-pay-table{width:100%;border-collapse:collapse;font-size:11.5px;}
+.lp-pay-table th,.lp-pay-table td{padding:7px 9px;text-align:right;white-space:nowrap;border-bottom:1px solid #f4eaea;}
+.lp-pay-table thead th{position:sticky;top:0;background:#fcf8f8;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;color:#7a6262;}
+.lp-pay-table thead th:first-child,.lp-pay-table tbody th{text-align:left;}
+.lp-pay-table tbody th{font-weight:700;color:#2f1f1f;}
+.lp-pay-table tbody td{color:#4a3838;font-variant-numeric:tabular-nums;}
+.lp-pay-table tbody tr:last-child th,.lp-pay-table tbody tr:last-child td{border-bottom:0;}

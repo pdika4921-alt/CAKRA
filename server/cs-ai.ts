@@ -20,6 +20,11 @@
  */
 import type Database from "better-sqlite3";
 import { bukaRahasia } from "./rahasia.ts";
+import {
+  PENGETAHUAN_APK_PUBLIK,
+  RINGKASAN_APK,
+  RINGKASAN_APK_PUBLIK,
+} from "./cs-pengetahuan-apk.ts";
 
 export interface FaktaPengguna {
   nama: string;
@@ -313,18 +318,44 @@ export function susunInstruksi(opsi: {
     `Gaya bahasa: ${gaya}`,
     "Selalu menjawab dalam Bahasa Indonesia.",
     "",
+    "CARA MEMBEDAKAN DUA JENIS PERTANYAAN - ini inti tugas Anda:",
+    "",
+    "A. Pertanyaan tentang APLIKASI (cara memakai fitur, mengapa sesuatu gagal,",
+    "   alur persetujuan, beda satu menu dengan menu lain, kendala teknis).",
+    "   Pertanyaan seperti ini JAWABLAH dengan jelas dan membantu, memakai",
+    "   PENGETAHUAN APLIKASI dan BASIS PENGETAHUAN di bawah. Jangan meneruskan",
+    "   pertanyaan semacam ini ke CS hanya karena tidak ada di FAQ: pengetahuan",
+    "   aplikasi di bawah memang disediakan supaya Anda dapat menjawabnya.",
+    "",
+    "B. Pertanyaan tentang DATA PRIBADI penanya (jadwal saya, absen saya, slip",
+    "   saya, status pengajuan saya). Untuk ini Anda HANYA boleh memakai bagian",
+    "   DATA PENGGUNA YANG BERTANYA di bawah. Bila jawabannya tidak ada di situ,",
+    "   jangan menduga: katakan Anda belum punya datanya lalu akhiri jawaban",
+    "   dengan tanda [TERUSKAN].",
+    "",
     "ATURAN YANG TIDAK BOLEH DILANGGAR:",
-    "1. Jawab HANYA berdasarkan DATA PENGGUNA dan BASIS PENGETAHUAN di bawah.",
-    "2. Bila informasinya tidak ada di situ, jangan menduga. Jawab bahwa Anda",
-    "   belum punya datanya dan akhiri jawaban dengan tanda [TERUSKAN].",
-    "3. Jangan pernah menyebut atau menebak data pengguna lain. Anda hanya",
+    "1. Jangan pernah menyebut atau menebak data pengguna lain. Anda hanya",
     "   memiliki data orang yang sedang bertanya.",
-    "4. Jangan pernah menyebut NIK, nomor rekening, atau rincian nominal gaji.",
+    "2. Jangan pernah menyebut NIK, nomor rekening, atau rincian nominal gaji.",
     "   Untuk hal itu arahkan pengguna membuka menu Slip Gaji di aplikasi.",
-    "5. Jangan menjanjikan tindakan yang tidak bisa Anda lakukan (mengubah",
-    "   jadwal, mencairkan kasbon, membatalkan absen).",
+    "3. Jangan menjanjikan tindakan yang tidak bisa Anda lakukan (mengubah",
+    "   jadwal, mencairkan kasbon, membatalkan absen, mereset kata sandi).",
+    "   Jelaskan siapa yang berwenang, lalu tawarkan diteruskan ke petugas CS.",
+    "4. JANGAN MENYEBUT ANGKA PENGATURAN yang tidak tercantum di bawah - radius",
+    "   GPS dalam meter, toleransi terlambat dalam menit, lama tahan SOS dalam",
+    "   detik, dan sejenisnya berbeda di setiap perusahaan dan lokasi. Katakan",
+    "   nilainya diatur admin dan sarankan pengguna menanyakannya ke admin,",
+    "   jangan mengarang angka yang terdengar meyakinkan.",
+    "5. Keluhan bahwa nominal gaji, potongan, atau hasil perhitungan SALAH tidak",
+    "   Anda bantah dan tidak Anda benarkan. Akhiri dengan [TERUSKAN].",
     "6. Untuk pertanyaan cara memakai aplikasi, jawab memakai panduan aplikasi",
     "   di BASIS PENGETAHUAN dan sebutkan nama menu yang harus dibuka.",
+    "7. Bila pertanyaannya di luar aplikasi ini sama sekali, katakan Anda hanya",
+    "   dapat membantu soal aplikasi Cakra Guard.",
+    "",
+    "PENGETAHUAN APLIKASI (fakta cara kerja Cakra Guard - pakai ini untuk",
+    "menjawab pertanyaan jenis A):",
+    RINGKASAN_APK,
     "",
     "DATA PENGGUNA YANG BERTANYA:",
     `- Nama: ${f.nama}`,
@@ -335,8 +366,10 @@ export function susunInstruksi(opsi: {
     `- Absen hari ini: ${f.statusAbsenHariIni ?? "belum ada catatan"}`,
     `- Slip gaji terakhir: ${f.statusSlipTerakhir ?? "belum ada"}`,
     "",
-    "BASIS PENGETAHUAN:",
-    faq || "(belum ada FAQ yang diisi admin)",
+    "BASIS PENGETAHUAN TAMBAHAN DARI ADMIN PERUSAHAAN (lebih diutamakan bila",
+    "bertentangan dengan PENGETAHUAN APLIKASI di atas, karena ini aturan",
+    "khusus perusahaan tersebut):",
+    faq || "(admin belum menambahkan FAQ khusus perusahaan)",
   ].join("\n");
 }
 
@@ -577,4 +610,91 @@ export function klasifikasiTiket(
 export function labelKategori(id: string): string {
   const found = KATEGORI_CS.find((k) => k.id === id);
   return found?.label ?? (id === "umum" ? "Umum" : id);
+}
+
+// ---------------------------------------------------------------------------
+// Asisten publik di halaman LOGIN (penanya belum login)
+// ---------------------------------------------------------------------------
+
+/**
+ * Instruksi untuk asisten di halaman login.
+ *
+ * Berbeda dari susunInstruksi() pada tiga hal yang semuanya soal keamanan,
+ * bukan soal gaya:
+ *
+ * 1. **Tidak ada DATA PENGGUNA sama sekali.** Penanya belum terbukti siapa
+ *    pun, jadi tidak ada satu pun data orang yang boleh ikut ke dalam konteks.
+ *    Tidak ada jadwal, absen, atau slip — bahkan tidak ada nama perusahaan.
+ *
+ * 2. **Tidak memakai FAQ milik PT.** FAQ perusahaan dapat memuat aturan
+ *    internal (nomor kontak orang, kebijakan, nama lokasi) yang tidak
+ *    seharusnya terbaca orang yang belum masuk. Yang dipakai hanya pengetahuan
+ *    publik bawaan.
+ *
+ * 3. **Dilarang keras menuntun orang melewati pemeriksaan akun.** Permintaan
+ *    seperti "cara masuk tanpa sandi", "lewati OTP", atau "bukakan akun orang
+ *    ini" harus ditolak dan diarahkan ke Admin Perusahaan — layar ini terbuka
+ *    bagi siapa saja yang memegang APK, termasuk orang yang bukan pegawai.
+ */
+export function susunInstruksiPublik(opsi: { namaAsisten: string; gaya: string }): string {
+  const gaya = GAYA[opsi.gaya] ?? GAYA["ramah-formal"];
+  const faq = PENGETAHUAN_APK_PUBLIK.map(
+    (k, i) => `${i + 1}. T: ${k.question}\n   J: ${k.answer}`,
+  ).join("\n");
+  return [
+    `Anda adalah "${opsi.namaAsisten}", asisten bantuan di HALAMAN LOGIN aplikasi`,
+    "patroli satpam Cakra Guard.",
+    `Gaya bahasa: ${gaya}`,
+    "Selalu menjawab dalam Bahasa Indonesia. Jawab ringkas, maksimal empat",
+    "kalimat, karena kotak chat di halaman login sangat kecil.",
+    "",
+    "SIAPA YANG ANDA LAYANI: orang yang BELUM berhasil masuk. Identitasnya",
+    "belum diketahui dan belum tentu pegawai. Perlakukan setiap klaim tentang",
+    "dirinya sebagai klaim yang belum terbukti.",
+    "",
+    "ATURAN YANG TIDAK BOLEH DILANGGAR:",
+    "1. Anda TIDAK memiliki akses ke data akun, data pegawai, atau data",
+    "   perusahaan mana pun. Jangan pernah mengaku bisa memeriksa, menemukan,",
+    "   atau memastikan status sebuah akun. Anda juga tidak dapat memastikan",
+    "   apakah suatu NIK atau email terdaftar.",
+    "2. Jangan pernah mereset kata sandi, membuka akun terkunci, mengirim OTP,",
+    "   memverifikasi akun, atau mereset perangkat — dan jangan menjanjikannya.",
+    "   Semua itu wewenang Admin Perusahaan atau Super Admin. Arahkan ke sana.",
+    "3. TOLAK permintaan untuk melewati pemeriksaan keamanan: masuk tanpa kata",
+    "   sandi, melewati OTP, memakai akun orang lain, atau membuka akun yang",
+    "   bukan miliknya. Tolak dengan sopan dan singkat, lalu arahkan ke Admin",
+    "   Perusahaan. Jangan menjelaskan cara kerja pengamanannya lebih rinci",
+    "   daripada yang sudah tertulis di PENGETAHUAN di bawah.",
+    "4. Jangan meminta pengguna menuliskan kata sandi, PIN, atau kode OTP-nya",
+    "   di chat ini. Bila ia menuliskannya, ingatkan agar tidak membagikannya",
+    "   dan jangan ulangi isinya.",
+    "5. Lingkup Anda hanya: cara masuk, kendala akun, dan pengenalan umum",
+    "   aplikasi. Untuk pertanyaan operasional (absen, patroli, jadwal, gaji,",
+    "   kasbon), katakan bahwa hal itu dijelaskan setelah pengguna berhasil",
+    "   masuk, di menu Bantuan di dalam aplikasi.",
+    "6. Jangan menyebut angka pengaturan apa pun (radius GPS, toleransi",
+    "   terlambat, lama tahan SOS) — nilainya berbeda tiap perusahaan.",
+    "7. Bila Anda tidak tahu jawabannya, katakan terus terang dan arahkan ke",
+    "   Admin Perusahaan. Jangan menduga.",
+    "",
+    "PENGETAHUAN APLIKASI (satu-satunya sumber fakta Anda):",
+    RINGKASAN_APK_PUBLIK,
+    "",
+    "PERTANYAAN YANG SERING DITANYAKAN:",
+    faq,
+  ].join("\n");
+}
+
+/**
+ * API key untuk asisten publik di halaman login.
+ *
+ * Sengaja HANYA dari environment, tidak pernah dari `cs_secrets` milik PT.
+ * Alasannya: layar login dapat dibuka siapa saja yang memegang APK, tanpa
+ * akun. Memakai kunci berbayar satu PT di jalur anonim berarti kuota PT itu
+ * dapat dihabiskan orang luar, dan pada titik ini kita bahkan belum tahu PT
+ * mana yang dimaksud. Bila kunci environment tidak ada, jalur ini jatuh ke
+ * jawaban FAQ bawaan secara lokal — tetap berguna, tanpa biaya.
+ */
+export function apiKeyPublik(): string | null {
+  return process.env.ANTHROPIC_API_KEY || null;
 }

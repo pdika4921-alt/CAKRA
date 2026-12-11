@@ -19,6 +19,7 @@
 @import "./checkpoint.css";
 @import "./retheme-ops.css";
 @import "./web-theme.css";
+@import "./map-pro.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

@@ -192,7 +192,6 @@ export default function ChatPage() {
       // Jika ada room terpilih, kembali ke daftar room
       if (threadRoomId) {
         setThreadRoomId(null);
-        navigate("/dashboard/chat");
         event.preventDefault();
         return;
       }

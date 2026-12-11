@@ -517,6 +517,7 @@ export default function AndroidMapHomePage() {
         companyId={selectedCompanyId}
         siteId={selectedSiteId || liveQuery.data?.sites[0]?.id || 1}
         hideTrigger
+        immediate
         open={sosDialogOpen}
         onOpenChange={setSosDialogOpen}
         onTriggered={() => { void liveQuery.refetch(); void overviewQuery.refetch(); }}
@@ -652,15 +653,17 @@ export default function AndroidMapHomePage() {
       </section>
 
       {/* FAB SOS */}
-      <button
-        type="button"
-        className="lp-map-sos-fab"
-        onClick={() => setSosDialogOpen(true)}
-        aria-label="Kirim SOS"
-      >
-        <SirenGlyph />
-        <span>SOS</span>
-      </button>
+      {!personnelOpen && picker === null && (
+        <button
+          type="button"
+          className="lp-map-sos-fab"
+          onClick={() => { try { const Ctx=(window as any).AudioContext||(window as any).webkitAudioContext; if(Ctx){ const ctx=new Ctx(); const o=ctx.createOscillator(); const g=ctx.createGain(); o.type='sawtooth'; o.connect(g); g.connect(ctx.destination); const now=ctx.currentTime; g.gain.setValueAtTime(0.0001,now); g.gain.exponentialRampToValueAtTime(0.7,now+0.05); for(let t=0;t<4;t+=0.4){ o.frequency.setValueAtTime(700,now+t); o.frequency.linearRampToValueAtTime(1400,now+t+0.2); o.frequency.linearRampToValueAtTime(700,now+t+0.4);} g.gain.exponentialRampToValueAtTime(0.0001,now+4); o.start(now); o.stop(now+4.05); o.onended=()=>{try{ctx.close();}catch{}} } } catch {} try{(navigator as any).vibrate?.([200,80,200,80,400]);}catch{} setSosDialogOpen(true); }}
+          aria-label="Kirim SOS"
+        >
+          <SirenGlyph />
+          <span>SOS</span>
+        </button>
+      )}
 
       {/* Daftar personel sesuai kartu statistik yang diketuk */}
       {personnelOpen ? (

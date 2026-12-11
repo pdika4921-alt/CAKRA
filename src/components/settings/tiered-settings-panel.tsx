@@ -77,11 +77,12 @@ const PILIHAN_TETAP: Record<string, Array<{ value: string; label: string }>> = {
   ],
 };
 
-export default function TieredSettingsPanel() {
+export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excludeGroups?: string[]; compact?: boolean; variant?: "default" | "android-nilai" } = {}) {
   const { user, companies, sites, can } = useAuth();
   const qc = useQueryClient();
   const isSuperAdmin = user?.role === "super_admin";
   const canManage = can("settings.manage");
+  const isAndroidNilai = props.variant === "android-nilai";
 
   // Tingkat yang sedang diedit.
   const [scope, setScope] = useState<SettingScope>(isSuperAdmin ? "global" : "company");
@@ -113,7 +114,12 @@ export default function TieredSettingsPanel() {
     },
   });
 
-  const items = data?.items ?? [];
+  const allItems = data?.items ?? [];
+  const items = allItems.filter((i) => {
+    if (props.onlyGroups && props.onlyGroups.length > 0) return props.onlyGroups.includes(i.group);
+    if (props.excludeGroups && props.excludeGroups.length > 0) return !props.excludeGroups.includes(i.group);
+    return true;
+  });
   const grup = useMemo(() => {
     const urut: string[] = [];
     for (const item of items) if (!urut.includes(item.group)) urut.push(item.group);
@@ -204,11 +210,11 @@ export default function TieredSettingsPanel() {
   const Wrapper = IS_ANDROID_BUILD ? AndroidCompactWrapper : DesktopWrapper;
 
   return (
-    <Wrapper>
+    <Wrapper variant={props.variant}>
       {/* 1. Pemilih tingkat pengaturan */}
-      <div className="space-y-3">
+      <div className={isAndroidNilai ? "lp-nilai-scope" : "space-y-3"}>
         <div
-          className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1"
+          className={isAndroidNilai ? "lp-nilai-scope-tabs" : "flex flex-wrap items-center gap-1 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1"}
           role="radiogroup"
           aria-label="Tingkat pengaturan"
         >
@@ -231,11 +237,13 @@ export default function TieredSettingsPanel() {
                   setPesan(null);
                   setDraft({});
                 }}
-                className={`flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium ${
-                  scope === id
-                    ? "bg-[var(--lp-navy)] text-[var(--lp-surface)]"
-                    : "text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]"
-                }`}
+                className={isAndroidNilai
+                  ? `lp-nilai-scope-tab ${scope === id ? "is-active" : ""}`
+                  : `flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium ${
+                      scope === id
+                        ? "bg-[var(--lp-navy)] text-[var(--lp-surface)]"
+                        : "text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]"
+                    }`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
                 <span>{label}</span>
@@ -243,11 +251,12 @@ export default function TieredSettingsPanel() {
             ))}
         </div>
 
-        <div className="flex flex-wrap items-end gap-3">
-          {scope !== "global" && (
-            <label className="flex min-w-[180px] flex-1 flex-col gap-1">
-              <span className="text-xs font-medium text-[var(--lp-ink-soft)]">PT</span>
+        {scope !== "global" && (
+          <div className={isAndroidNilai ? "lp-nilai-scope-fields" : "flex flex-wrap items-end gap-3"}>
+            <label className={isAndroidNilai ? "lp-nilai-field" : "flex min-w-[180px] flex-1 flex-col gap-1"}>
+              <span className={isAndroidNilai ? "lp-nilai-field-label" : "text-xs font-medium text-[var(--lp-ink-soft)]"}>PT</span>
               <Select
+                className={isAndroidNilai ? "lp-nilai-select" : undefined}
                 value={String(companyId)}
                 disabled={!isSuperAdmin}
                 onChange={(e) => {
@@ -256,56 +265,60 @@ export default function TieredSettingsPanel() {
                   setDraft({});
                 }}
               >
-                {(isSuperAdmin ? companies : companies.filter((c) => c.id === user?.company_id)).map(
-                  (c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ),
-                )}
-              </Select>
-            </label>
-          )}
-          {scope === "site" && (
-            <label className="flex min-w-[180px] flex-1 flex-col gap-1">
-              <span className="text-xs font-medium text-[var(--lp-ink-soft)]">Lokasi / Pos</span>
-              <Select
-                value={String(siteId)}
-                onChange={(e) => {
-                  setSiteId(Number(e.target.value));
-                  setDraft({});
-                }}
-              >
-                <option value="0">— pilih lokasi —</option>
-                {siteOptions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
+                {(isSuperAdmin ? companies : companies.filter((c) => c.id === user?.company_id)).map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </Select>
             </label>
-          )}
-        </div>
+            {scope === "site" && (
+              <label className={isAndroidNilai ? "lp-nilai-field" : "flex min-w-[180px] flex-1 flex-col gap-1"}>
+                <span className={isAndroidNilai ? "lp-nilai-field-label" : "text-xs font-medium text-[var(--lp-ink-soft)]"}>Lokasi / Pos</span>
+                <Select
+                  className={isAndroidNilai ? "lp-nilai-select" : undefined}
+                  value={String(siteId)}
+                  onChange={(e) => {
+                    setSiteId(Number(e.target.value));
+                    setDraft({});
+                  }}
+                >
+                  <option value="0">- pilih lokasi -</option>
+                  {siteOptions.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </Select>
+              </label>
+            )}
+          </div>
+        )}
 
-        <p className="text-xs text-[var(--lp-ink-soft)]">
-          Nilai yang paling khusus yang berlaku: <strong>Lokasi</strong> mengalahkan{" "}
-          <strong>PT</strong>, PT mengalahkan <strong>Default Global</strong>.
+        <p className={isAndroidNilai ? "lp-nilai-scope-note" : "text-xs text-[var(--lp-ink-soft)]"}>
+          {isAndroidNilai
+            ? "Urutan berlaku: Lokasi > PT > Default Global."
+            : <>Nilai yang paling khusus yang berlaku: <strong>Lokasi</strong> mengalahkan <strong>PT</strong>, PT mengalahkan <strong>Default Global</strong>.</>}
         </p>
       </div>
 
       {pesan && (
         <div
           role="status"
-          className={`rounded-lg border px-3 py-2 text-sm ${
-            pesan.tone === "ok"
-              ? "border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]"
-              : "border-red-300 bg-red-50 text-red-700"
-          }`}
+          className={isAndroidNilai
+            ? `lp-nilai-msg ${pesan.tone === "ok" ? "is-ok" : "is-error"}`
+            : `rounded-lg border px-3 py-2 text-sm ${
+                pesan.tone === "ok"
+                  ? "border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]"
+                  : "border-red-300 bg-red-50 text-red-700"
+              }`}
         >
           {pesan.teks}
         </div>
       )}
 
+
+      {items.length === 0 && (
+        <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] px-3 py-4 text-sm text-[var(--lp-ink-soft)]">
+          Tidak ada pengaturan yang tersedia untuk bagian ini.
+        </div>
+      )}
       {/* 2. Kelompok pengaturan */}
       {grup.length > 1 && (
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Kelompok pengaturan">
@@ -343,99 +356,113 @@ export default function TieredSettingsPanel() {
       )}
 
       {!isLoading && tingkatSiap && (
-        <div className="space-y-2">
+        <div className={isAndroidNilai ? "lp-nilai-list" : "space-y-2"}>
           {itemsTampil.map((item) => {
             const bisaDiaturDiSini = scope !== "site" || item.perSite;
             const berubah = draft[item.key] !== undefined;
-            return (
-              <div
-                key={item.key}
-                className="rounded-[var(--lp-radius-control)] border border-[var(--lp-line)] bg-[var(--lp-surface)] p-3"
+            const batasText = (item.min !== null || item.max !== null)
+              ? `Batas: ${item.min ?? 0}${item.max !== null ? ` - ${item.max}` : "+"}${item.unit ? ` ${item.unit}` : ""}`
+              : "";
+            const control = !bisaDiaturDiSini ? (
+              <p className="text-xs text-[var(--lp-ink-soft)]">Pengaturan ini hanya dapat diubah di tingkat PT atau Default Global.</p>
+            ) : item.type === "bool" ? (
+              <Select
+                className={isAndroidNilai ? "lp-nilai-input" : "max-w-[160px]"}
+                value={nilaiTampil(item) === "true" ? "true" : "false"}
+                disabled={!canManage}
+                onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
               >
+                <option value="true">Ya</option>
+                <option value="false">Tidak</option>
+              </Select>
+            ) : PILIHAN_TETAP[item.key] ? (
+              <Select
+                className={isAndroidNilai ? "lp-nilai-input" : "max-w-[340px]"}
+                value={nilaiTampil(item)}
+                disabled={!canManage}
+                onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
+              >
+                {PILIHAN_TETAP[item.key].map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </Select>
+            ) : (
+              <div className={isAndroidNilai ? "lp-nilai-input-wrap" : "flex items-center gap-2"}>
+                <Input
+                  className={isAndroidNilai ? "lp-nilai-input tabular-nums" : "max-w-[160px] tabular-nums"}
+                  type={item.type === "int" || item.type === "float" ? "number" : item.type === "time" ? "time" : "text"}
+                  inputMode={item.type === "int" ? "numeric" : undefined}
+                  min={item.min ?? undefined}
+                  max={item.max ?? undefined}
+                  value={nilaiTampil(item)}
+                  disabled={!canManage}
+                  aria-label={item.label}
+                  onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
+                />
+                {item.unit && <span className={isAndroidNilai ? "lp-nilai-unit" : "text-xs text-[var(--lp-ink-soft)]"}>{item.unit}</span>}
+              </div>
+            );
+
+            if (isAndroidNilai) {
+              return (
+                <div key={item.key} className="lp-nilai-card">
+                  <div className="lp-nilai-card-head">
+                    <div className="lp-nilai-card-title-wrap">
+                      <p className="lp-nilai-card-title">{item.label}</p>
+                      {item.help && <p className="lp-nilai-card-help">{item.help}</p>}
+                    </div>
+                    <StatusText tone={originTone(item.origin)}>{item.originLabel}</StatusText>
+                  </div>
+
+                  <div className="lp-nilai-card-row">
+                    <div className="lp-nilai-control">{control}</div>
+                    {bisaDiaturDiSini && canManage && (
+                      <Button size="sm" className="lp-nilai-save" disabled={!berubah || simpan.isPending} onClick={() => simpan.mutate({ key: item.key, value: draft[item.key] })}>
+                        <Save className="h-4 w-4" aria-hidden="true" />
+                        <span>Simpan</span>
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="lp-nilai-card-foot">
+                    <span className="lp-nilai-batas">{batasText}</span>
+                    {bisaDiaturDiSini && canManage && (
+                      <button
+                        type="button"
+                        className="lp-nilai-reset"
+                        disabled={!adaOverrideDiTingkatIni(item) || kembalikan.isPending}
+                        title={adaOverrideDiTingkatIni(item) ? "Hapus pengaturan khusus di tingkat ini" : "Sudah mengikuti default"}
+                        onClick={() => kembalikan.mutate(item.key)}
+                      >
+                        Kembalikan
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div key={item.key} className="rounded-[var(--lp-radius-control)] border border-[var(--lp-line)] bg-[var(--lp-surface)] p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold text-[var(--lp-ink)]">{item.label}</p>
-                    {item.help && (
-                      <p className="mt-0.5 text-xs text-[var(--lp-ink-soft)]">{item.help}</p>
-                    )}
+                    {item.help && <p className="mt-0.5 text-xs text-[var(--lp-ink-soft)]">{item.help}</p>}
                   </div>
                   <StatusText tone={originTone(item.origin)}>{item.originLabel}</StatusText>
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {!bisaDiaturDiSini ? (
-                    <p className="text-xs text-[var(--lp-ink-soft)]">
-                      Pengaturan ini hanya dapat diubah di tingkat PT atau Default Global.
-                    </p>
-                  ) : item.type === "bool" ? (
-                    <Select
-                      className="max-w-[160px]"
-                      value={nilaiTampil(item) === "true" ? "true" : "false"}
-                      disabled={!canManage}
-                      onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
-                    >
-                      <option value="true">Ya</option>
-                      <option value="false">Tidak</option>
-                    </Select>
-                  ) : PILIHAN_TETAP[item.key] ? (
-                    <Select
-                      className="max-w-[340px]"
-                      value={nilaiTampil(item)}
-                      disabled={!canManage}
-                      onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
-                    >
-                      {PILIHAN_TETAP[item.key].map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </Select>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <Input
-                        className="max-w-[160px] tabular-nums"
-                        type={
-                          item.type === "int" || item.type === "float"
-                            ? "number"
-                            : item.type === "time"
-                              ? "time"
-                              : "text"
-                        }
-                        inputMode={item.type === "int" ? "numeric" : undefined}
-                        min={item.min ?? undefined}
-                        max={item.max ?? undefined}
-                        value={nilaiTampil(item)}
-                        disabled={!canManage}
-                        aria-label={item.label}
-                        onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
-                      />
-                      {item.unit && (
-                        <span className="text-xs text-[var(--lp-ink-soft)]">{item.unit}</span>
-                      )}
-                    </div>
-                  )}
-
+                  {control}
                   {bisaDiaturDiSini && canManage && (
                     <>
-                      <Button
-                        size="sm"
-                        disabled={!berubah || simpan.isPending}
-                        onClick={() => simpan.mutate({ key: item.key, value: draft[item.key] })}
-                      >
+                      <Button size="sm" disabled={!berubah || simpan.isPending} onClick={() => simpan.mutate({ key: item.key, value: draft[item.key] })}>
                         <Save className="h-4 w-4" aria-hidden="true" />
                         <span>Simpan</span>
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!adaOverrideDiTingkatIni(item) || kembalikan.isPending}
-                        title={
-                          adaOverrideDiTingkatIni(item)
-                            ? "Hapus pengaturan khusus di tingkat ini"
-                            : "Sudah mengikuti default"
-                        }
-                        onClick={() => kembalikan.mutate(item.key)}
-                      >
+                      <Button size="sm" variant="outline" disabled={!adaOverrideDiTingkatIni(item) || kembalikan.isPending}
+                        title={adaOverrideDiTingkatIni(item) ? "Hapus pengaturan khusus di tingkat ini" : "Sudah mengikuti default"}
+                        onClick={() => kembalikan.mutate(item.key)}>
                         <RotateCcw className="h-4 w-4" aria-hidden="true" />
                         <span>Kembalikan ke default</span>
                       </Button>
@@ -443,13 +470,7 @@ export default function TieredSettingsPanel() {
                   )}
                 </div>
 
-                {(item.min !== null || item.max !== null) && (
-                  <p className="mt-1.5 text-[11px] text-[var(--lp-ink-soft)]">
-                    Batas: {item.min ?? 0}
-                    {item.max !== null ? ` – ${item.max}` : "+"}
-                    {item.unit ? ` ${item.unit}` : ""}
-                  </p>
-                )}
+                {batasText && <p className="mt-1.5 text-[11px] text-[var(--lp-ink-soft)]">{batasText}</p>}
               </div>
             );
           })}
@@ -474,7 +495,7 @@ function DesktopWrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
-function AndroidCompactWrapper({ children }: { children: React.ReactNode }) {
+function AndroidCompactWrapper({ children, variant }: { children: React.ReactNode; variant?: "default" | "android-nilai" }) { if (variant === "android-nilai") { return <div className="lp-nilai-panel">{children}</div>; }
   return (
     <AndroidCompactCard
       title="Pengaturan Bertingkat"

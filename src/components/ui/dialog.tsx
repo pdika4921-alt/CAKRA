@@ -56,7 +56,7 @@ export function Dialog({
   if (!open) return null;
   return (
     <div
-      className="lp-dialog-overlay fixed inset-0 z-50 bg-[var(--lp-ink)]/60"
+      className="lp-dialog-overlay fixed inset-0 z-[6000] bg-[var(--lp-ink)]/60"
       role="dialog"
       aria-modal="true"
       aria-label={title}
