@@ -38,6 +38,122 @@ export interface ItemPengetahuan {
   answer: string;
 }
 
+/**
+ * Panduan bawaan tentang ALUR & FUNGSI aplikasi.
+ *
+ * Disimpan di kode, bukan di database, karena isinya mengikuti fitur aplikasi
+ * yang dirilis bersama kode ini. Admin tetap bisa menambah FAQ sendiri; daftar
+ * ini menjadi jawaban dasar ketika pengguna bertanya "cara pakai ..." sehingga
+ * asisten tidak perlu menebak atau langsung meneruskan ke petugas.
+ *
+ * id negatif menandai entri bawaan (tidak punya baris di tabel cs_knowledge),
+ * sehingga penghitung pemakaian FAQ tidak mencoba memperbarui baris yang tidak
+ * ada.
+ */
+export const PENGETAHUAN_BAWAAN: ItemPengetahuan[] = [
+  {
+    id: -1,
+    question: "Bagaimana cara login / masuk aplikasi Cakra Guard?",
+    answer:
+      "Buka aplikasi, lalu masuk memakai email atau NIK terdaftar dan kata sandi. " +
+      "Di APK tersedia juga masuk dengan fingerprint atau kode OTP email. " +
+      "Bila kata sandi lupa, minta reset kepada admin perusahaan atau super admin.",
+  },
+  {
+    id: -2,
+    question: "Bagaimana cara absen masuk (check in) dan absen pulang (check out)?",
+    answer:
+      "Buka menu Absensi, pilih shift yang berlaku, lalu tekan tombol absen masuk. " +
+      "Aplikasi meminta foto selfie dan lokasi GPS; pastikan berada di dalam radius " +
+      "lokasi tugas. Saat pulang, buka menu Absensi lagi dan tekan absen pulang. " +
+      "Bila lokasi tidak terdeteksi, nyalakan GPS dan izin lokasi aplikasi.",
+  },
+  {
+    id: -3,
+    question: "Bagaimana cara melakukan patroli dan scan checkpoint?",
+    answer:
+      "Buka menu Patroli, pilih ronde/pos yang sedang berjalan, lalu pindai QR atau " +
+      "barcode di checkpoint. Setiap scan mencatat waktu dan lokasi. Bila checkpoint " +
+      "tidak terbaca, gunakan pencatatan manual bila tersedia, atau laporkan ke Danru.",
+  },
+  {
+    id: -4,
+    question: "Bagaimana cara mengirim SOS darurat?",
+    answer:
+      "Di halaman utama atau menu Peta & SOS, tekan dan tahan tombol SOS. Alarm beserta " +
+      "lokasi langsung dikirim ke Danru, supervisor, dan admin. Setelah aman, tunggu " +
+      "konfirmasi atau tutup laporan sesuai arahan petugas yang merespons.",
+  },
+  {
+    id: -5,
+    question: "Bagaimana cara chat dengan rekan regu atau Danru?",
+    answer:
+      "Buka menu Chat, pilih ruang grup regu atau percakapan langsung, lalu tulis pesan. " +
+      "Pesan baru muncul otomatis. Tombol lokasi dapat membagikan posisi GPS saat ini.",
+  },
+  {
+    id: -6,
+    question: "Bagaimana cara melaporkan insiden atau kejadian?",
+    answer:
+      "Buka menu Insiden, tekan tombol lapor, isi jenis kejadian dan keterangan, lalu " +
+      "lampirkan foto bila ada. Laporan masuk ke Danru/supervisor untuk ditindaklanjuti.",
+  },
+  {
+    id: -7,
+    question: "Bagaimana cara melihat jadwal shift dan mengajukan tukar shift?",
+    answer:
+      "Buka menu Jadwal shift untuk melihat roster. Untuk tukar shift, pilih shift yang " +
+      "ingin ditukar lalu ajukan ke rekan dan atasan; persetujuan muncul di menu Approval.",
+  },
+  {
+    id: -8,
+    question: "Bagaimana cara mengajukan kasbon?",
+    answer:
+      "Buka menu Kasbon, tekan ajukan kasbon, isi nominal dan alasan, lalu kirim. " +
+      "Status persetujuan dapat dipantau di menu yang sama; pencairan mengikuti " +
+      "kebijakan perusahaan.",
+  },
+  {
+    id: -9,
+    question: "Bagaimana cara melihat dan mengunduh slip gaji?",
+    answer:
+      "Buka menu Payroll / Slip Gaji, pilih periode, lalu buka atau unduh slip PDF. " +
+      "Rincian gaji hanya terlihat oleh pemilik slip; bila ada selisih, ajukan lewat " +
+      "Bantuan agar diteruskan ke admin.",
+  },
+  {
+    id: -10,
+    question: "Bagaimana cara mengubah PIN, fingerprint, atau profil saya?",
+    answer:
+      "Buka menu Profil. Di sana dapat diubah data profil, PIN aplikasi, serta " +
+      "mengaktifkan fingerprint/biometrik. Perubahan penting tercatat di log aktivitas.",
+  },
+  {
+    id: -11,
+    question: "Bagaimana cara memperpanjang langganan atau masa trial?",
+    answer:
+      "Buka menu Langganan untuk melihat masa aktif dan memperpanjang. Bila trial sudah " +
+      "berakhir, fitur operasional dikunci sementara sampai pembayaran dikonfirmasi. " +
+      "Hubungi admin perusahaan bila butuh bantuan pembayaran.",
+  },
+  {
+    id: -12,
+    question: "Bagaimana cara memakai menu Bantuan / Customer Service?",
+    answer:
+      "Buka menu Bantuan, tulis pertanyaan. Asisten AI menjawab lebih dulu memakai FAQ " +
+      "dan panduan aplikasi. Bila perlu manusia, tekan \"Hubungkan ke petugas CS\" dan " +
+      "balasan petugas akan muncul di percakapan yang sama.",
+  },
+  {
+    id: -13,
+    question: "Aplikasi lambat, error, atau tidak bisa dibuka. Apa yang harus dilakukan?",
+    answer:
+      "Pastikan koneksi internet stabil, lalu tutup dan buka ulang aplikasi. Periksa juga " +
+      "izin lokasi, kamera, dan notifikasi. Bila masih gagal, kirim laporan lewat Bantuan " +
+      "beserta tangkapan layar agar diperiksa admin.",
+  },
+];
+
 export interface JawabanAi {
   jawaban: string;
   /** Harus diteruskan ke CS manusia. */
@@ -185,8 +301,10 @@ export function susunInstruksi(opsi: {
   pengetahuan: ItemPengetahuan[];
 }): string {
   const gaya = GAYA[opsi.gaya] ?? GAYA["ramah-formal"];
-  const faq = opsi.pengetahuan
-    .slice(0, 40)
+  // FAQ milik admin didahulukan (SOP perusahaan), lalu panduan bawaan aplikasi
+  // supaya pertanyaan "cara pakai ..." selalu punya jawaban.
+  const faq = [...opsi.pengetahuan, ...PENGETAHUAN_BAWAAN]
+    .slice(0, 60)
     .map((k, i) => `${i + 1}. T: ${k.question}\n   J: ${k.answer}`)
     .join("\n");
   const f = opsi.fakta;
@@ -205,6 +323,8 @@ export function susunInstruksi(opsi: {
     "   Untuk hal itu arahkan pengguna membuka menu Slip Gaji di aplikasi.",
     "5. Jangan menjanjikan tindakan yang tidak bisa Anda lakukan (mengubah",
     "   jadwal, mencairkan kasbon, membatalkan absen).",
+    "6. Untuk pertanyaan cara memakai aplikasi, jawab memakai panduan aplikasi",
+    "   di BASIS PENGETAHUAN dan sebutkan nama menu yang harus dibuka.",
     "",
     "DATA PENGGUNA YANG BERTANYA:",
     `- Nama: ${f.nama}`,

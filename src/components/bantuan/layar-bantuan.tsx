@@ -27,6 +27,8 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "@/lib/api";
 import { mediaUrl } from "@/lib/api-base";
+import { useAuth } from "@/lib/auth-context";
+import { useWs } from "@/lib/ws-context";
 
 interface PesanCs {
   id: number;
@@ -210,11 +212,20 @@ function RiwayatSatuTiket({ id, tutup }: { id: number; tutup: () => void }) {
 
 export default function LayarBantuan() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const { lastEvent } = useWs();
   const [teks, setTeks] = useState("");
   const [galat, setGalat] = useState<string | null>(null);
   const [foto, setFoto] = useState<File | null>(null);
   const [pratinjau, setPratinjau] = useState<string | null>(null);
   const [mengunggah, setMengunggah] = useState(false);
+  /**
+   * Pesan yang baru dikirim ditampilkan lebih dulu (optimistic). Tanpa ini,
+   * pengguna melihat pesannya "hilang" selama perjalanan ke server dan sempat
+   * mengira chat tidak berfungsi.
+   */
+  const [pesanTertunda, setPesanTertunda] = useState<PesanCs[]>([]);
+  const idTertundaRef = useRef(0);
   const ujungRef = useRef<HTMLDivElement | null>(null);
   const berkasRef = useRef<HTMLInputElement | null>(null);
   const [params, setParams] = useSearchParams();
@@ -235,9 +246,19 @@ export default function LayarBantuan() {
     enabled: idRiwayat === null,
   });
 
+  /**
+   * Balasan petugas CS (dari aplikasi maupun Telegram) tiba lewat WebSocket.
+   * Tanpa langganan ini layar hanya menyegarkan tiap 15 detik sehingga
+   * percakapan terasa satu arah.
+   */
+  useEffect(() => {
+    if (!lastEvent?.event?.startsWith("cs:")) return;
+    void qc.invalidateQueries({ queryKey: ["cs-percakapan"] });
+  }, [lastEvent, qc]);
+
   useEffect(() => {
     ujungRef.current?.scrollIntoView({ block: "end" });
-  }, [data?.pesan.length]);
+  }, [data?.pesan.length, pesanTertunda.length]);
 
   // URL pratinjau dari createObjectURL harus dibebaskan, kalau tidak
   // memorinya tertahan selama layar terbuka.
@@ -273,7 +294,7 @@ export default function LayarBantuan() {
   }
 
   const kirim = useMutation({
-    mutationFn: async (isi: string) => {
+    mutationFn: async ({ isi }: { isi: string; idSementara: number }) => {
       /**
        * Foto diunggah lebih dulu lewat /api/uploads, lalu path hasilnya yang
        * dikirim. Server memeriksa ulang path itu (lampiranSah) dan hanya
@@ -301,14 +322,28 @@ export default function LayarBantuan() {
         body: JSON.stringify({ pesan: isi, lampiranUrl }),
       });
     },
-    onSuccess: () => {
+    onMutate: ({ isi, idSementara }) => {
+      const sementara: PesanCs = {
+        id: idSementara,
+        sender_type: "pengguna",
+        sender_name: user?.full_name ?? "Saya",
+        body: isi,
+        attachment_url: pratinjau,
+        created_at: new Date().toISOString(),
+      };
+      setPesanTertunda((prev) => [...prev, sementara]);
+    },
+    onSuccess: (_hasil, { idSementara }) => {
       setGalat(null);
       setTeks("");
       bersihkanFoto();
+      setPesanTertunda((prev) => prev.filter((p) => p.id !== idSementara));
       void qc.invalidateQueries({ queryKey: ["cs-percakapan"] });
     },
-    onError: (e: unknown) =>
-      setGalat(e instanceof Error ? e.message : "Pesan gagal dikirim. Coba lagi."),
+    onError: (e: unknown, { idSementara }) => {
+      setPesanTertunda((prev) => prev.filter((p) => p.id !== idSementara));
+      setGalat(e instanceof Error ? e.message : "Pesan gagal dikirim. Coba lagi.");
+    },
   });
 
   const teruskan = useMutation({
@@ -346,6 +381,17 @@ export default function LayarBantuan() {
         }}
       />
     );
+  }
+
+  /**
+   * Satu jalur kirim untuk form dan tombol pertanyaan cepat, supaya keduanya
+   * memakai pembatas yang sama dan tidak bisa mengirim ganda.
+   */
+  function kirimTeks(isiMentah: string) {
+    const isi = isiMentah.trim();
+    if (!isi || kirim.isPending || mengunggah) return;
+    idTertundaRef.current -= 1;
+    kirim.mutate({ isi, idSementara: idTertundaRef.current });
   }
 
   const status = data?.tiket?.status;
@@ -407,10 +453,36 @@ export default function LayarBantuan() {
               <Bot aria-hidden="true" /> {data?.namaAi ?? "Asisten"}
             </span>
             <p>{data?.sapaan ?? "Ada yang bisa saya bantu?"}</p>
+            <div className="lp-bantuan-cepat">
+              <p>Tanyakan cara memakai aplikasi:</p>
+              <div className="lp-bantuan-cepat-daftar">
+                {[
+                  "Cara absen masuk",
+                  "Cara patroli & scan checkpoint",
+                  "Cara kirim SOS",
+                  "Cara ajukan kasbon",
+                ].map((contoh) => (
+                  <button
+                    key={contoh}
+                    type="button"
+                    disabled={sedangKirim}
+                    onClick={() => kirimTeks(contoh)}
+                  >
+                    {contoh}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         ) : null}
         {(data?.pesan ?? []).map((p) => (
           <Gelembung key={p.id} p={p} />
+        ))}
+        {pesanTertunda.map((p) => (
+          <div key={p.id} className="lp-bantuan-tertunda" aria-live="polite">
+            <Gelembung p={p} />
+            <span className="lp-bantuan-status-kirim">Mengirim…</span>
+          </div>
         ))}
         <div ref={ujungRef} />
       </div>
@@ -444,8 +516,7 @@ export default function LayarBantuan() {
           className="lp-bantuan-kirim"
           onSubmit={(e) => {
             e.preventDefault();
-            const isi = teks.trim();
-            if (isi && !sedangKirim) kirim.mutate(isi);
+            kirimTeks(teks);
           }}
         >
           {pratinjau ? (

@@ -1017,3 +1017,96 @@
 .lp-login-compact .lp-login-mode { border-color:rgba(139,0,0,.14); background:#fff; }
 .lp-login-compact .lp-login-mode button.active { background:#8b0000; color:#fff; }
 @media (max-height:680px) { .lp-login-compact .lp-login-main { padding-top:16px; }.lp-login-compact .lp-login-mark { width:62px; height:62px; margin-bottom:10px; }.lp-login-compact .lp-login-mark-img { width:50px; height:50px; }.lp-login-compact .lp-login-sub { margin-bottom:14px; } }
+
+/* ---------------- Panel CS di layar login (form disembunyikan) ---------------- */
+.lp-login-cs-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid rgba(139, 0, 0, 0.16);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(28, 20, 20, 0.06);
+}
+
+.lp-login-cs-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lp-login-cs-panel-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background: rgba(139, 0, 0, 0.08);
+  color: #8b0000;
+}
+
+.lp-login-cs-panel-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.lp-login-cs-panel-head strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  color: #1c1414;
+}
+
+.lp-login-cs-panel-head p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6b5a5a;
+}
+
+.lp-login-cs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-login-cs-list li {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #faf6f6;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #4a3a3a;
+}
+
+.lp-login-cs-list strong {
+  color: #8b0000;
+  font-weight: 800;
+}
+
+/* Catatan di dalam panel memakai aliran normal, bukan popup absolut. */
+.lp-login-cs-note.is-block {
+  position: static;
+  width: auto;
+  margin: 0;
+  padding: 9px 11px;
+  box-shadow: none;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.lp-login-cs-close {
+  min-height: 46px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(155deg, #8b0000, #5e0f0f);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}

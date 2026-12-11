@@ -438,3 +438,410 @@
   color: var(--pf-ink, #2b1111);
   overflow-wrap: break-word;
 }
+
+/* ---------------- Tab Bantuan / Kotak masuk CS ---------------- */
+.lp-bantuan-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  border-radius: 14px;
+  background: var(--lp-surface, #fff);
+}
+
+.lp-bantuan-tabs button {
+  flex: 1 1 0;
+  min-height: 42px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--pf-ink-soft, #7a6262);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lp-bantuan-tabs button.is-active {
+  color: #fff;
+  background: linear-gradient(155deg, var(--pf-matte-1, #8e1c1c), var(--pf-matte-2, #5e0f0f));
+}
+
+/* ---------------- Kotak masuk CS (balasan dari aplikasi) ---------------- */
+.lp-cs-inbox {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-height: 0;
+}
+
+.lp-cs-inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+}
+
+.lp-cs-inbox-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.lp-cs-inbox-tab {
+  flex: 1 1 0;
+  min-height: 38px;
+  border: 1px solid var(--map-pink-border, #f3cccc);
+  border-radius: 10px;
+  background: var(--lp-surface, #fff);
+  color: var(--pf-ink-soft, #7a6262);
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lp-cs-inbox-tab.is-active {
+  border-color: var(--map-maroon, #8e1c1c);
+  color: var(--map-maroon, #8e1c1c);
+  background: var(--map-pink-tint, #fdeaea);
+}
+
+.lp-cs-inbox-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.lp-cs-inbox-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  border-radius: 12px;
+  background: var(--lp-surface, #fff);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lp-cs-inbox-item.is-active {
+  border-color: var(--map-maroon, #8e1c1c);
+  background: var(--map-pink-tint, #fdeaea);
+}
+
+.lp-cs-inbox-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lp-cs-inbox-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--pf-ink, #2b1111);
+}
+
+.lp-cs-inbox-item-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--pf-ink-soft, #7a6262);
+  overflow-wrap: anywhere;
+}
+
+.lp-cs-inbox-status {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  background: var(--pf-page-bg, #faf6f6);
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+.lp-cs-inbox-status.is-antrean {
+  color: #8a5a00;
+  background: #fdf3d8;
+}
+
+.lp-cs-inbox-status.is-ditangani {
+  color: #1d4ed8;
+  background: #dce8fb;
+}
+
+.lp-cs-inbox-status.is-selesai,
+.lp-cs-inbox-status.is-ditutup {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+.lp-cs-inbox-thread {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lp-cs-inbox.is-open .lp-cs-inbox-list {
+  display: none;
+}
+
+.lp-cs-inbox.is-open .lp-cs-inbox-thread {
+  display: flex;
+}
+
+.lp-cs-inbox-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 16px;
+  border: 1px dashed var(--pf-card-line, #e3d8d8);
+  border-radius: 16px;
+  color: var(--pf-ink-soft, #7a6262);
+  text-align: center;
+}
+
+.lp-cs-inbox-placeholder svg {
+  width: 26px;
+  height: 26px;
+  color: var(--map-maroon, #8e1c1c);
+}
+
+.lp-cs-inbox-placeholder p {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lp-cs-inbox-thread-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+}
+
+.lp-cs-inbox-thread-title {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.lp-cs-inbox-thread-title strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--pf-ink, #2b1111);
+  overflow-wrap: anywhere;
+}
+
+.lp-cs-inbox-thread-title span {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--pf-ink-soft, #7a6262);
+  overflow-wrap: anywhere;
+}
+
+.lp-cs-inbox-done {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #15803d;
+  border-radius: 10px;
+  background: #dcfce7;
+  color: #15803d;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lp-cs-inbox-done:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.lp-cs-inbox-closed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #15803d;
+}
+
+.lp-cs-inbox-closed svg {
+  width: 14px;
+  height: 14px;
+}
+
+.lp-cs-inbox-pesan {
+  min-height: 180px;
+  max-height: 52vh;
+  padding: 6px 2px;
+}
+
+.lp-cs-inbox-bubble {
+  max-width: 88%;
+  padding: 8px 11px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  border-radius: 14px;
+  background: var(--lp-surface, #fff);
+}
+
+.lp-cs-inbox-bubble.is-mine {
+  align-self: flex-end;
+  border-color: var(--map-pink-border, #f3cccc);
+  background: var(--map-pink-tint, #fdeaea);
+}
+
+.lp-cs-inbox-bubble.is-sistem {
+  align-self: center;
+  max-width: 100%;
+  text-align: center;
+  background: var(--pf-page-bg, #faf6f6);
+}
+
+.lp-cs-inbox-bubble p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--pf-ink, #2b1111);
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.lp-cs-inbox-bubble a {
+  display: inline-block;
+  margin-top: 6px;
+}
+
+.lp-cs-inbox-bubble img {
+  display: block;
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: 10px;
+  border: 1px solid var(--pf-card-line, #e3d8d8);
+  object-fit: cover;
+}
+
+.lp-cs-inbox-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lp-cs-inbox-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 13px;
+  border: 1px solid var(--map-pink-border, #f3cccc);
+  border-radius: 13px;
+  font-size: 13px;
+  color: var(--pf-ink, #2b1111);
+  background: var(--lp-surface, #fff);
+}
+
+.lp-cs-inbox-send {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 13px;
+  color: #fff;
+  background: linear-gradient(155deg, var(--pf-matte-1, #8e1c1c), var(--pf-matte-2, #5e0f0f));
+  cursor: pointer;
+}
+
+.lp-cs-inbox-send:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.lp-cs-inbox-send svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Pesan yang belum selesai dikirim. */
+.lp-bantuan-tertunda {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  opacity: 0.75;
+}
+
+.lp-bantuan-status-kirim {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+@media (min-width: 900px) {
+  .lp-cs-inbox {
+    grid-template-columns: 320px minmax(0, 1fr);
+    align-items: start;
+  }
+  .lp-cs-inbox-thread {
+    display: flex;
+  }
+  .lp-cs-inbox.is-open .lp-cs-inbox-list {
+    display: flex;
+  }
+  .lp-cs-inbox-items {
+    max-height: 62vh;
+  }
+  .lp-cs-inbox-bubble {
+    max-width: 78%;
+  }
+}
+
+/* ---------------- Pertanyaan cepat di awal percakapan ---------------- */
+.lp-bantuan-cepat {
+  margin-top: 8px;
+}
+
+.lp-bantuan-cepat > p {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--pf-ink-soft, #7a6262);
+}
+
+.lp-bantuan-cepat-daftar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lp-bantuan-cepat-daftar button {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--map-pink-border, #f3cccc);
+  border-radius: 999px;
+  background: var(--lp-surface, #fff);
+  color: var(--map-maroon, #8e1c1c);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.lp-bantuan-cepat-daftar button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

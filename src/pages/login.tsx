@@ -509,7 +509,9 @@ export default function LoginPage() {
       compact={IS_ANDROID_BUILD}
       title={
         IS_ANDROID_BUILD
-          ? "Cakra Guard"
+          ? csOpen
+            ? "Bantuan CS"
+            : "Cakra Guard"
           : mode === "claim"
             ? "Aktivasi awal Super Admin"
             : mode === "company"
@@ -520,7 +522,9 @@ export default function LoginPage() {
       }
       subtitle={
         IS_ANDROID_BUILD
-          ? "Sistem Patroli & Pengamanan"
+          ? csOpen
+            ? "Panduan singkat memakai aplikasi dan menghubungi admin perusahaan."
+            : "Sistem Patroli & Pengamanan"
           : mode === "claim"
             ? `Tetapkan kata sandi pertama untuk akun ${adminEmail} guna mengamankan portal multi-tenant.`
             : mode === "company"
@@ -543,12 +547,6 @@ export default function LoginPage() {
               </span>
               Bantuan CS
             </button>
-            {csOpen ? (
-              <div className="lp-login-cs-note" role="status">
-                <strong>Butuh bantuan login?</strong>
-                Hubungi admin perusahaan atau super admin Anda untuk reset akses.
-              </div>
-            ) : null}
           </div>
         ) : IS_NATIVE_APP ? null : (
           <Link to="/" className="lp-login-back">
@@ -564,6 +562,43 @@ export default function LoginPage() {
       }
     >
       <>
+        {IS_ANDROID_BUILD && csOpen ? (
+          /*
+           * Saat panel CS dibuka, FORM LOGIN DISEMBUNYIKAN sepenuhnya agar
+           * pengguna fokus membaca panduan. Menutup panel mengembalikan form
+           * seperti semula.
+           */
+          <div className="lp-login-cs-panel" role="dialog" aria-label="Bantuan CS">
+            <div className="lp-login-cs-panel-head">
+              <span className="lp-login-cs-panel-icon" aria-hidden="true">
+                <Headset />
+              </span>
+              <div>
+                <strong>Butuh bantuan?</strong>
+                <p>Panduan singkat memakai Cakra Guard.</p>
+              </div>
+            </div>
+            <ul className="lp-login-cs-list">
+              <li><strong>Masuk</strong> — gunakan email atau NIK dan kata sandi. Tersedia juga fingerprint dan OTP email.</li>
+              <li><strong>Absensi</strong> — menu Absensi, pilih shift, lalu absen masuk/pulang dengan selfie dan GPS.</li>
+              <li><strong>Patroli</strong> — menu Patroli, pindai QR/barcode di setiap checkpoint.</li>
+              <li><strong>Darurat</strong> — tekan dan tahan tombol SOS; lokasi langsung dikirim ke Danru.</li>
+              <li><strong>Lainnya</strong> — Chat regu, Insiden, Kasbon, Payroll, dan Jadwal shift ada di beranda.</li>
+            </ul>
+            <p className="lp-login-cs-note is-block">
+              <strong>Lupa kata sandi atau akun terkunci?</strong> Hubungi admin
+              perusahaan atau super admin Anda untuk reset akses.
+            </p>
+            <button
+              type="button"
+              className="lp-login-cs-close"
+              onClick={() => setCsOpen(false)}
+            >
+              Tutup bantuan & kembali masuk
+            </button>
+          </div>
+        ) : (
+          <>
         {!trialOpen && !(IS_ANDROID_BUILD && mode === "login") ? (
           <div className="lp-login-mode">
             {needsAdminClaim ? (
@@ -1227,6 +1262,8 @@ export default function LoginPage() {
             </button>
           </form>
         ) : null}
+          </>
+        )}
       </>
     </ProSignInAnimation>
   );

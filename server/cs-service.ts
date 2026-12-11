@@ -22,6 +22,7 @@ import type { SettingsResolver } from "./settings.ts";
 import { bukaRahasia, kunciRahasia, topengRahasia } from "./rahasia.ts";
 import { lampiranSah, simpanBerkasTelegram } from "./cs-berkas.ts";
 import {
+  PENGETAHUAN_BAWAAN,
   apiKeyAi,
   cariPengetahuan,
   mintaManusia,
@@ -1359,6 +1360,19 @@ export function registerCustomerService(deps: DepsCs) {
         body: isi,
         attachmentUrl: lampiran.url ?? null,
       });
+      /**
+       * Beri tahu kotak masuk CS di aplikasi bahwa ada pesan baru. Tanpa ini,
+       * petugas yang membalas dari dashboard hanya melihat pesan setelah
+       * menekan muat ulang — percakapan terasa satu arah.
+       */
+      // Isi pesan TIDAK ikut disiarkan: siaran ini diterima seluruh pengguna
+      // satu perusahaan, sedangkan isi tiket hanya boleh dibaca pemiliknya
+      // dan petugas berizin. Penerima cukup menyegarkan percakapannya sendiri.
+      broadcastToCompany(companyId, "cs:message", {
+        ticketId: tiket.id,
+        dari: user.full_name,
+        dariPengguna: true,
+      });
 
       // Tiket yang sudah dipegang CS: pesan diteruskan ke CS itu SAJA (7.5),
       // tidak kembali ke AI.
@@ -1398,10 +1412,43 @@ export function registerCustomerService(deps: DepsCs) {
             ? "frustrasi"
             : null;
 
+      /**
+       * FAQ lokal dijawab LEBIH DULU, bahkan ketika AI dinonaktifkan admin.
+       * Panduan "cara pakai ..." bersifat pasti dan tidak mengarang, jadi tidak
+       * perlu menunggu petugas — kecuali pengguna memang minta manusia, kesal,
+       * atau topiknya wajib ditangani petugas.
+       */
+      const pengetahuan = pengetahuanPt(companyId);
+      const faq = alasanLangsung
+        ? null
+        : cariPengetahuan(isi, [...pengetahuan, ...PENGETAHUAN_BAWAAN]);
+      if (faq) {
+        // id negatif = panduan bawaan, tidak punya baris di cs_knowledge.
+        if (faq.item.id > 0) {
+          db.prepare(`UPDATE cs_knowledge SET use_count = use_count + 1 WHERE id = ?`).run(
+            faq.item.id,
+          );
+        }
+        tambahPesan({
+          companyId,
+          ticketId: tiket.id,
+          senderType: "ai",
+          senderName: settings.str("cs.ai_nama", companyId),
+          body: faq.item.answer,
+        });
+        return res.json({
+          tiket: { id: tiket.id, nomor: tiket.ticket_no, status: "ai" },
+          balasan: faq.item.answer,
+          sumber: "faq",
+        });
+      }
+
       if (!aiAktif || alasanLangsung) {
         const alasan = alasanLangsung ?? "diminta";
-        const ringkasan =
-          alasan === "topik_wajib"
+        const aiMati = !aiAktif && !alasanLangsung;
+        const ringkasan = aiMati
+          ? `Asisten AI dinonaktifkan admin, pesan perlu ditangani petugas. Pesan: ${isi}`
+          : alasan === "topik_wajib"
             ? `Topik wajib manusia ("${cocokTopik}"). Pesan pengguna: ${isi}`
             : alasan === "frustrasi"
               ? `Pengguna terdeteksi kesal. Pesan: ${isi}`
@@ -1423,27 +1470,6 @@ export function registerCustomerService(deps: DepsCs) {
           balasan,
           diteruskan: true,
           alasan,
-        });
-      }
-
-      // --- FAQ lokal dulu: murah, pasti, dan tidak bisa mengarang -----------
-      const pengetahuan = pengetahuanPt(companyId);
-      const faq = cariPengetahuan(isi, pengetahuan);
-      if (faq) {
-        db.prepare(`UPDATE cs_knowledge SET use_count = use_count + 1 WHERE id = ?`).run(
-          faq.item.id,
-        );
-        tambahPesan({
-          companyId,
-          ticketId: tiket.id,
-          senderType: "ai",
-          senderName: settings.str("cs.ai_nama", companyId),
-          body: faq.item.answer,
-        });
-        return res.json({
-          tiket: { id: tiket.id, nomor: tiket.ticket_no, status: "ai" },
-          balasan: faq.item.answer,
-          sumber: "faq",
         });
       }
 
@@ -1597,6 +1623,122 @@ export function registerCustomerService(deps: DepsCs) {
         `Pengguna menekan tombol "Hubungkan ke CS". Catatan: ${String(req.body?.catatan || "-")}`,
       );
       res.json({ ok: true, status: "antrean", tanpaCs: hasil.tanpaCs, terkirim: hasil.terkirim });
+    },
+  );
+
+  /**
+   * Balasan petugas CS LANGSUNG DARI APLIKASI (bukan Telegram).
+   *
+   * Jalur Telegram tetap ada; endpoint ini melengkapinya supaya percakapan
+   * benar-benar dua arah tanpa bergantung pada bot. Balasan disimpan dengan
+   * sender_type 'cs' dan disiarkan lewat WebSocket agar layar Bantuan pengguna
+   * langsung diperbarui.
+   */
+  app.post(
+    "/api/cs/tiket/:id/balas",
+    requireAuth,
+    requirePermission("cs.use"),
+    (req: AuthenticatedRequest, res) => {
+      if (!punyaIzin(req, "cs.view_all") && !punyaIzin(req, "cs.manage")) {
+        return res.status(403).json({ error: "Anda tidak berwenang membalas tiket CS." });
+      }
+      const companyId = resolveCompanyScope(req);
+      const id = Number(req.params.id);
+      const isi = String(req.body?.pesan || "").trim();
+      if (isi.length < 1) {
+        return res.status(400).json({ error: "Pesan balasan tidak boleh kosong." });
+      }
+      if (isi.length > 2000) {
+        return res.status(400).json({ error: "Pesan terlalu panjang (maksimal 2000 karakter)." });
+      }
+      const lampiran = lampiranSah(req.body?.lampiranUrl, direktoriUnggah);
+      if (!lampiran.ok) {
+        return res.status(400).json({ error: lampiran.galat });
+      }
+      const tiket = db
+        .prepare(`SELECT * FROM cs_tickets WHERE id = ? AND company_id = ?`)
+        .get(id, companyId) as BarisTiket | undefined;
+      if (!tiket) return res.status(404).json({ error: "Tiket tidak ditemukan." });
+      if (tiket.status === "selesai" || tiket.status === "ditutup") {
+        return res.status(400).json({ error: "Tiket sudah selesai. Minta pengguna membuka tiket baru." });
+      }
+
+      const oleh = req.user!.full_name;
+      tambahPesan({
+        companyId,
+        ticketId: id,
+        senderType: "cs",
+        senderName: oleh,
+        agentId: null,
+        body: isi,
+        attachmentUrl: lampiran.url ?? null,
+      });
+      // Balasan pertama dari aplikasi menjadikan tiket "ditangani" agar
+      // pengguna tahu sudah ada petugas yang membaca, bukan menunggu antrean.
+      db.prepare(
+        `UPDATE cs_tickets
+            SET status = 'ditangani',
+                claimed_by_name = COALESCE(claimed_by_name, ?),
+                claimed_at = COALESCE(claimed_at, datetime('now')),
+                first_response_at = COALESCE(first_response_at, datetime('now')),
+                updated_at = datetime('now')
+          WHERE id = ? AND company_id = ?`,
+      ).run(oleh, id, companyId);
+      logAudit(companyId, req.user, "CS_TICKET_REPLIED", "cs_ticket", id, `Balasan CS ${oleh}`);
+      // Sama seperti pesan pengguna: siaran hanya menjadi pemicu segarkan,
+      // isi tiket tidak disebar ke seluruh perusahaan lewat WebSocket.
+      broadcastToCompany(companyId, "cs:message", {
+        ticketId: id,
+        dari: oleh,
+        dariPengguna: false,
+      });
+      broadcastToCompany(companyId, "cs:ticket-claimed", {
+        id,
+        ticketNo: tiket.ticket_no,
+        oleh,
+      });
+      res.json({ ok: true, tiket: { id, status: "ditangani" } });
+    },
+  );
+
+  /** Menutup tiket dari aplikasi. */
+  app.post(
+    "/api/cs/tiket/:id/selesai",
+    requireAuth,
+    requirePermission("cs.use"),
+    (req: AuthenticatedRequest, res) => {
+      if (!punyaIzin(req, "cs.view_all") && !punyaIzin(req, "cs.manage")) {
+        return res.status(403).json({ error: "Anda tidak berwenang menutup tiket CS." });
+      }
+      const companyId = resolveCompanyScope(req);
+      const id = Number(req.params.id);
+      const tiket = db
+        .prepare(`SELECT * FROM cs_tickets WHERE id = ? AND company_id = ?`)
+        .get(id, companyId) as BarisTiket | undefined;
+      if (!tiket) return res.status(404).json({ error: "Tiket tidak ditemukan." });
+      if (tiket.status === "selesai" || tiket.status === "ditutup") {
+        return res.json({ ok: true, status: tiket.status });
+      }
+      const oleh = req.user!.full_name;
+      db.prepare(
+        `UPDATE cs_tickets
+            SET status = 'selesai', resolved_at = datetime('now'),
+                resolved_by_name = ?, resolved_by_ai = 0, updated_at = datetime('now')
+          WHERE id = ? AND company_id = ?`,
+      ).run(oleh, id, companyId);
+      tambahPesan({
+        companyId,
+        ticketId: id,
+        senderType: "sistem",
+        senderName: "Sistem",
+        body: `Tiket diselesaikan oleh ${oleh}.`,
+      });
+      logAudit(companyId, req.user, "CS_TICKET_RESOLVED", "cs_ticket", id, `Ditutup dari aplikasi oleh ${oleh}`);
+      broadcastToCompany(companyId, "cs:ticket-resolved", {
+        id,
+        ticketNo: tiket.ticket_no,
+      });
+      res.json({ ok: true, status: "selesai" });
     },
   );
 
@@ -2040,10 +2182,11 @@ export function registerCustomerService(deps: DepsCs) {
                              updated_at = datetime('now')
         WHERE id = ?`,
     ).run(tiketSaya.id);
+    // Cukup pemicu segarkan; isi balasan tidak disiarkan ke seluruh perusahaan.
     broadcastToCompany(companyId, "cs:message", {
       ticketId: tiketSaya.id,
       dari: agen.name,
-      isi: teks,
+      dariPengguna: false,
     });
     return res.status(200).json({ ok: true });
   });
