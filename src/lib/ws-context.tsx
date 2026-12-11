@@ -43,6 +43,15 @@ interface WsContextValue {
   sosAlarm: SosAlarmState | null;
   dismissSosBanner: () => void;
   setSosAlarmStatus: (id: number, status: string) => void;
+  /**
+   * Menyalakan kembali alarm untuk SOS yang masih belum direspon.
+   *
+   * Status alarm hanya hidup di memori React dan datang dari event WebSocket,
+   * jadi APK yang dimuat ulang (atau baru dibuka) akan diam walau SOS-nya
+   * masih menganga. Pemanggil mengambil daftar SOS aktif dari server lalu
+   * memulihkannya lewat fungsi ini. Alarm yang sedang berbunyi tidak ditimpa.
+   */
+  pulihkanAlarmTertunda: (state: SosAlarmState) => void;
 }
 
 const WsContext = createContext<WsContextValue>({
@@ -52,6 +61,7 @@ const WsContext = createContext<WsContextValue>({
   sosAlarm: null,
   dismissSosBanner: () => {},
   setSosAlarmStatus: () => {},
+  pulihkanAlarmTertunda: () => {},
 });
 
 export function WsProvider({ children }: { children: React.ReactNode }) {
@@ -152,6 +162,8 @@ export function WsProvider({ children }: { children: React.ReactNode }) {
         activeSosBanner,
         sosAlarm,
         dismissSosBanner: () => setActiveSosBanner(null),
+        pulihkanAlarmTertunda: (state: SosAlarmState) =>
+          setSosAlarm((prev) => (prev ? prev : state)),
         setSosAlarmStatus: (id, status) =>
           setSosAlarm((prev) =>
             prev && prev.id === id && status !== "active" ? null : prev,

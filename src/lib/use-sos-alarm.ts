@@ -130,10 +130,34 @@ export function useSosAlarmSound(active: boolean, alarmId?: number) {
     let disposed = false;
 
     const beep = () => {
-      const context = contextRef.current;
-      if (!context || context.state !== "running" || disposed) return;
-
+      if (disposed) return;
       const settings = settingsRef.current;
+
+      // Getar DULU dan tanpa syarat audio: saat APK di latar belakang Android
+      // boleh menangguhkan audio, tetapi getar masih terasa di saku.
+      if (
+        settings.vibration &&
+        typeof navigator !== "undefined" &&
+        typeof navigator.vibrate === "function"
+      ) {
+        navigator.vibrate(VIBRATION_PATTERN);
+      }
+
+      const context = ensureContext();
+      if (!context) return;
+      if (context.state !== "running") {
+        /**
+         * Android menangguhkan AudioContext begitu APK ke latar belakang atau
+         * layar mati. Alarm TIDAK BOLEH ikut berhenti selama SOS belum
+         * direspon: minta context jalan lagi lalu biarkan penjadwal memukul
+         * ulang pada siklus berikutnya.
+         *
+         * Sebelumnya fungsi ini langsung berhenti, sehingga alarm senyap
+         * sampai ada yang menyentuh layar — justru pada keadaan paling darurat.
+         */
+        void context.resume().catch(() => {});
+        return;
+      }
       const now = context.currentTime;
       const duration = settings.durationMs / 1000;
       const peak = settings.volume;
@@ -189,14 +213,6 @@ export function useSosAlarmSound(active: boolean, alarmId?: number) {
       oscillator.start(now);
       oscillator.stop(now + duration + 0.02);
 
-      // Getar tiap beep agar terasa lebih mendesak saat HP di saku.
-      if (
-        settings.vibration &&
-        typeof navigator !== "undefined" &&
-        typeof navigator.vibrate === "function"
-      ) {
-        navigator.vibrate(VIBRATION_PATTERN);
-      }
     };
 
     // Penjadwalan rekursif (bukan setInterval) agar perubahan durasi/jeda dari
@@ -229,11 +245,17 @@ export function useSosAlarmSound(active: boolean, alarmId?: number) {
     unlock();
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
+    // APK kembali ke depan atau layar dinyalakan: audio dinyalakan lagi tanpa
+    // menunggu pengguna menyentuh layar.
+    document.addEventListener("visibilitychange", unlock);
+    window.addEventListener("focus", unlock);
 
     return () => {
       disposed = true;
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
+      document.removeEventListener("visibilitychange", unlock);
+      window.removeEventListener("focus", unlock);
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;

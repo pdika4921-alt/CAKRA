@@ -189,3 +189,26 @@
     color: #1f2430 !important;
   }
 }
+
+/* ============================================================
+   Inset sistem (status bar & bilah navigasi) — APK.
+
+   Android WebView mengembalikan env(safe-area-inset-*) = 0px, sedangkan
+   Capacitor 8 menyuntikkan var(--safe-area-inset-*) ke documentElement.
+   Keduanya dibaca dengan max() agar nilainya benar di Android, iOS, dan web.
+
+   JANGAN memakai env(safe-area-inset-*) langsung di CSS lain — di Android
+   nilainya nol dan isi halaman akan tertutup status bar.
+   ============================================================ */
+:root {
+  --app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --app-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --app-safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+  --app-safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+
+}
+
+/* Halaman APK tanpa header: isi dimulai di bawah status bar, bukan di baliknya. */
+.lp-android-main--tanpa-header {
+  padding-top: calc(var(--app-safe-top) + 10px);
+}

@@ -104,6 +104,7 @@ export default function DashboardLayout() {
     activeSosBanner,
     sosAlarm,
     setSosAlarmStatus,
+    pulihkanAlarmTertunda,
   } = useWs();
   const qc = useQueryClient();
   const location = useLocation();
@@ -129,6 +130,38 @@ export default function DashboardLayout() {
   const isLightTabBackground = isBerandaPage;
   const isReportsPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/reports";
   const isSummaryPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/summary";
+  /**
+   * Halaman APK yang menyembunyikan header bawaan.
+   *
+   * Android 15+ (targetSdk 36) SELALU menggambar di balik status bar, jadi
+   * halaman tanpa header wajib diberi padding setinggi inset sistem. Tanpa itu
+   * judul dan menu tertutup jam/ikon sinyal — inilah sebab tampilan "terlalu
+   * naik" di Peta, Chat, dan Payroll.
+   *
+   * Peta dan beranda-peta dikecualikan: keduanya memang penuh ke tepi dan
+   * mengatur insetnya sendiri lewat --map-safe-top.
+   */
+  const headerTersembunyi =
+    isSosMapPage ||
+    isChatPage ||
+    isAttendancePage ||
+    isPatrolPage ||
+    isPayrollPage ||
+    isKasbonPage ||
+    isIncidentPage ||
+    isApprovalPage ||
+    isShiftPage ||
+    isDashboardPage ||
+    isBerandaPage ||
+    isReportsPage ||
+    isSummaryPage ||
+    (IS_ANDROID_BUILD &&
+      (location.pathname === "/dashboard/profile" ||
+        location.pathname === "/dashboard/team" ||
+        location.pathname === "/dashboard/settings" ||
+        location.pathname === "/dashboard/patrol-control" ||
+        location.pathname === "/dashboard/subscription"));
+  const kontenPenuhKeTepi = isDashboardPage || isSosMapPage;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sosRespondLoading, setSosRespondLoading] = useState(false);
   const [sosRespondError, setSosRespondError] = useState<string | null>(null);
@@ -143,6 +176,37 @@ export default function DashboardLayout() {
   }, []);
 
   const canRespondSos = can("sos.respond");
+
+  /**
+   * Alarm SOS yang belum direspon harus tetap berbunyi walau APK baru saja
+   * dibuka atau koneksi WebSocket sempat terputus — pada keadaan itu event
+   * "sos:triggered" sudah terlewat dan perangkat akan diam begitu saja.
+   *
+   * Hanya dijalankan untuk pengguna yang memang bertugas merespon, supaya HP
+   * petugas yang MEMICU SOS tidak ikut berbunyi sendiri.
+   */
+  useEffect(() => {
+    if (!canRespondSos || sosAlarm) return;
+    let batal = false;
+    void apiFetch<{ items?: Array<{ id: number; escalation_level?: number }> }>(
+      "/api/sos/alerts?status=active&page_size=1",
+    )
+      .then((data) => {
+        const aktif = data.items?.[0];
+        if (batal || !aktif) return;
+        pulihkanAlarmTertunda({
+          id: aktif.id,
+          status: "active",
+          escalation_level: aktif.escalation_level || 1,
+        });
+      })
+      .catch(() => {
+        // Jaringan bermasalah: biarkan event WebSocket yang menyalakan alarm.
+      });
+    return () => {
+      batal = true;
+    };
+  }, [canRespondSos, sosAlarm, connected, pulihkanAlarmTertunda]);
   // Popup wajib respons hanya untuk peran yang berwenang merespon dan saat SOS
   // masih aktif. Peran lain (mis. petugas) tetap melihat banner agar tidak
   // terhalang saat harus melaporkan keadaan darurat lain.
@@ -525,7 +589,7 @@ export default function DashboardLayout() {
         <header
           className={`no-print sticky top-0 z-30 border-b border-[var(--lp-line)] bg-[var(--lp-surface)] px-4 py-3 lg:px-6 ${
             IS_ANDROID_BUILD ? "lp-android-header" : ""
-          } ${isSosMapPage || isChatPage || isAttendancePage || isPatrolPage || isPayrollPage || isKasbonPage || isIncidentPage || isApprovalPage || isShiftPage || isDashboardPage || isBerandaPage || isReportsPage || isSummaryPage || (IS_ANDROID_BUILD && (location.pathname === "/dashboard/profile" || location.pathname === "/dashboard/team" || location.pathname === "/dashboard/settings" || location.pathname === "/dashboard/patrol-control" || location.pathname === "/dashboard/subscription")) ? "lp-android-header--hidden" : ""}`}
+          } ${headerTersembunyi ? "lp-android-header--hidden" : ""}`}
         >
           {IS_ANDROID_BUILD ? (
             <div className="lp-android-header-row">
@@ -859,6 +923,8 @@ export default function DashboardLayout() {
             IS_ANDROID_BUILD && (location.pathname === "/dashboard/monitoring" || location.pathname === "/dashboard/chat" || location.pathname === "/dashboard/attendance" || location.pathname === "/dashboard/patrols" || location.pathname === "/dashboard/payroll" || location.pathname === "/dashboard/kasbon" || location.pathname === "/dashboard/incidents")
               ? `lp-android-main--sos ${location.pathname === "/dashboard/attendance" || location.pathname === "/dashboard/incidents" || location.pathname === "/dashboard/patrols" || location.pathname === "/dashboard/payroll" || location.pathname === "/dashboard/kasbon" ? "lp-android-main--scroll" : ""}`
               : ""
+          } ${
+            headerTersembunyi && !kontenPenuhKeTepi ? "lp-android-main--tanpa-header" : ""
           }`}
         >
           {subscriptionLocked && !(location.pathname === SUBSCRIPTION_PATH && canBillSubscription) ? (

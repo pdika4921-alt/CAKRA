@@ -48,9 +48,9 @@
   --map-tap: 44px;
   --map-chip-radius: 11px;
 
-  /* Inset sistem: env() bila WebView mendukung, variabel Capacitor bila ada. */
-  --map-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
-  --map-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  /* Inset sistem: satu sumber di index.css (--app-safe-*). */
+  --map-safe-top: var(--app-safe-top, 0px);
+  --map-safe-bottom: var(--app-safe-bottom, 0px);
 }
 
 /* Halo/outline putih di sekeliling teks (setara stroke 2–3dp). */

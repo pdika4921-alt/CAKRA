@@ -158,7 +158,7 @@ export default function PayrollRingkasan({
 }: Props) {
   const [tabelTren, setTabelTren] = useState(false);
 
-  const dataTren = useMemo(
+  const dataTrenPenuh = useMemo(
     () =>
       tren.map((t) => ({
         ...t,
@@ -170,6 +170,20 @@ export default function PayrollRingkasan({
         potongan: Math.max(0, Number(t.total_potongan) || 0),
       })),
     [tren],
+  );
+
+  /**
+   * Lebar layar HP hanya ~320px. Dua belas balok di ruang itu membuat label
+   * periode saling tumpuk, sehingga Recharts hanya menampilkan label pertama
+   * dan terakhir — penonton melihat 12 balok tetapi cuma bisa mengenali 2.
+   *
+   * Di mode rapat grafik memakai 6 periode TERAKHIR saja agar setiap balok
+   * punya labelnya sendiri. Tampilan tabel di bawah tetap memuat seluruh
+   * periode, jadi tidak ada data yang hilang dari pengguna.
+   */
+  const dataTren = useMemo(
+    () => (rapat ? dataTrenPenuh.slice(-6) : dataTrenPenuh),
+    [dataTrenPenuh, rapat],
   );
 
   /* Sembilan komponen terbesar; sisanya dikumpulkan jadi satu baris supaya
@@ -250,7 +264,10 @@ export default function PayrollRingkasan({
           <header className="lp-pay-chart-head">
             <div>
               <h3>Gaji bersih dan potongan per periode</h3>
-              <p>Tinggi balok = total pendapatan periode itu. Maksimal 12 periode terakhir.</p>
+              <p>
+                Tinggi balok = total pendapatan periode itu.{" "}
+                {rapat ? "6 periode terakhir" : "Maksimal 12 periode terakhir"}; tabel memuat semuanya.
+              </p>
             </div>
             <button
               type="button"
@@ -290,7 +307,7 @@ export default function PayrollRingkasan({
                   </tr>
                 </thead>
                 <tbody>
-                  {dataTren.map((d) => (
+                  {dataTrenPenuh.map((d) => (
                     <tr key={d.id}>
                       <th scope="row">{d.label}</th>
                       <td>{d.jumlah_karyawan}</td>
@@ -310,17 +327,17 @@ export default function PayrollRingkasan({
                   <XAxis
                     dataKey="label"
                     stroke={WARNA_TEKS_LEMBUT}
-                    fontSize={11}
+                    fontSize={rapat ? 10 : 11}
                     tickLine={false}
                     axisLine={false}
-                    interval="preserveStartEnd"
+                    interval={rapat ? 0 : "preserveStartEnd"}
                   />
                   <YAxis
                     stroke={WARNA_TEKS_LEMBUT}
                     fontSize={11}
                     tickLine={false}
                     axisLine={false}
-                    width={68}
+                    width={rapat ? 46 : 68}
                     tickFormatter={(v) => singkatRupiah(Number(v))}
                   />
                   <Tooltip
@@ -381,7 +398,7 @@ export default function PayrollRingkasan({
                 <BarChart
                   data={dataKomposisi}
                   layout="vertical"
-                  margin={{ top: 4, right: 86, left: 4, bottom: 0 }}
+                  margin={{ top: 4, right: rapat ? 56 : 86, left: 4, bottom: 0 }}
                   barCategoryGap="26%"
                 >
                   <CartesianGrid stroke={WARNA_GRID} horizontal={false} />

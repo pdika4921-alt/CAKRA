@@ -59,7 +59,8 @@ export function SubscriptionLockScreen() {
           </Link>
         ) : (
           <p className="lp-sub-lock-note">
-            Hubungi Owner atau Admin perusahaan Anda untuk memperpanjang langganan.
+            Menu Langganan tidak lagi ada di beranda aplikasi. Untuk memperpanjang,
+            hubungi CS, Owner/Admin perusahaan Anda, atau Super Admin.
           </p>
         )}
         <div className="lp-sub-lock-actions">

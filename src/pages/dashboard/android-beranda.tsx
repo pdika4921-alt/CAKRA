@@ -7,7 +7,6 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardList,
-  CreditCard,
   FileText,
   HandCoins,
   Headset,
@@ -194,13 +193,6 @@ export default function AndroidBerandaPage() {
       label: "Buat Barcode",
       hint: "QR checkpoint patroli",
       Icon: QrCode,
-      roles: ["super_admin", "owner", "company_admin"],
-    },
-    {
-      to: "/dashboard/subscription",
-      label: "Langganan",
-      hint: "Status & upgrade",
-      Icon: CreditCard,
       roles: ["super_admin", "owner", "company_admin"],
     },
     {

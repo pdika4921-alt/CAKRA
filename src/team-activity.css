@@ -674,7 +674,7 @@
 .lp-ta-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(86px + var(--app-safe-bottom));
   z-index: 1300;
   transform: translateX(-50%);
   max-width: min(92vw, 420px);
@@ -716,7 +716,7 @@
   max-height: 86vh;
   border-radius: 22px 22px 0 0;
   background: #fff;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--app-safe-bottom);
   animation: lp-ta-up 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @media (min-width: 768px) {
@@ -904,7 +904,7 @@
 }
 .lp-ta-photo-view .lp-ta-iconbtn {
   position: absolute;
-  top: calc(14px + env(safe-area-inset-top, 0px));
+  top: calc(14px + var(--app-safe-top));
   right: 14px;
 }
 
