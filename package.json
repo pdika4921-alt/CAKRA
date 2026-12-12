@@ -16,8 +16,8 @@
     "cap:sync": "cap sync android",
     "cap:open": "cap open android",
     "apk:debug": "npm run build:apk && cd android && .\\gradlew.bat assembleDebug --no-daemon",
-    "apk:release": "npm run build:apk && cd android && .\\gradlew.bat assembleRelease --no-daemon",
-    "apk:check": "node scripts/check-apk.mjs"
+    "apk:release": "npm run build:apk && cd android && .\\gradlew.bat assembleRelease --no-daemon && cd .. && node scripts/terbitkan-apk.mjs",
+    "apk:check": "node scripts/check-apk.mjs apk/cakra-guard.apk"
   },
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "^10.0.0",
