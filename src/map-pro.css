@@ -210,14 +210,14 @@
   left: 18px !important;
   right: 18px !important;
   /**
-   * Jarak dari bawah HARUS melebihi tinggi nyata bilah menu peta, bukan
-   * min-height-nya. Bilah itu merender: 12px jarak bawah + 6px padding atas +
-   * 38px lingkaran ikon + jarak + label 10px + 6px padding bawah = +-77px.
+   * Diposisikan dari TINGGI NYATA bilah menu, bukan angka tebakan.
    *
-   * Nilai lama 88px dihitung dari min-height 64px, sehingga sisa jaraknya
-   * praktis nol dan lingkaran ikon menabrak kotak angka kehadiran.
+   * --tabbar-atas diukur layout.tsx saat berjalan: jarak dari dasar layar ke
+   * sisi atas bilah menu. Angka tetap 88px lalu 96px dua-duanya meleset,
+   * karena tinggi bilah bergantung ukuran ikon, label, dan inset perangkat.
+   * Cadangan 150px dipakai bila pengukuran belum sempat jalan.
    */
-  bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+  bottom: calc(var(--tabbar-atas, 150px) + 14px) !important;
   padding: 10px 12px 12px !important;
   border-radius: 14px !important;
   background: linear-gradient(180deg, var(--mp-red), var(--mp-maroon)) !important;

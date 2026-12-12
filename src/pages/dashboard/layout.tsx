@@ -161,7 +161,36 @@ export default function DashboardLayout() {
         location.pathname === "/dashboard/settings" ||
         location.pathname === "/dashboard/patrol-control" ||
         location.pathname === "/dashboard/subscription"));
-  const kontenPenuhKeTepi = isDashboardPage || isSosMapPage;
+  const kontenPenuhKeTepi = isDashboardPage || isSosMapPage || isChatPage;
+
+  /**
+   * Tinggi nyata bilah menu bawah, diukur saat berjalan.
+   *
+   * Kartu "Personel Hari Ini" di halaman peta sebelumnya dipasang dengan angka
+   * tetap (88px, lalu 96px) yang ditebak dari min-height bilah. Dua-duanya
+   * meleset karena tinggi nyata bilah bergantung pada ukuran ikon, label, dan
+   * inset sistem perangkat. Diukur begini, kartu selalu berada di atas bilah
+   * berapa pun tingginya.
+   */
+  const tabbarRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!IS_ANDROID_BUILD) return;
+    const ukur = () => {
+      const el = tabbarRef.current;
+      if (!el) return;
+      const kotak = el.getBoundingClientRect();
+      const dariBawah = Math.max(0, Math.round(window.innerHeight - kotak.top));
+      document.documentElement.style.setProperty("--tabbar-atas", `${dariBawah}px`);
+    };
+    ukur();
+    const amati = new ResizeObserver(ukur);
+    if (tabbarRef.current) amati.observe(tabbarRef.current);
+    window.addEventListener("resize", ukur);
+    return () => {
+      amati.disconnect();
+      window.removeEventListener("resize", ukur);
+    };
+  }, [location.pathname]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sosRespondLoading, setSosRespondLoading] = useState(false);
   const [sosRespondError, setSosRespondError] = useState<string | null>(null);
@@ -939,6 +968,7 @@ export default function DashboardLayout() {
 
         {IS_ANDROID_BUILD && !subscriptionLocked ? (
           <nav
+            ref={tabbarRef}
             className={`lp-android-tabbar ${isLightTabBackground ? "lp-android-tabbar--light" : ""} ${
               location.pathname === "/dashboard" ? "lp-android-tabbar--map" : ""
             }`}

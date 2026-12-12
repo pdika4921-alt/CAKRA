@@ -69,6 +69,24 @@ const server = spawn("npx", ["tsx", "server/index.ts"], {
   shell: true,
 });
 
+/**
+ * Mematikan server uji BESERTA anak-anaknya.
+ *
+ * Server di-spawn dengan shell: true, sehingga server.kill() di Windows hanya
+ * mematikan cmd.exe pembungkusnya — proses "node tsx server/index.ts" di
+ * dalamnya tetap hidup, menahan port HMR 24678, lalu membuat server uji pada
+ * jalan BERIKUTNYA mati di tengah jalan. Gejalanya menyesatkan: berkas uji
+ * tampak gagal di titik yang berubah-ubah padahal kodenya tidak bermasalah.
+ */
+function hentikanServer() {
+  if (server.pid === undefined) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"], { stdio: "ignore" });
+    return;
+  }
+  server.kill();
+}
+
 /** Menunggu server siap, bukan menebak dengan jeda tetap. */
 async function tungguSiap(batasDetik = 60): Promise<boolean> {
   for (let i = 0; i < batasDetik; i++) {
@@ -86,7 +104,7 @@ async function tungguSiap(batasDetik = 60): Promise<boolean> {
 const siap = await tungguSiap();
 if (!siap) {
   console.error(`Server uji tidak siap di ${BASE}. Uji dibatalkan.`);
-  server.kill();
+  hentikanServer();
   process.exit(1);
 }
 
@@ -102,7 +120,7 @@ try {
       `Port ${PORT} dijawab server lain (sudah hidup ${info.uptimeSeconds}s). ` +
         "Uji dibatalkan supaya tidak menguji kode lama.",
     );
-    server.kill();
+    hentikanServer();
     process.exit(1);
   }
 } catch {
@@ -138,7 +156,7 @@ for (const f of berkas) {
   }
 }
 
-server.kill();
+hentikanServer();
 
 console.log("\n==================== RINGKASAN ====================");
 for (const r of ringkasan) {
