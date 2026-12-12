@@ -48,3 +48,9 @@ _PENTING-JANGAN-HILANG/
 # Cadangan database lokal (berisi data asli) dan skrip coba-coba.
 data/*.cadangan-*
 _tmp_*
+
+# Berkas proyek Android Studio (khusus komputer ini, bukan milik repo).
+.idea/
+android/.idea/
+android/local.properties
+*.iml
