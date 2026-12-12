@@ -954,6 +954,8 @@ export default function DashboardLayout() {
               : ""
           } ${
             headerTersembunyi && !kontenPenuhKeTepi ? "lp-android-main--tanpa-header" : ""
+          } ${
+            isChatPage || isSosMapPage ? "lp-android-main--penuh" : ""
           }`}
         >
           {subscriptionLocked && !(location.pathname === SUBSCRIPTION_PATH && canBillSubscription) ? (

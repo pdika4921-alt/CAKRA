@@ -208,11 +208,6 @@
 
 }
 
-/* Halaman APK tanpa header: isi dimulai di bawah status bar, bukan di baliknya. */
-.lp-android-main--tanpa-header {
-  padding-top: calc(var(--app-safe-top) + 10px);
-}
-
 /* Halaman login APK juga digambar di balik status bar. */
 .lp-login-compact {
   padding-top: var(--app-safe-top);
@@ -225,5 +220,45 @@
    gaya inline di <html> dan mengalahkan aturan ini; nilai 0 tidak pernah
    ditanam, supaya dasar 24px di bawah ini tetap berlaku. */
 html.is-apk {
-  --app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), 24px);
+  --app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), 32px);
+}
+
+/* ============================================================
+   SPESIFISITAS — kenapa semua aturan di bawah memakai
+   ".lp-android-dashboard" dan "!important".
+
+   Aturan dasar APK ditulis sebagai
+     .lp-android-dashboard .lp-android-main { padding: 12px 16px ...; }
+   yaitu dua kelas = spesifisitas (0,2,0). Aturan satu kelas seperti
+   ".lp-android-main--tanpa-header" (0,1,0) KALAH berapa pun urutannya,
+   sehingga padding-top-nya dibuang dan isi halaman tetap menempel di
+   bawah status bar. Itulah sebabnya Payroll dan Chat tidak berubah
+   meskipun aturannya sudah ada di berkas ini.
+
+   Jadi setiap aturan inset harus setara atau lebih tinggi. Bila nanti
+   ada aturan dasar baru, naikkan juga yang di sini.
+   ============================================================ */
+
+/* Halaman APK tanpa header sendiri: isi dimulai di bawah status bar. */
+.lp-android-dashboard .lp-android-main--tanpa-header {
+  padding-top: calc(var(--app-safe-top) + 10px) !important;
+}
+
+/* Halaman yang headernya menempel ke tepi atas (chat, peta SOS):
+   main-nya TIDAK diberi jarak, karena headernya sendiri yang menanggung
+   inset — kalau keduanya diberi jarak, muncul pita kosong di atas header. */
+.lp-android-dashboard .lp-android-main--penuh {
+  padding-top: 0 !important;
+}
+
+/* Bilah judul chat digambar di balik status bar, jadi isinya yang diberi
+   jarak, bukan wadahnya. */
+.lp-android-dashboard .lp-chat-topbar {
+  padding-top: calc(var(--app-safe-top) + 12px) !important;
+}
+
+/* Beranda sebelumnya memakai env(safe-area-inset-top) langsung — di Android
+   nilainya 0px, jadi jaraknya cuma 14px dan kartu teratas tertutup. */
+.lp-android-dashboard .lp-android-main--beranda {
+  padding-top: calc(var(--app-safe-top) + 14px) !important;
 }
