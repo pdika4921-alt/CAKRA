@@ -217,3 +217,13 @@
 .lp-login-compact {
   padding-top: var(--app-safe-top);
 }
+
+/* Nilai dasar khusus APK.
+
+   Bila jembatan plugin gagal menyuplai inset, isi halaman tidak boleh menempel
+   di 0px — status bar akan menutupinya. Nilai asli dari Android ditanam sebagai
+   gaya inline di <html> dan mengalahkan aturan ini; nilai 0 tidak pernah
+   ditanam, supaya dasar 24px di bawah ini tetap berlaku. */
+html.is-apk {
+  --app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), 24px);
+}

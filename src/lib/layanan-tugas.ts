@@ -193,36 +193,70 @@ export async function pasangTileSos(): Promise<{
 /**
  * Menanam inset sistem (status bar & bilah navigasi) ke CSS custom property.
  *
- * Dibutuhkan karena Android WebView memberi env(safe-area-inset-*) = 0px,
- * sementara targetSdk 36 memaksa aplikasi menggambar di balik status bar. Nilai
- * aslinya hanya bisa diketahui dari sisi Android, jadi diambil lewat plugin
- * lalu ditulis sebagai gaya inline di <html> — mengalahkan nilai cadangan di
- * index.css tanpa perlu mengubah satu pun berkas CSS halaman.
+ * Android WebView memberi env(safe-area-inset-*) = 0px dan variabel Capacitor
+ * tidak selalu sampai, sementara targetSdk 36 memaksa aplikasi menggambar di
+ * balik status bar. Nilai aslinya hanya diketahui dari sisi Android.
  *
- * Di browser biasa fungsi ini tidak melakukan apa-apa; nilai env() yang dipakai.
+ * Mengembalikan true bila nilai atas berhasil didapat (> 0), supaya pemanggil
+ * tahu kapan harus berhenti mencoba.
  */
-export async function tanamInsetSistem(): Promise<void> {
-  if (!tersedia()) return;
+export async function tanamInsetSistem(): Promise<boolean> {
   try {
     const inset = await Tugas.ambilInsetSistem();
+    const atas = Math.max(0, Number(inset?.atas) || 0);
     const akar = document.documentElement;
-    akar.style.setProperty("--app-safe-top", `${Math.max(0, Number(inset.atas) || 0)}px`);
-    akar.style.setProperty("--app-safe-bottom", `${Math.max(0, Number(inset.bawah) || 0)}px`);
-    akar.style.setProperty("--app-safe-left", `${Math.max(0, Number(inset.kiri) || 0)}px`);
-    akar.style.setProperty("--app-safe-right", `${Math.max(0, Number(inset.kanan) || 0)}px`);
+    // Nilai 0 TIDAK ditulis: gaya inline akan mengalahkan nilai dasar di CSS
+    // (kelas is-apk) dan justru mengembalikan masalah tertutup status bar.
+    if (atas > 0) {
+      akar.style.setProperty("--app-safe-top", `${atas}px`);
+    }
+    akar.style.setProperty("--app-safe-bottom", `${Math.max(0, Number(inset?.bawah) || 0)}px`);
+    akar.style.setProperty("--app-safe-left", `${Math.max(0, Number(inset?.kiri) || 0)}px`);
+    akar.style.setProperty("--app-safe-right", `${Math.max(0, Number(inset?.kanan) || 0)}px`);
+    return atas > 0;
   } catch {
-    // Jembatan belum siap: biarkan nilai cadangan di CSS yang dipakai.
+    // Jembatan belum siap: nilai dasar dari CSS (kelas is-apk) yang dipakai.
+    return false;
   }
 }
 
 /**
- * Memasang inset sekali saat APK dibuka lalu menyegarkannya pada rotasi,
- * perubahan ukuran jendela, dan saat aplikasi kembali ke depan.
+ * Memasang inset saat APK dibuka lalu menyegarkannya pada rotasi, perubahan
+ * ukuran jendela, dan saat aplikasi kembali ke depan.
+ *
+ * PENTING — jangan menjaga fungsi ini dengan Capacitor.isPluginAvailable():
+ * fungsi ini dijalankan sebagai JavaScript paling pertama dari main.tsx, dan
+ * pada saat itu jembatan Capacitor BELUM mendaftarkan pluginnya. Penjagaan
+ * semacam itu membuat fungsi keluar diam-diam dan inset tidak pernah terpasang
+ * (bug nyata pada APK versionCode 8). Karena itu dipakai penanda build, lalu
+ * pemanggilan plugin diulang sampai berhasil.
  */
 export function pantauInsetSistem(): void {
-  if (!tersedia()) return;
-  void tanamInsetSistem();
-  const segarkan = () => void tanamInsetSistem();
+  let sudahDapat = false;
+
+  /**
+   * Satu percobaan. Pemeriksaan platform ada DI DALAM sini, bukan sebagai
+   * penjaga di awal fungsi, supaya percobaan berikutnya tetap jalan bila
+   * jembatan Capacitor belum terpasang saat modul ini pertama dijalankan.
+   */
+  const coba = async () => {
+    if (sudahDapat) return;
+    if (!Capacitor.isNativePlatform()) return;
+    // Penanda dipasang lebih dulu: CSS langsung punya nilai dasar yang aman
+    // walau pemanggilan plugin di bawah belum berhasil.
+    document.documentElement.classList.add("is-apk");
+    sudahDapat = await tanamInsetSistem();
+  };
+
+  void coba();
+  for (const jeda of [50, 150, 400, 1000, 2500]) {
+    window.setTimeout(() => void coba(), jeda);
+  }
+
+  const segarkan = () => {
+    sudahDapat = false;
+    void coba();
+  };
   window.addEventListener("resize", segarkan);
   window.addEventListener("orientationchange", segarkan);
   document.addEventListener("visibilitychange", () => {
