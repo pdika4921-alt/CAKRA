@@ -209,7 +209,7 @@
 .lp-map-home .lp-map-sheet {
   left: 18px !important;
   right: 18px !important;
-  bottom: calc(88px + var(--app-safe-bottom)) !important;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
   padding: 10px 12px 12px !important;
   border-radius: 14px !important;
   background: linear-gradient(180deg, var(--mp-red), var(--mp-maroon)) !important;
@@ -330,7 +330,7 @@
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  padding-bottom: max(6px, var(--app-safe-bottom)) !important;
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
 }
 .lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map::before,
 .lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map::after {

@@ -50,7 +50,11 @@
 
   /* Inset sistem: satu sumber di index.css (--app-safe-*). */
   --map-safe-top: var(--app-safe-top, 0px);
-  --map-safe-bottom: var(--app-safe-bottom, 0px);
+  /* Sisi bawah TIDAK memakai nilai native. Tata letak peta, topbar, dan
+     shift planner disetel saat nilai ini 0px di Android; memberinya nilai
+     nyata menaikkan semua elemen berpaku-bawah 24-48px dan membuat kartu
+     menutupi peta. */
+  --map-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
 }
 
 /* Halo/outline putih di sekeliling teks (setara stroke 2–3dp). */

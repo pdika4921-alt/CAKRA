@@ -200,6 +200,25 @@ export async function pasangTileSos(): Promise<{
  * Mengembalikan true bila nilai atas berhasil didapat (> 0), supaya pemanggil
  * tahu kapan harus berhenti mencoba.
  */
+/**
+ * Membaca inset sistem apa adanya, untuk ditampilkan di Pemeriksaan Kesiapan HP.
+ *
+ * Dipakai mendiagnosis keluhan "tampilan terlalu naik": kalau angka dari
+ * Android nol atau pluginnya gagal, penyebabnya jembatan; kalau angkanya wajar
+ * tetapi tata letak tetap mentok, penyebabnya ada di CSS halaman.
+ */
+export async function ukurInsetSistem(): Promise<{
+  atas: number;
+  bawah: number;
+} | null> {
+  try {
+    const inset = await Tugas.ambilInsetSistem();
+    return { atas: Number(inset?.atas) || 0, bawah: Number(inset?.bawah) || 0 };
+  } catch {
+    return null;
+  }
+}
+
 export async function tanamInsetSistem(): Promise<boolean> {
   try {
     const inset = await Tugas.ambilInsetSistem();

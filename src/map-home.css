@@ -473,7 +473,7 @@ body[data-map-personnel="open"] .lp-android-tabbar {
 .lp-map-home .lp-map-sos-fab {
   top: auto !important;
   right: 14px !important;
-  bottom: calc(92px + var(--app-safe-bottom) + min(26vh, 220px) + 10px) !important;
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px) + min(26vh, 220px) + 10px) !important;
   left: auto !important;
   z-index: 1200 !important;
   width: 58px !important;
@@ -483,7 +483,7 @@ body[data-map-personnel="open"] .lp-android-tabbar {
 .lp-map-home .lp-map-sheet {
   left: 12px !important;
   right: 12px !important;
-  bottom: calc(92px + var(--app-safe-bottom)) !important;
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
   max-height: min(26vh, 220px) !important;
   overflow: auto !important;
   z-index: 900 !important;
@@ -496,7 +496,7 @@ body[data-map-personnel="open"] .lp-android-tabbar {
 
 @media (max-width: 390px) {
   .lp-map-home .lp-map-sheet { max-height: min(24vh, 190px) !important; }
-  .lp-map-home .lp-map-sos-fab { bottom: calc(92px + var(--app-safe-bottom) + min(24vh, 190px) + 10px) !important; width: 54px !important; height: 54px !important; }
+  .lp-map-home .lp-map-sos-fab { bottom: calc(92px + env(safe-area-inset-bottom, 0px) + min(24vh, 190px) + 10px) !important; width: 54px !important; height: 54px !important; }
 }
 
 /* === FIX: map header/SOS overlap === */

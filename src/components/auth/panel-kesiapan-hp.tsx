@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { getDeviceIdentity } from "@/lib/device";
+import { ukurInsetSistem } from "@/lib/layanan-tugas";
 import {
   bukaPengaturanHp,
   itemBelumSiap,
@@ -58,6 +59,38 @@ export default function PanelKesiapanHp({
   const [terbuka, setTerbuka] = useState<string | null>(null);
   const [konfirmasi, setKonfirmasi] = useState<Konfirmasi>(() => bacaKonfirmasi());
   const [pesan, setPesan] = useState<string | null>(null);
+  const [diagInset, setDiagInset] = useState("mengukur…");
+
+  /**
+   * Diagnosa inset status bar.
+   *
+   * Nilai terhitung custom property masih berupa ekspresi max(), jadi nilai
+   * yang BENAR-BENAR dipakai tata letak diukur lewat elemen uji setinggi
+   * var(--app-safe-top). Angka dari Android ditampilkan di sebelahnya supaya
+   * jelas mana yang gagal: jembatan plugin, atau CSS halaman.
+   */
+  useEffect(() => {
+    let batal = false;
+    const ukur = async () => {
+      const uji = document.createElement("div");
+      uji.style.cssText =
+        "position:absolute;top:0;left:0;visibility:hidden;pointer-events:none;height:var(--app-safe-top);";
+      document.body.appendChild(uji);
+      const dipakai = uji.offsetHeight;
+      uji.remove();
+
+      const native = await ukurInsetSistem();
+      const penanda = document.documentElement.classList.contains("is-apk") ? "ya" : "TIDAK";
+      if (batal) return;
+      setDiagInset(
+        `dipakai ${dipakai}px · Android ${native ? `${native.atas}px` : "plugin gagal"} · is-apk ${penanda}`,
+      );
+    };
+    void ukur();
+    return () => {
+      batal = true;
+    };
+  }, []);
 
   const periksa = useCallback(
     async (konf: Konfirmasi) => {
@@ -136,6 +169,12 @@ export default function PanelKesiapanHp({
           <RefreshCw className={memuat ? "lp-spin" : ""} aria-hidden="true" />
         </button>
       </header>
+
+      {/* Diagnosa inset status bar — angka ini yang dilaporkan saat tampilan
+          halaman terlihat tertutup status bar. */}
+      <p className="lp-kesiapan-diag">
+        <strong>Inset status bar:</strong> {diagInset}
+      </p>
 
       {pesan && (
         <p className="lp-kesiapan-pesan" role="status">

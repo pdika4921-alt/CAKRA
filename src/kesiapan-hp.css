@@ -385,3 +385,15 @@
 .dark .lp-aksessos-item-ikon {
   background: var(--lp-surface, #1d1414);
 }
+
+/* Baris diagnosa inset status bar. */
+.lp-kesiapan-diag {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(123, 13, 13, 0.06);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--pf-ink-soft, #7a6262);
+  word-break: break-word;
+}

@@ -529,7 +529,7 @@
   box-shadow: 0 6px 14px rgba(90, 12, 12, 0.2) !important;
 }
 
-.lp-payroll-nilai-content { padding: 0 0 calc(96px + var(--app-safe-bottom)); background: #f7f3f2; }
+.lp-payroll-nilai-content { padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px)); background: #f7f3f2; }
 .lp-nilai-card-head .whitespace-nowrap { font-size: 11px !important; font-weight: 700 !important; color: #15803d !important; }
 
 /* Panel */
@@ -705,7 +705,7 @@
   .lp-nilai-unit { min-width: 28px; font-size: 11px; }
 }
 /* ===== Payroll Slip (APK) - modern maroon dashboard ===== */
-.lp-payroll-slip-apk{display:flex;flex-direction:column;gap:12px;padding-bottom:calc(96px + var(--app-safe-bottom));background:#f7f3f2;margin:0 -14px;padding-left:14px;padding-right:14px;}
+.lp-payroll-slip-apk{display:flex;flex-direction:column;gap:12px;padding-bottom:calc(96px + env(safe-area-inset-bottom, 0px));background:#f7f3f2;margin:0 -14px;padding-left:14px;padding-right:14px;}
 .lp-payroll-hero-info{margin-left:auto;width:28px;height:28px;border-radius:999px;border:1px solid rgba(255,255,255,.45);color:#fff;display:grid;place-items:center;font-size:13px;font-weight:800;flex:0 0 auto;}
 .lp-pay-sum-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
 .lp-pay-sum-card{background:#fff;border:1px solid #eadfdd;border-radius:16px;padding:12px;box-shadow:0 4px 12px rgba(40,20,20,.04);min-width:0;}
