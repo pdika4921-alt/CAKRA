@@ -209,7 +209,15 @@
 .lp-map-home .lp-map-sheet {
   left: 18px !important;
   right: 18px !important;
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+  /**
+   * Jarak dari bawah HARUS melebihi tinggi nyata bilah menu peta, bukan
+   * min-height-nya. Bilah itu merender: 12px jarak bawah + 6px padding atas +
+   * 38px lingkaran ikon + jarak + label 10px + 6px padding bawah = +-77px.
+   *
+   * Nilai lama 88px dihitung dari min-height 64px, sehingga sisa jaraknya
+   * praktis nol dan lingkaran ikon menabrak kotak angka kehadiran.
+   */
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
   padding: 10px 12px 12px !important;
   border-radius: 14px !important;
   background: linear-gradient(180deg, var(--mp-red), var(--mp-maroon)) !important;
@@ -330,6 +338,7 @@
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  padding-top: 6px !important;
   padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
 }
 .lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map::before,
@@ -340,8 +349,10 @@
 }
 /* Ikon bulat tetap terlihat di atas peta */
 .lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle {
-  width: 42px !important;
-  height: 42px !important;
+  /* Diperkecil dari 42px: menaikkan kartu saja akan menambah tutupan peta,
+     jadi tinggi bilahnya ikut dipangkas agar peta tidak makin tertutup. */
+  width: 38px !important;
+  height: 38px !important;
   border-radius: 50% !important;
   background: rgba(255,255,255,0.92) !important;
   border: 1px solid rgba(123,13,13,0.14) !important;
