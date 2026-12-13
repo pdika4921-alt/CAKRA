@@ -131,6 +131,46 @@ export default function DashboardLayout() {
   const isReportsPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/reports";
   const isSummaryPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/summary";
   /**
+   * Halaman Bantuan/Customer Service (/dashboard/cs) menggambar bar judulnya
+   * sendiri (.lp-topbar). Tanpa baris ini header bawaan layout ikut tampil,
+   * sehingga muncul DUA header bertumpuk dan bar "Bantuan" menindih gelembung
+   * percakapan — persis keluhan "dashboard CS" pada APK vc13.
+   */
+  const isCsPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/cs";
+  /**
+   * Halaman yang menggambar bar judulnya sendiri (AndroidTopBar atau bar
+   * sejenis). Bar itu position: fixed, jadi tidak lagi memakan ruang di
+   * aliran halaman — <main> yang harus memberi jarak setinggi bar
+   * (64px + inset status bar) lewat kelas .lp-android-main--punya-topbar.
+   * Inset dipasang SATU KALI: di bar, dan angkanya diulang di sini.
+   */
+  const ROUTE_BER_TOPBAR = [
+    "/dashboard/attendance",
+    "/dashboard/patrols",
+    "/dashboard/incidents",
+    "/dashboard/approval",
+    "/dashboard/shifts",
+    "/dashboard/kasbon",
+    "/dashboard/reports",
+    "/dashboard/summary",
+    "/dashboard/cs",
+    "/dashboard/chat",
+    "/dashboard/settings",
+    "/dashboard/team",
+    "/dashboard/patrol-control",
+    "/dashboard/subscription",
+    "/dashboard/personel",
+  ];
+  const punyaTopbar = IS_ANDROID_BUILD && ROUTE_BER_TOPBAR.includes(location.pathname);
+  /**
+   * Bayangan bar judul hanya muncul setelah isi digulir. Dibaca dari <main>
+   * karena itulah wadah yang menggulir, bukan window.
+   */
+  const [isiDigulir, setIsiDigulir] = useState(false);
+  useEffect(() => {
+    setIsiDigulir(false);
+  }, [location.pathname]);
+  /**
    * Halaman APK yang menyembunyikan header bawaan.
    *
    * Android 15+ (targetSdk 36) SELALU menggambar di balik status bar, jadi
@@ -153,6 +193,7 @@ export default function DashboardLayout() {
     isShiftPage ||
     isDashboardPage ||
     isBerandaPage ||
+    isCsPage ||
     isReportsPage ||
     isSummaryPage ||
     (IS_ANDROID_BUILD &&
@@ -467,6 +508,7 @@ export default function DashboardLayout() {
       className={`lp-dashboard flex min-h-screen bg-[var(--lp-paper)] text-[var(--lp-ink)] ${
         IS_ANDROID_BUILD ? "lp-android-dashboard" : ""
       } ${isBerandaPage ? "lp-android-beranda" : ""}`}
+      data-scrolled={isiDigulir ? "1" : "0"}
     >
       <a href="#konten-dashboard" className="lp-skip">
         Lewati ke konten dashboard
@@ -956,7 +998,13 @@ export default function DashboardLayout() {
             headerTersembunyi && !kontenPenuhKeTepi ? "lp-android-main--tanpa-header" : ""
           } ${
             isChatPage || isSosMapPage ? "lp-android-main--penuh" : ""
+          } ${
+            punyaTopbar ? "lp-android-main--punya-topbar" : ""
           }`}
+          onScroll={(e) => {
+            const atas = (e.target as HTMLElement).scrollTop > 4;
+            setIsiDigulir((sebelumnya) => (sebelumnya === atas ? sebelumnya : atas));
+          }}
         >
           {subscriptionLocked && !(location.pathname === SUBSCRIPTION_PATH && canBillSubscription) ? (
             <SubscriptionLockScreen />

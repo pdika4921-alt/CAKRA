@@ -16,7 +16,8 @@ export function AndroidTopBar({
   backLabel = "Kembali",
 }: {
   title: string;
-  subtitle?: string;
+  /** Teks biasa, atau markup kecil seperti titik status pada halaman Chat. */
+  subtitle?: ReactNode;
   actions?: ReactNode;
   onBack?: () => void;
   backLabel?: string;

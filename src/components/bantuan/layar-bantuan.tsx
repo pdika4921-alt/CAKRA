@@ -19,6 +19,7 @@ import {
   Clock,
   Headset,
   ImagePlus,
+  MessageCircle,
   Send,
   Star,
   User,
@@ -47,6 +48,14 @@ interface Percakapan {
   pesanLuarJam: string | null;
   slaMenit: number;
   wajibRating: boolean;
+  /** Saluran petugas CS yang dipakai PT ini (pengaturan cs.saluran). */
+  saluran?: "whatsapp" | "telegram";
+  /**
+   * Tautan WhatsApp siap buka untuk tiket yang sudah di antrean.
+   * Dibuat ulang oleh server tiap kali layar dibuka, jadi isi pesannya selalu
+   * memakai ringkasan dan nomor CS terbaru.
+   */
+  waLink?: string | null;
   tiket: {
     id: number;
     nomor: string;
@@ -225,6 +234,14 @@ export default function LayarBantuan() {
    * mengira chat tidak berfungsi.
    */
   const [pesanTertunda, setPesanTertunda] = useState<PesanCs[]>([]);
+  /**
+   * Tautan WhatsApp hasil balasan server yang paling baru.
+   *
+   * Dipakai supaya tombol WhatsApp muncul seketika setelah tiket diteruskan;
+   * sesudah percakapan dibaca ulang, nilai dari server (data.waLink) yang
+   * dipakai karena ringkasan tiketnya sudah paling baru.
+   */
+  const [waLink, setWaLink] = useState<string | null>(null);
   const idTertundaRef = useRef(0);
   const ujungRef = useRef<HTMLDivElement | null>(null);
   const berkasRef = useRef<HTMLInputElement | null>(null);
@@ -317,7 +334,7 @@ export default function LayarBantuan() {
           setMengunggah(false);
         }
       }
-      return apiFetch<{ balasan: string | null; diteruskan?: boolean }>("/api/cs/pesan", {
+      return apiFetch<{ balasan: string | null; diteruskan?: boolean; waLink?: string | null }>("/api/cs/pesan", {
         method: "POST",
         body: JSON.stringify({ pesan: isi, lampiranUrl }),
       });
@@ -333,8 +350,9 @@ export default function LayarBantuan() {
       };
       setPesanTertunda((prev) => [...prev, sementara]);
     },
-    onSuccess: (_hasil, { idSementara }) => {
+    onSuccess: (hasil, { idSementara }) => {
       setGalat(null);
+      if (hasil?.waLink) setWaLink(hasil.waLink);
       setTeks("");
       bersihkanFoto();
       setPesanTertunda((prev) => prev.filter((p) => p.id !== idSementara));
@@ -347,9 +365,16 @@ export default function LayarBantuan() {
   });
 
   const teruskan = useMutation({
-    mutationFn: () => apiFetch("/api/cs/teruskan", { method: "POST", body: JSON.stringify({}) }),
-    onSuccess: () => {
+    mutationFn: () =>
+      apiFetch<{ waLink?: string | null }>("/api/cs/teruskan", {
+        method: "POST",
+        body: JSON.stringify({}),
+      }),
+    onSuccess: (hasil) => {
       setGalat(null);
+      // Disimpan di state supaya tombol WhatsApp langsung muncul tanpa
+      // menunggu pembacaan ulang percakapan.
+      if (hasil?.waLink) setWaLink(hasil.waLink);
       void qc.invalidateQueries({ queryKey: ["cs-percakapan"] });
     },
     onError: (e: unknown) =>
@@ -396,6 +421,10 @@ export default function LayarBantuan() {
 
   const status = data?.tiket?.status;
   const bisaTeruskan = status === "ai" || (!data?.tiket && !data?.aiAktif);
+  // Tautan dari server lebih dipercaya daripada sisa state lama: nomor CS
+  // bisa diganti admin, dan ringkasan tiket bisa berubah.
+  const tautanWa = data?.waLink ?? waLink;
+  const lewatWa = (data?.saluran ?? "whatsapp") === "whatsapp";
   const perluRating =
     data?.wajibRating && (status === "selesai" || status === "ditutup") && data?.tiket;
   const sedangKirim = kirim.isPending || mengunggah;
@@ -436,7 +465,9 @@ export default function LayarBantuan() {
       {data?.pesanLuarJam ? <p className="lp-bantuan-catatan">{data.pesanLuarJam}</p> : null}
       {status === "antrean" ? (
         <p className="lp-bantuan-catatan">
-          Permintaan Anda sudah masuk antrean petugas CS. Batas waktu respon {data?.slaMenit} menit.
+          {lewatWa
+            ? "Permintaan Anda sudah tercatat. Tekan tombol WhatsApp di bawah agar petugas CS langsung menerima keluhan Anda — balasan petugas akan Anda terima di WhatsApp."
+            : `Permintaan Anda sudah masuk antrean petugas CS. Batas waktu respon ${data?.slaMenit} menit.`}
         </p>
       ) : null}
       {status === "ditangani" && data?.tiket?.ditanganiOleh ? (
@@ -572,6 +603,19 @@ export default function LayarBantuan() {
         </form>
       )}
 
+      {/*
+        Dibuka sebagai tautan biasa, bukan window.open: di APK, Capacitor
+        melepas tautan ke aplikasi WhatsApp lewat Intent, dan di browser
+        wa.me membukakan WhatsApp Web. Nomor tiket serta ringkasan keluhan
+        sudah ikut tertulis di pesan pembukanya.
+      */}
+      {tautanWa ? (
+        <a className="lp-bantuan-wa" href={tautanWa} target="_blank" rel="noreferrer">
+          <MessageCircle aria-hidden="true" />
+          Lanjutkan ke WhatsApp CS
+        </a>
+      ) : null}
+
       {bisaTeruskan ? (
         <button
           type="button"
@@ -580,7 +624,11 @@ export default function LayarBantuan() {
           onClick={() => teruskan.mutate()}
         >
           <Headset aria-hidden="true" />
-          {teruskan.isPending ? "Menghubungkan..." : "Hubungkan ke petugas CS"}
+          {teruskan.isPending
+            ? "Menghubungkan..."
+            : lewatWa
+              ? "Hubungkan ke petugas CS (WhatsApp)"
+              : "Hubungkan ke petugas CS"}
         </button>
       ) : null}
     </div>

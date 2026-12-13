@@ -352,13 +352,16 @@ cek(
 );
 
 // ---------------------------------------------------------------------------
-console.log("\n--- Modul 5: subjudul topbar tidak memotong nama bulan ---");
+console.log("\n--- Modul 5: subjudul topbar satu baris di semua halaman ---");
 // ---------------------------------------------------------------------------
 /**
- * Subjudul laporan berisi nama bulan ("Rekapan bulanan - September 2026").
- * Dengan white-space: nowrap + text-overflow: ellipsis, di 320px teks itu
- * terbaca "Rekapan bulanan - Septe...". Aturan sekarang harus membolehkan
- * pindah baris dan hanya memutus di spasi.
+ * Riwayat: dulu subjudul dibuat boleh pindah baris (2 baris, word-break:
+ * keep-all) supaya "Rekapan bulanan - September 2026" tidak terpotong di 320px.
+ * Kontrak header yang diminta pengguna (13 Des 2026) mengganti itu: SATU
+ * komponen header untuk Barcode, Kendali Patroli, Laporan, Jadwal & Roster dan
+ * Chat, tinggi isi 64px, judul satu baris, subjudul satu baris + ellipsis.
+ * Baris kedua membuat tinggi bar berbeda antar halaman, jadi ellipsis dipilih
+ * sadar sebagai ganti pemotongan nama bulan.
  */
 const topbarCss = readFileSync(join("src", "topbar.css"), "utf8");
 // Potong mulai dari selektor subjudul sampai '}' pertama SETELAH '{' pembuka
@@ -368,15 +371,14 @@ const kurungBuka = topbarCss.indexOf("{", mulaiSubjudul);
 const aturanSubjudul = (
   mulaiSubjudul < 0 ? "" : topbarCss.slice(kurungBuka + 1, topbarCss.indexOf("}", kurungBuka))
 )
-  // Komentar penjelasan menyebut "nowrap"/"ellipsis" sebagai cerita bug lama;
-  // yang diuji adalah properti CSS-nya, bukan komentarnya.
+  // Yang diuji adalah properti CSS-nya, bukan komentarnya.
   .replace(/\/\*[\s\S]*?\*\//g, "");
 cek("aturan subjudul ditemukan", aturanSubjudul.length > 0, true);
-cek("subjudul tidak lagi nowrap", /white-space:\s*nowrap/.test(aturanSubjudul), false);
-cek("subjudul boleh pindah baris", /white-space:\s*normal/.test(aturanSubjudul), true);
-cek("pindah baris hanya di spasi", /word-break:\s*keep-all/.test(aturanSubjudul), true);
-cek("dibatasi 2 baris", /line-clamp:\s*2/.test(aturanSubjudul), true);
-cek("tidak memakai ellipsis lagi", /text-overflow:\s*ellipsis/.test(aturanSubjudul), false);
+cek("subjudul satu baris", /white-space:\s*nowrap/.test(aturanSubjudul), true);
+cek("subjudul pakai ellipsis", /text-overflow:\s*ellipsis/.test(aturanSubjudul), true);
+cek("kelebihan teks disembunyikan", /overflow:\s*hidden/.test(aturanSubjudul), true);
+cek("tidak dibatasi 2 baris lagi", /line-clamp:\s*2/.test(aturanSubjudul), false);
+cek("ukuran subjudul 12-13px", /font-size:\s*12(\.\d+)?px|font-size:\s*13px/.test(aturanSubjudul), true);
 
 // ---------------------------------------------------------------------------
 console.log("\n--- Modul 4: hari tanpa jadwal disebut 'Belum dijadwalkan' ---");

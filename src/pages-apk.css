@@ -781,12 +781,8 @@
   .lp-pay-emp-side{max-width:40%;}
 }
 /* ===== Chat theme: red/maroon (APK) ===== */
-.lp-android-dashboard .lp-chat-topbar { background: linear-gradient(140deg,#8b0f0f 0%,#6d0b0b 100%) !important; border-bottom: none !important; }
-.lp-android-dashboard .lp-chat-title { color:#fff !important; }
-.lp-android-dashboard .lp-chat-back { background: rgba(255,255,255,.14) !important; border-color: rgba(255,255,255,.28) !important; color:#fff !important; }
-.lp-android-dashboard .lp-chat-siaga { background: rgba(255,255,255,.14) !important; color:#fff !important; border:1px solid rgba(255,255,255,.22); }
-.lp-android-dashboard .lp-chat-siaga-dot { background:#86efac !important; }
-.lp-android-dashboard .lp-chat-search-btn { background: rgba(255,255,255,.14) !important; border-color: rgba(255,255,255,.28) !important; color:#fff !important; }
+/* Bar judul Chat kini memakai komponen & gaya yang sama dengan halaman lain
+   (lihat topbar.css), jadi tema merah khusus untuk bar itu dihapus. */
 .lp-android-dashboard .lp-chat-pill.is-active { background:#8b0f0f !important; border-color:#8b0f0f !important; color:#fff !important; }
 .lp-android-dashboard .lp-chat-pill { border-color:#eadfdd !important; color:#6f5b5a !important; }
 .lp-android-dashboard .lp-chat-avatar { background: linear-gradient(135deg,#b42318 0%,#7a0d0d 100%) !important; }

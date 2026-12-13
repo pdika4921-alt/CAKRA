@@ -351,8 +351,17 @@ export function registerCustomerService(deps: DepsCs) {
         if (info.ok) botUsername = info.username ?? null;
         else botGalat = info.galat ?? "token bot tidak dapat diverifikasi";
       }
+      const saluran = saluranCs(companyId);
+      const nomorWa = nomorWaCs(companyId);
       res.json({
         maksCs: MAKS_CS,
+        /* Saluran aktif supaya panel tidak menampilkan bagian yang tidak dipakai. */
+        saluran,
+        /* Nomor apa adanya dari pengaturan, untuk ditampilkan ke admin. */
+        waNomorAsli: settings.str("cs.wa_nomor", companyId),
+        /* Bentuk yang benar-benar dipakai wa.me; "" berarti nomornya tidak sah. */
+        waNomor: nomorWa,
+        waLinkUji: nomorWa ? `https://wa.me/${nomorWa}` : null,
         /* Token tidak pernah dikirim utuh; hanya bentuk tersamar. */
         tokenTersimpan: Boolean(token),
         tokenTopeng: token ? topengRahasia(token) : "",
@@ -913,6 +922,86 @@ export function registerCustomerService(deps: DepsCs) {
    * Ringkasan sudah melewati saringDataSensitif, dan pesan terakhir disaring
    * ulang di sini — dua lapis, karena Telegram tidak bisa ditarik kembali.
    */
+  /**
+   * Saluran yang dipakai untuk meneruskan tiket ke petugas CS.
+   *
+   * Sejak 13 Des 2026 bawaannya WHATSAPP: tiket dilanjutkan lewat tautan
+   * wa.me ke nomor CS (pengaturan cs.wa_nomor). Jalur bot Telegram tidak
+   * dihapus — tetap bisa dinyalakan kembali dengan cs.saluran = "telegram".
+   *
+   * Batas yang jujur untuk jalur WhatsApp: balasan CS terjadi DI DALAM
+   * WhatsApp, tidak kembali ke layar Bantuan, dan tidak ada tombol AMBIL.
+   * Tiketnya tetap tercatat dan tetap dapat dibalas dari dashboard CS.
+   */
+  function saluranCs(companyId: number): "whatsapp" | "telegram" {
+    return settings.str("cs.saluran", companyId).trim().toLowerCase() === "telegram"
+      ? "telegram"
+      : "whatsapp";
+  }
+
+  /**
+   * Nomor WA CS dalam bentuk internasional tanpa tanda plus (wa.me menolak
+   * "+" dan angka berawalan 0). Mengembalikan "" bila nomornya belum diisi
+   * atau tidak masuk akal, supaya aplikasi tidak pernah membuka tautan rusak.
+   */
+  function nomorWaCs(companyId: number): string {
+    const angka = settings.str("cs.wa_nomor", companyId).replace(/\D/g, "");
+    const intl = angka.startsWith("0")
+      ? `62${angka.slice(1)}`
+      : angka.startsWith("62")
+        ? angka
+        : angka.startsWith("8")
+          ? `62${angka}`
+          : angka;
+    return intl.length >= 10 && intl.length <= 15 ? intl : "";
+  }
+
+  /** Pesan pengguna terakhir di satu tiket (dipakai notifikasi Telegram & WA). */
+  function pesanTerakhirPengguna(ticketId: number): string {
+    return (
+      (
+        db
+          .prepare(
+            `SELECT body FROM cs_messages
+              WHERE ticket_id = ? AND sender_type = 'pengguna'
+              ORDER BY id DESC LIMIT 1`,
+          )
+          .get(ticketId) as { body?: string } | undefined
+      )?.body || ""
+    );
+  }
+
+  /**
+   * Tautan WhatsApp siap buka, lengkap dengan pesan pembuka.
+   *
+   * Teksnya SENGAJA polos (bukan MarkdownV2 seperti Telegram) dan melewati
+   * saringDataSensitif dua lapis: WhatsApp pun tidak bisa ditarik kembali,
+   * jadi NIK, rekening, dan nominal gaji tidak boleh ikut.
+   */
+  function tautanWaCs(tiket: BarisTiket, nomor: string): string {
+    if (!nomor) return "";
+    const basisUrl = String(process.env.PUBLIC_BASE_URL || "").trim().replace(/\/$/, "");
+    const baris = [
+      `Tiket ${tiket.ticket_no} | prioritas ${tiket.priority}`,
+      `Kategori: ${labelKategori(tiket.category)}`,
+      `Pengguna: ${tiket.user_name} (${tiket.user_role})`,
+      `Lokasi: ${tiket.site_name || "tidak disebutkan"}`,
+      `Diteruskan karena: ${LABEL_ALASAN[tiket.escalation_reason || ""] || "tidak dicatat"}`,
+      "",
+      "Ringkasan masalah:",
+      saringDataSensitif(ringkas(tiket.ai_summary || "(ringkasan belum tersedia)", 400)),
+      "",
+      "Pesan terakhir:",
+      saringDataSensitif(ringkas(pesanTerakhirPengguna(tiket.id), 300)),
+      "",
+      "Rincian seperti NIK, rekening, dan nominal gaji tidak dikirim lewat WhatsApp.",
+    ];
+    if (basisUrl) {
+      baris.push(`Riwayat lengkap (perlu login): ${basisUrl}/dashboard/cs?tiket=${tiket.id}`);
+    }
+    return `https://wa.me/${nomor}?text=${encodeURIComponent(baris.join("\n"))}`;
+  }
+
   function teksNotifikasi(
     tiket: BarisTiket,
     pesanTerakhir: string,
@@ -970,21 +1059,18 @@ export function registerCustomerService(deps: DepsCs) {
     tiket: BarisTiket,
     opsi: { kirimUlang?: boolean } = {},
   ): Promise<{ terkirim: number; gagal: number; tanpaCs: boolean }> {
+    // Saluran WhatsApp tidak mengirim apa pun dari server (tidak ada bot):
+    // tiket dilanjutkan oleh pengguna lewat tautan wa.me. Dikembalikan
+    // tanpaCs = true supaya pemeriksa SLA juga tidak mencoba kirim ulang.
+    if (saluranCs(tiket.company_id) === "whatsapp") {
+      return { terkirim: 0, gagal: 0, tanpaCs: true };
+    }
     const token = tokenBot(tiket.company_id);
     const agenSiap = bacaAgenSiap.all(tiket.company_id) as BarisAgen[];
     if (!token || !agenSiap.length) {
       return { terkirim: 0, gagal: 0, tanpaCs: true };
     }
-    const pesanTerakhir =
-      (
-        db
-          .prepare(
-            `SELECT body FROM cs_messages
-              WHERE ticket_id = ? AND sender_type = 'pengguna'
-              ORDER BY id DESC LIMIT 1`,
-          )
-          .get(tiket.id) as { body?: string } | undefined
-      )?.body || "";
+    const pesanTerakhir = pesanTerakhirPengguna(tiket.id);
     const basisUrl = String(process.env.PUBLIC_BASE_URL || "").trim();
     const kepala = opsi.kirimUlang
       ? `⏰ *BELUM DIAMBIL* \\(pengingat ke\\-${tiket.sla_resend_count + 1}\\)\n\n`
@@ -1282,7 +1368,7 @@ export function registerCustomerService(deps: DepsCs) {
     tiket: BarisTiket,
     alasan: "diminta" | "ai_gagal" | "topik_wajib" | "frustrasi",
     ringkasan: string,
-  ): Promise<{ tanpaCs: boolean; terkirim: number }> {
+  ): Promise<{ tanpaCs: boolean; terkirim: number; waLink: string }> {
     db.prepare(
       `UPDATE cs_tickets
           SET status = 'antrean', escalation_reason = ?, ai_summary = ?,
@@ -1291,6 +1377,28 @@ export function registerCustomerService(deps: DepsCs) {
         WHERE id = ? AND status = 'ai'`,
     ).run(alasan, saringDataSensitif(ringkasan), tiket.id);
     const segar = bacaTiket.get(tiket.id) as BarisTiket;
+
+    // Saluran WhatsApp: server tidak mengirim notifikasi: tiket dilanjutkan
+    // pengguna lewat tautan wa.me yang dikembalikan di sini.
+    if (saluranCs(segar.company_id) === "whatsapp") {
+      const waLink = tautanWaCs(segar, nomorWaCs(segar.company_id));
+      tambahPesan({
+        companyId: segar.company_id,
+        ticketId: segar.id,
+        senderType: "sistem",
+        senderName: "Sistem",
+        body: waLink
+          ? "Tiket masuk antrean. Tekan tombol WhatsApp untuk melanjutkan ke petugas CS."
+          : "Tiket masuk antrean. Nomor WhatsApp CS belum diatur, jadi tiket menunggu dijawab dari dashboard CS.",
+      });
+      broadcastToCompany(segar.company_id, "cs:ticket-queued", {
+        id: segar.id,
+        ticketNo: segar.ticket_no,
+        alasan,
+      });
+      return { tanpaCs: !waLink, terkirim: 0, waLink };
+    }
+
     const hasil = await sebarkanTiket(segar);
     tambahPesan({
       companyId: segar.company_id,
@@ -1306,7 +1414,7 @@ export function registerCustomerService(deps: DepsCs) {
       ticketNo: segar.ticket_no,
       alasan,
     });
-    return { tanpaCs: hasil.tanpaCs, terkirim: hasil.terkirim };
+    return { tanpaCs: hasil.tanpaCs, terkirim: hasil.terkirim, waLink: "" };
   }
 
   // -------------------------------------------------------------------------
@@ -1341,6 +1449,16 @@ export function registerCustomerService(deps: DepsCs) {
         pesanLuarJam: sedangBuka ? null : settings.str("cs.pesan_luar_jam", companyId),
         slaMenit: settings.num("cs.sla_respon_menit", companyId),
         wajibRating: settings.bool("cs.wajib_rating", companyId),
+        saluran: saluranCs(companyId),
+        /*
+          Tautan dikirim ulang setiap kali layar dibuka, bukan disimpan di
+          database: isinya memuat ringkasan tiket yang masih bisa berubah, dan
+          nomor CS bisa diganti admin kapan saja.
+        */
+        waLink:
+          tiket && tiket.status !== "ai" && saluranCs(companyId) === "whatsapp"
+            ? tautanWaCs(tiket, nomorWaCs(companyId)) || null
+            : null,
         tiket: tiket
           ? {
               id: tiket.id,
@@ -1575,7 +1693,11 @@ export function registerCustomerService(deps: DepsCs) {
         const balasan = hasil.tanpaCs
           ? "Permintaan Anda sudah dicatat. Saat ini belum ada petugas CS yang aktif, " +
             "tim akan menghubungi Anda pada jam kerja berikutnya."
-          : "Baik, saya sambungkan ke petugas CS. Mohon tunggu sebentar.";
+          : hasil.waLink
+            ? "Baik, saya sambungkan ke petugas CS lewat WhatsApp. Tekan tombol " +
+              "WhatsApp di bawah untuk melanjutkan — nomor tiket dan ringkasan " +
+              "keluhan Anda sudah ikut tertulis."
+            : "Baik, saya sambungkan ke petugas CS. Mohon tunggu sebentar.";
         tambahPesan({
           companyId,
           ticketId: tiket.id,
@@ -1588,6 +1710,8 @@ export function registerCustomerService(deps: DepsCs) {
           balasan,
           diteruskan: true,
           alasan,
+          saluran: saluranCs(companyId),
+          waLink: hasil.waLink || null,
         });
       }
 
@@ -1665,8 +1789,11 @@ export function registerCustomerService(deps: DepsCs) {
           const penutup = hasil.tanpaCs
             ? "Saya belum menemukan jawabannya. Tiket Anda sudah masuk antrean, " +
               "tetapi belum ada petugas CS yang aktif saat ini."
-            : "Saya belum menemukan jawabannya, jadi saya teruskan ke petugas CS. " +
-              "Mohon tunggu sebentar.";
+            : hasil.waLink
+              ? "Saya belum menemukan jawabannya, jadi saya teruskan ke petugas CS " +
+                "lewat WhatsApp. Tekan tombol WhatsApp di bawah untuk melanjutkan."
+              : "Saya belum menemukan jawabannya, jadi saya teruskan ke petugas CS. " +
+                "Mohon tunggu sebentar.";
           tambahPesan({
             companyId,
             ticketId: tiket.id,
@@ -1679,6 +1806,8 @@ export function registerCustomerService(deps: DepsCs) {
             balasan: penutup,
             diteruskan: true,
             alasan: "ai_gagal",
+            saluran: saluranCs(companyId),
+            waLink: hasil.waLink || null,
           });
         }
 
@@ -1740,7 +1869,14 @@ export function registerCustomerService(deps: DepsCs) {
         "diminta",
         `Pengguna menekan tombol "Hubungkan ke CS". Catatan: ${String(req.body?.catatan || "-")}`,
       );
-      res.json({ ok: true, status: "antrean", tanpaCs: hasil.tanpaCs, terkirim: hasil.terkirim });
+      res.json({
+        ok: true,
+        status: "antrean",
+        tanpaCs: hasil.tanpaCs,
+        terkirim: hasil.terkirim,
+        saluran: saluranCs(companyId),
+        waLink: hasil.waLink || null,
+      });
     },
   );
 

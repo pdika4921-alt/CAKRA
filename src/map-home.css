@@ -300,49 +300,6 @@ body[data-map-picker="open"] .lp-android-tabbar {
   border-color: var(--map-pink-border);
 }
 
-/* ---------- Menu bawah di halaman Peta: tanpa latar putih ---------- */
-
-.lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle {
-  background: var(--map-pink-tint);
-  border-color: var(--map-pink-border);
-}
-
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle svg {
-  color: var(--map-maroon);
-}
-
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-circle {
-  background: var(--map-maroon);
-  border-color: var(--map-maroon);
-}
-
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-circle svg {
-  color: #fff !important;
-}
-
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-label {
-  color: var(--map-maroon-deep);
-  font-weight: 700;
-  text-shadow:
-    -1px -1px 0 var(--map-halo-color),
-    1px -1px 0 var(--map-halo-color),
-    -1px 1px 0 var(--map-halo-color),
-    1px 1px 0 var(--map-halo-color),
-    0 0 4px var(--map-halo-color);
-}
-
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-label {
-  color: var(--map-maroon);
-}
-
 /* ---------- Layar sempit (320–360px) ---------- */
 
 @media (max-width: 360px) {

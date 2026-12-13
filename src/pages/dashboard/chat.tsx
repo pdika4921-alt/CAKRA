@@ -7,6 +7,7 @@ import {
   MapPin,
   MessageSquarePlus,
   Search,
+  UserPlus,
   Send,
   ShieldBan,
   Users,
@@ -17,10 +18,11 @@ import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
-import { formatTimestampTz } from "@/lib/format";
+import { ROLE_LABELS, formatTimestampRingkasTz, formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { useWs } from "@/lib/ws-context";
 import { Capacitor } from "@capacitor/core";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { AttentionPanel } from "@/components/chat/attention-panel";
 import "@/chat-attention.css";
 
@@ -67,6 +69,45 @@ export default function ChatPage() {
   const [body, setBody] = useState("");
   const [locationError, setLocationError] = useState<string | null>(null);
   const messageInputRef = useRef<HTMLInputElement>(null);
+
+  /**
+   * Pembuatan grup chat.
+   *
+   * Hanya peran dengan izin chat.manage_rooms (bawaan: Super Admin & Owner)
+   * yang melihat tombolnya. Server memeriksa izin yang sama, jadi
+   * menyembunyikan tombol bukan satu-satunya pengaman.
+   */
+  const bolehBuatGrup = can("chat.manage_rooms");
+  const [grupOpen, setGrupOpen] = useState(false);
+  const [grupNama, setGrupNama] = useState("");
+  const [grupAnggota, setGrupAnggota] = useState<number[]>([]);
+  const [grupError, setGrupError] = useState("");
+
+  const { data: calonAnggota } = useQuery({
+    queryKey: ["chat-anggota-tersedia", selectedCompanyId],
+    enabled: bolehBuatGrup && grupOpen,
+    queryFn: () =>
+      apiFetch<{ users: Array<{ id: number; full_name: string; role: string }> }>(
+        `/api/chat/anggota-tersedia${scope}`,
+      ),
+  });
+
+  const buatGrupMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ room: ChatRoom }>(`/api/chat/rooms${scope}`, {
+        method: "POST",
+        body: JSON.stringify({ name: grupNama.trim(), memberIds: grupAnggota }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["chat-rooms"] });
+      setGrupOpen(false);
+      setGrupNama("");
+      setGrupAnggota([]);
+      setGrupError("");
+    },
+    onError: (e: unknown) =>
+      setGrupError(e instanceof Error ? e.message : "Grup gagal dibuat."),
+  });
 
   const { data: roomsData } = useQuery({
     queryKey: ["chat-rooms", selectedCompanyId],
@@ -210,6 +251,95 @@ export default function ChatPage() {
     };
   }, [body, threadRoomId, navigate]);
 
+  const dialogGrup = grupOpen ? (
+    <div
+      className="lp-grup-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Buat grup chat baru"
+    >
+      <div className="lp-grup-sheet">
+        <h2 className="lp-grup-judul">Buat Grup Chat</h2>
+        <p className="lp-grup-catatan">
+          Grup berlaku untuk PT yang sedang dibuka. Hanya anggota terpilih
+          yang melihat grup ini.
+        </p>
+
+        <label className="lp-grup-label" htmlFor="nama-grup">
+          Nama grup
+        </label>
+        <input
+          id="nama-grup"
+          className="lp-grup-input"
+          value={grupNama}
+          onChange={(e) => setGrupNama(e.target.value)}
+          placeholder="Misal: Komandan Shift Malam"
+          maxLength={60}
+        />
+
+        <p className="lp-grup-label">
+          Anggota ({grupAnggota.length} dipilih)
+        </p>
+        <div className="lp-grup-daftar">
+          {(calonAnggota?.users ?? [])
+            .filter((u) => u.id !== user?.id)
+            .map((u) => {
+              const dipilih = grupAnggota.includes(u.id);
+              return (
+                <label key={u.id} className="lp-grup-item">
+                  <input
+                    type="checkbox"
+                    checked={dipilih}
+                    onChange={() =>
+                      setGrupAnggota((prev) =>
+                        dipilih ? prev.filter((id) => id !== u.id) : [...prev, u.id],
+                      )
+                    }
+                  />
+                  <span className="lp-grup-nama">{u.full_name}</span>
+                  <span className="lp-grup-peran">{ROLE_LABELS[u.role] ?? u.role}</span>
+                </label>
+              );
+            })}
+          {calonAnggota && calonAnggota.users.length <= 1 ? (
+            <p className="lp-grup-kosong">Belum ada personel lain di PT ini.</p>
+          ) : null}
+        </div>
+
+        {grupError ? (
+          <p className="lp-grup-error" role="alert">
+            {grupError}
+          </p>
+        ) : null}
+
+        <div className="lp-grup-aksi">
+          <button
+            type="button"
+            className="lp-grup-batal"
+            onClick={() => setGrupOpen(false)}
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            className="lp-grup-simpan"
+            disabled={
+              grupNama.trim().length < 3 ||
+              grupAnggota.length === 0 ||
+              buatGrupMutation.isPending
+            }
+            onClick={() => {
+              setGrupError("");
+              buatGrupMutation.mutate();
+            }}
+          >
+            {buatGrupMutation.isPending ? "Menyimpan..." : "Buat Grup"}
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (IS_ANDROID_BUILD) {
     if (threadRoomId) {
       return (
@@ -324,29 +454,44 @@ export default function ChatPage() {
 
     return (
       <div className="lp-chat-listview">
-        <header className="lp-chat-topbar">
-          <button
-            type="button"
-            className="lp-chat-back"
-            aria-label="Kembali"
-            onClick={() => navigate(MENU_HOME_PATH)}
-          >
-            <ArrowLeft aria-hidden="true" />
-          </button>
-          <h1 className="lp-chat-title">Komunikasi & Chat Regu</h1>
-          <span className="lp-chat-siaga">
-            <span className="lp-chat-siaga-dot" aria-hidden="true" />
-            {siagaCount} Personel Siaga
-          </span>
-          <button
-            type="button"
-            className="lp-chat-search-btn"
-            aria-label="Cari chat"
-            onClick={() => setChatSearch((v) => (v ? "" : " "))}
-          >
-            <Search aria-hidden="true" />
-          </button>
-        </header>
+        <AndroidTopBar
+          title="Chat Regu"
+          subtitle={
+            <>
+              <span
+                className={`lp-chat-siaga-dot ${siagaCount > 0 ? "is-aktif" : ""}`}
+                aria-hidden="true"
+              />
+              {siagaCount} personel siaga
+            </>
+          }
+          onBack={() => navigate(MENU_HOME_PATH)}
+          actions={
+            <>
+              {bolehBuatGrup ? (
+                <button
+                  type="button"
+                  className="lp-topbar-iconbtn"
+                  aria-label="Buat grup chat baru"
+                  onClick={() => {
+                    setGrupError("");
+                    setGrupOpen(true);
+                  }}
+                >
+                  <UserPlus aria-hidden="true" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="lp-topbar-iconbtn"
+                aria-label="Cari chat"
+                onClick={() => setChatSearch((v) => (v ? "" : " "))}
+              >
+                <Search aria-hidden="true" />
+              </button>
+            </>
+          }
+        />
 
         {chatSearch.trim() === " " ? (
           <div className="lp-chat-searchbar">
@@ -389,19 +534,20 @@ export default function ChatPage() {
           ))}
         </div>
 
-        <AttentionPanel
-          companyId={selectedCompanyId}
-          composerOpen={composerOpen}
-          onComposerOpenChange={setComposerOpen}
-        />
+        <div className="lp-chat-scroll">
+          <AttentionPanel
+            companyId={selectedCompanyId}
+            composerOpen={composerOpen}
+            onComposerOpenChange={setComposerOpen}
+          />
 
-        <ul className="lp-chat-list">
+          <ul className="lp-chat-list">
           {filteredRooms.map((r) => {
             const unread = r.unread_count ?? 0;
             const preview = r.last_attachment_url
               ? "Foto"
               : r.last_message || "Belum ada pesan";
-            const time = r.last_at ? formatTimestampTz(r.last_at, timezone) : "";
+            const time = r.last_at ? formatTimestampRingkasTz(r.last_at, timezone) : "";
             const isDanru = /danru/i.test(r.name);
             return (
               <li key={r.id}>
@@ -441,10 +587,13 @@ export default function ChatPage() {
               </li>
             );
           })}
-          {filteredRooms.length === 0 ? (
-            <li className="lp-chat-empty">Belum ada percakapan.</li>
-          ) : null}
-        </ul>
+            {filteredRooms.length === 0 ? (
+              <li className="lp-chat-empty">Belum ada percakapan.</li>
+            ) : null}
+          </ul>
+
+          <p className="lp-tactical-footer">Cakra Guard™</p>
+        </div>
 
         <button
           type="button"
@@ -466,13 +615,28 @@ export default function ChatPage() {
           <MessageSquarePlus aria-hidden="true" />
         </button>
 
-        <p className="lp-tactical-footer">Cakra Guard™</p>
+        {dialogGrup}
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+    {bolehBuatGrup ? (
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          onClick={() => {
+            setGrupError("");
+            setGrupOpen(true);
+          }}
+        >
+          <UserPlus className="h-4 w-4 mr-2" aria-hidden="true" />
+          Buat Grup
+        </Button>
+      </div>
+    ) : null}
+    {dialogGrup}
     <AttentionPanel
       companyId={selectedCompanyId}
       composerOpen={composerOpen}

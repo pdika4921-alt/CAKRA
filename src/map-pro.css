@@ -218,7 +218,7 @@
    * karena tinggi bilah bergantung ukuran ikon, label, dan inset perangkat.
    * Cadangan 150px dipakai bila pengukuran belum sempat jalan.
    */
-  bottom: calc(var(--tabbar-atas, 150px) + 14px) !important;
+  bottom: calc(var(--tabbar-atas, 150px) + 12px) !important;
   padding: 10px 12px 12px !important;
   border-radius: 14px !important;
   background: linear-gradient(180deg, var(--mp-red), var(--mp-maroon)) !important;
@@ -327,60 +327,21 @@
   max-width: calc(100vw - 120px);
 }
 .lp-map-home .leaflet-control-attribution a { color: #7b0d0d !important; }
-.lp-map-home .leaflet-bottom.leaflet-right { bottom: 4px; }
+/* Atribusi Leaflet WAJIB tetap terlihat. Ditaruh tepat di atas kartu
+   "Personel Hari Ini": tinggi menu + 12px jarak kartu + tinggi kartu yang
+   diukur saat berjalan (--map-sheet-tinggi) + 6px. */
+.lp-map-home .leaflet-bottom.leaflet-right {
+  bottom: calc(
+    var(--tabbar-atas, 150px) + 12px + var(--map-sheet-tinggi, 120px) + 6px
+  );
+}
 
-/* ===== Menu bawah (halaman peta) - transparan agar peta terlihat ===== */
-.lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map {
-  background: transparent !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border: 0 !important;
-  border-top: 0 !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  padding-top: 6px !important;
-  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
-}
-.lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map::before,
-.lp-android-dashboard .lp-android-tabbar.lp-android-tabbar--map::after {
-  display: none !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-/* Ikon bulat tetap terlihat di atas peta */
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle {
-  /* Diperkecil dari 42px: menaikkan kartu saja akan menambah tutupan peta,
-     jadi tinggi bilahnya ikut dipangkas agar peta tidak makin tertutup. */
-  width: 38px !important;
-  height: 38px !important;
-  border-radius: 50% !important;
-  background: rgba(255,255,255,0.92) !important;
-  border: 1px solid rgba(123,13,13,0.14) !important;
-  box-shadow: 0 4px 10px rgba(30,15,15,0.12) !important;
-}
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-circle svg {
-  color: #7b4a4a !important;
-}
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab-label {
-  color: #5a2a2a !important;
-  font-size: 10px !important;
-  font-weight: 700 !important;
-  text-shadow: 0 1px 2px rgba(255,255,255,0.95), 0 0 6px rgba(255,255,255,0.9) !important;
-}
-/* Aktif tetap marun */
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-circle {
-  background: var(--mp-maroon) !important;
-  border-color: var(--mp-maroon) !important;
-  box-shadow: 0 6px 12px rgba(123,13,13,0.28) !important;
-}
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-circle svg {
-  color: #fff !important;
-}
-.lp-android-dashboard .lp-android-tabbar--map .lp-android-tab--active .lp-android-tab-label {
-  color: var(--mp-maroon) !important;
-  text-shadow: 0 1px 2px rgba(255,255,255,0.95), 0 0 6px rgba(255,255,255,0.9) !important;
-}
+/* ===== Menu bawah halaman peta =====
+   Halaman peta sekarang memakai komponen menu bawah yang SAMA dengan
+   halaman lain (kartu putih melayang, sudut membulat, bayangan halus).
+   Penimpaan lama yang membuatnya transparan, mengecilkan ikon jadi 38px,
+   dan mengganti warna label dihapus supaya tidak ada dua gaya menu.
+   ===================================================================== */
 
 /* ===== Responsif 360-430px, tanpa tumpuk ===== */
 @media (max-width: 430px) {

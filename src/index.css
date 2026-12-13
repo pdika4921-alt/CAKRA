@@ -251,14 +251,284 @@ html.is-apk {
   padding-top: 0 !important;
 }
 
-/* Bilah judul chat digambar di balik status bar, jadi isinya yang diberi
-   jarak, bukan wadahnya. */
-.lp-android-dashboard .lp-chat-topbar {
-  padding-top: calc(var(--app-safe-top) + 12px) !important;
-}
-
 /* Beranda sebelumnya memakai env(safe-area-inset-top) langsung — di Android
    nilainya 0px, jadi jaraknya cuma 14px dan kartu teratas tertutup. */
 .lp-android-dashboard .lp-android-main--beranda {
   padding-top: calc(var(--app-safe-top) + 14px) !important;
+}
+
+
+/* ============================================================
+   JARAK ISI TERHADAP BAR JUDUL DAN MENU BAWAH
+
+   Bar judul kini position: fixed (lihat topbar.css), jadi ia tidak lagi
+   memakan ruang di aliran halaman. <main> yang memberi jarak, dan angkanya
+   harus sama persis dengan tinggi bar: 64px isi + inset status bar.
+   Inset hanya muncul di dua tempat ini dan tidak boleh ditambahkan lagi di
+   halaman mana pun.
+
+   Aturan ini ditulis paling akhir supaya menang atas
+   .lp-android-main--tanpa-header dan --penuh untuk halaman yang memang
+   punya bar judul sendiri.
+   ============================================================ */
+.lp-android-dashboard .lp-android-main--punya-topbar {
+  /* 64px + inset = tinggi bar; 12px terakhir adalah jarak isi ke bar,
+     bukan bagian dari bar. */
+  padding-top: calc(64px + var(--app-safe-top) + 12px) !important;
+}
+
+/* Menu bawah melayang (position: fixed). --tabbar-atas diukur layout.tsx:
+   jarak dari dasar layar ke sisi atas menu, sudah termasuk inset bawah.
+   Ditambah 16px supaya kartu terakhir tidak menempel pada menu. */
+.lp-android-dashboard
+  .lp-android-main:not(.lp-android-main--map):not(.lp-android-main--penuh) {
+  padding-bottom: calc(var(--tabbar-atas, 150px) + 16px) !important;
+}
+
+/* ============================================================
+   HALAMAN CHAT: SATU-SATUNYA YANG MENGGULIR ADALAH DAFTAR
+
+   Dulu baris filter memakai position: sticky dengan top setinggi bar judul.
+   Cara itu menyisakan celah antara bar dan filter yang bisa dilewati kartu
+   atensi saat digulir. Sekarang halaman disusun flex column setinggi layar:
+   bar judul (fixed) - baris filter (diam) - area daftar (satu-satunya yang
+   menggulir). Tidak ada sticky, tidak ada celah.
+   ============================================================ */
+.lp-android-dashboard .lp-android-main--penuh.lp-android-main--punya-topbar {
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.lp-android-dashboard .lp-chat-listview {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  /* Satu-satunya tempat tinggi bar judul dipakai di halaman ini. */
+  padding-top: calc(64px + var(--app-safe-top));
+}
+
+.lp-android-dashboard .lp-chat-listview .lp-chat-filters {
+  position: static;
+  top: auto;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 10px 16px;
+  background: #fff;
+  border-bottom: 1px solid var(--pf-card-line);
+}
+
+.lp-android-dashboard .lp-chat-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  /* Jarak bawah mengikuti tinggi menu yang diukur saat berjalan. */
+  padding: 12px 16px calc(var(--tabbar-atas, 150px) + 16px);
+}
+
+/* ============================================================
+   MENU BAWAH MELAYANG TANPA LATAR
+
+   Aturan dasar (android-dashboard.css) memberi menu bawah kartu kaca putih:
+   background rgba(255,255,255,.94), garis tepi, bayangan tebal, dan blur.
+   Diminta dihilangkan supaya menu benar-benar melayang di atas isi halaman.
+
+   Karena latar kartunya hilang, lingkaran ikon DIBUAT SOLID: tanpa itu
+   ikon memakai rgba(139,0,0,.07) yang hampir tembus pandang dan akan sulit
+   terbaca di atas peta atau kartu yang lewat di belakangnya. Label diberi
+   halo putih tipis dengan alasan yang sama.
+   ============================================================ */
+.lp-android-dashboard .lp-android-tabbar {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.lp-android-dashboard .lp-android-tabbar .lp-android-tab-circle {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border: 1px solid rgba(139, 0, 0, 0.14) !important;
+  box-shadow: 0 4px 12px rgba(30, 15, 15, 0.16) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.lp-android-dashboard .lp-android-tabbar .lp-android-tab-circle svg {
+  color: #8b0000 !important;
+  filter: none !important;
+}
+
+.lp-android-dashboard .lp-android-tabbar .lp-android-tab--active .lp-android-tab-circle {
+  background: #8b0000 !important;
+  border-color: #8b0000 !important;
+  box-shadow: 0 6px 14px rgba(123, 13, 13, 0.3) !important;
+}
+
+.lp-android-dashboard .lp-android-tabbar .lp-android-tab--active .lp-android-tab-circle svg {
+  color: #fff !important;
+}
+
+.lp-android-dashboard .lp-android-tabbar .lp-android-tab-label {
+  color: #3a2a2a !important;
+  font-weight: 700 !important;
+  text-shadow:
+    0 1px 2px rgba(255, 255, 255, 0.95),
+    0 0 6px rgba(255, 255, 255, 0.9) !important;
+}
+
+.lp-android-dashboard .lp-android-tabbar .lp-android-tab--active .lp-android-tab-label {
+  color: #8b0000 !important;
+}
+
+/* ============================================================
+   LAYAR "BUAT GRUP CHAT" (hanya muncul untuk peran berizin
+   chat.manage_rooms — bawaan Super Admin & Owner)
+   ============================================================ */
+.lp-grup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: calc(16px + var(--app-safe-top)) 16px 16px;
+  background: rgba(30, 15, 15, 0.45);
+}
+
+.lp-grup-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 420px;
+  max-height: 100%;
+  padding: 16px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 18px 40px rgba(30, 15, 15, 0.28);
+}
+
+.lp-grup-judul {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--map-maroon-deep);
+}
+
+.lp-grup-catatan {
+  margin: 4px 0 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--pf-ink-soft);
+}
+
+.lp-grup-label {
+  margin: 10px 0 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pf-ink);
+}
+
+.lp-grup-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--map-pink-border);
+  border-radius: 12px;
+  font-size: 14px;
+  color: var(--pf-ink);
+  background: #fff;
+}
+
+.lp-grup-daftar {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--pf-card-line);
+  border-radius: 12px;
+}
+
+.lp-grup-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--pf-card-line);
+  font-size: 13.5px;
+  color: var(--pf-ink);
+}
+
+.lp-grup-item:last-child {
+  border-bottom: 0;
+}
+
+.lp-grup-item input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--map-maroon);
+}
+
+.lp-grup-nama {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-grup-peran {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--map-maroon);
+}
+
+.lp-grup-kosong,
+.lp-grup-error {
+  margin: 10px 12px;
+  font-size: 12.5px;
+  color: var(--pf-ink-soft);
+}
+
+.lp-grup-error {
+  color: #b42318;
+  font-weight: 600;
+}
+
+.lp-grup-aksi {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.lp-grup-batal,
+.lp-grup-simpan {
+  flex: 1 1 0;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-grup-batal {
+  color: var(--map-maroon);
+  background: var(--map-pink-tint);
+  border: 1px solid var(--map-pink-border);
+}
+
+.lp-grup-simpan {
+  color: #fff;
+  background: linear-gradient(155deg, var(--pf-matte-1), var(--pf-matte-2));
+  border: 0;
+}
+
+.lp-grup-simpan:disabled {
+  opacity: 0.55;
 }

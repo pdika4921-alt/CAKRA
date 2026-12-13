@@ -449,6 +449,27 @@ export const SETTING_CATALOG: SettingDef[] = [
 
   // ---------------------------------------------------- Customer Service (CS)
   {
+    key: "cs.saluran",
+    label: "Saluran petugas CS",
+    group: "Customer Service",
+    type: "string",
+    default: "whatsapp",
+    help:
+      "whatsapp = tiket dilanjutkan lewat tautan WhatsApp ke nomor CS. " +
+      "telegram = tiket dikirim ke bot Telegram seperti sebelumnya. " +
+      "Nilai lain dianggap whatsapp.",
+  },
+  {
+    key: "cs.wa_nomor",
+    label: "Nomor WhatsApp CS",
+    group: "Customer Service",
+    type: "string",
+    default: "081319875065",
+    help:
+      "Boleh ditulis 0813..., 62813..., atau +62 813-... — server menormalkan " +
+      "sendiri. Dipakai hanya bila Saluran petugas CS = whatsapp.",
+  },
+  {
     key: "cs.ai_aktif",
     label: "Aktifkan asisten AI",
     group: "Customer Service",

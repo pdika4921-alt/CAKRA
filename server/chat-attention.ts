@@ -45,8 +45,15 @@ export function ensureCompanyChatRooms(db: Db, companyId: number) {
     | { id: number; name: string }
     | undefined;
   if (!company) return;
+  // Grup buatan Super Admin/Owner juga memakai site_id NULL, jadi ruang yang
+  // punya anggota dikecualikan — tanpa ini ruang bawaan PT tidak akan pernah
+  // dibuat pada PT yang grup pertamanya dibuat manual.
   const hasCompanyRoom = db
-    .prepare(`SELECT id FROM chat_rooms WHERE company_id = ? AND site_id IS NULL AND room_type = 'site_group'`)
+    .prepare(
+      `SELECT id FROM chat_rooms r
+        WHERE r.company_id = ? AND r.site_id IS NULL AND r.room_type = 'site_group'
+          AND NOT EXISTS (SELECT 1 FROM chat_room_members m WHERE m.room_id = r.id)`,
+    )
     .get(companyId);
   if (!hasCompanyRoom) {
     db.prepare(`INSERT INTO chat_rooms (company_id, site_id, room_type, name) VALUES (?, NULL, 'site_group', ?)`).run(

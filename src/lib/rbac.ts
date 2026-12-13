@@ -96,6 +96,12 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
 
   { key: "chat.use", label: "Menggunakan chat", group: "Chat" },
   { key: "chat.moderate", label: "Moderasi pesan chat", group: "Chat" },
+  {
+    key: "chat.manage_rooms",
+    label: "Membuat grup chat baru",
+    group: "Chat",
+    hint: "Membuat grup di PT sendiri dan memilih anggotanya. Bawaan: Super Admin & Owner.",
+  },
 
   {
     key: "cs.use",
@@ -186,6 +192,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
 
   // Admin perusahaan: kontrol semua operasional, tetapi tidak boleh approval.
   company_admin: permissionsWith([
+    "chat.manage_rooms",
     "approval.view",
     "attendance.approve",
     "shifts.approve",
@@ -197,6 +204,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
 
   // Kepala Regu: operasional lapangan + approval tahap pertama.
   supervisor: permissionsWith([
+    "chat.manage_rooms",
     // Kepala Regu boleh melihat tiket anggotanya, tetapi pengaturan bot
     // Telegram dan token tetap kewenangan Admin PT/Super Admin.
     "cs.manage",
@@ -213,6 +221,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
 
   // Petugas: data sendiri, tanpa approval.
   guard: permissionsWith([
+    "chat.manage_rooms",
     "sos.respond",
     // Petugas boleh MEMINTA bantuan (cs.use tetap aktif), tetapi tidak boleh
     // mengelola bot/FAQ maupun membaca tiket rekannya.
@@ -242,6 +251,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
 
   // Klien: baca saja.
   client: permissionsWith([
+    "chat.manage_rooms",
     "sos.trigger",
     "cs.manage",
     "cs.view_all",

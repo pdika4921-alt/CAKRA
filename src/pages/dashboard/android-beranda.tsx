@@ -71,6 +71,7 @@ const MENU_PERMISSIONS: Record<string, string[]> = {
   "/dashboard/reports": ["reports.view"],
   "/dashboard/summary": ["dashboard.view"],
   "/dashboard/team": ["monitoring.view"],
+  "/dashboard/personel": ["monitoring.view"],
   "/dashboard/patrols": ["patrols.manage"],
   "/dashboard/settings": ["users.manage", "settings.view", "settings.manage", "rbac.manage"],
 };
@@ -178,6 +179,13 @@ export default function AndroidBerandaPage() {
       to: "/dashboard/team",
       label: "Aktivitas Tim",
       hint: "Peta personel",
+      Icon: Users,
+      roles: ALL_ROLES,
+    },
+    {
+      to: "/dashboard/personel",
+      label: "Personel Terdaftar",
+      hint: "Daftar anggota PT",
       Icon: Users,
       roles: ALL_ROLES,
     },

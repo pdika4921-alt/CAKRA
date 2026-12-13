@@ -36,6 +36,7 @@ import {
 } from "./shifts-master.ts";
 import { registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
 import { registerCustomerService } from "./cs-service.ts";
+import { registerPersonel } from "./personel.ts";
 import { bukaRahasia } from "./rahasia.ts";
 import { kirimPesan, teksAman } from "./telegram.ts";
 import { isOtpDevModeEnabled, sendOtpEmail } from "./mailer.ts";
@@ -4195,11 +4196,115 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
           (SELECT created_at FROM chat_messages m WHERE m.room_id = r.id ORDER BY m.id DESC LIMIT 1) as last_at,
           (SELECT attachment_url FROM chat_messages m WHERE m.room_id = r.id ORDER BY m.id DESC LIMIT 1) as last_attachment_url,
           (SELECT COUNT(*) FROM chat_messages m WHERE m.room_id = r.id AND m.is_read = 0 AND m.sender_id != ?) as unread_count
-         FROM chat_rooms r WHERE r.company_id = ? ORDER BY r.id ASC`,
+         FROM chat_rooms r
+         WHERE r.company_id = ?
+           AND (
+             NOT EXISTS (SELECT 1 FROM chat_room_members m WHERE m.room_id = r.id)
+             OR EXISTS (SELECT 1 FROM chat_room_members m WHERE m.room_id = r.id AND m.user_id = ?)
+           )
+         ORDER BY r.id ASC`,
       )
-      .all(userId, companyId);
+      .all(userId, companyId, userId);
     res.json({ rooms });
   });
+
+  /**
+   * Ruang tanpa baris anggota = terbuka untuk seluruh PT (ruang bawaan).
+   * Ruang dengan anggota hanya boleh dibuka anggotanya. Dicek di server,
+   * bukan hanya disembunyikan di tampilan.
+   */
+  const bolehBukaRuang = (roomId: number, userId: number) => {
+    const tertutup = db
+      .prepare(`SELECT 1 FROM chat_room_members WHERE room_id = ? LIMIT 1`)
+      .get(roomId);
+    if (!tertutup) return true;
+    return Boolean(
+      db
+        .prepare(`SELECT 1 FROM chat_room_members WHERE room_id = ? AND user_id = ?`)
+        .get(roomId, userId),
+    );
+  };
+
+  /**
+   * Calon anggota grup: personel aktif pada PT yang sedang dibuka.
+   * Dipakai layar "Buat Grup" di halaman Chat. Dibatasi izin yang sama
+   * dengan pembuatan grup supaya daftar personel tidak bocor ke peran lain.
+   */
+  app.get(
+    "/api/chat/anggota-tersedia",
+    requireAuth,
+    requirePermission("chat.manage_rooms"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const users = db
+        .prepare(
+          `SELECT id, full_name, role FROM users
+            WHERE company_id = ? AND is_active = 1 AND approval_status = 'approved'
+            ORDER BY full_name ASC`,
+        )
+        .all(companyId);
+      res.json({ users });
+    },
+  );
+
+  /**
+   * Membuat grup chat baru berisi anggota pilihan.
+   *
+   * Hanya peran dengan izin chat.manage_rooms (bawaan: Super Admin & Owner).
+   * Grup selalu milik PT yang sedang dibuka (site_id NULL) karena site hanya
+   * dipakai untuk titik patroli. Pembuat otomatis menjadi anggota supaya
+   * grupnya tidak langsung hilang dari daftarnya sendiri.
+   */
+  app.post(
+    "/api/chat/rooms",
+    requireAuth,
+    requirePermission("chat.manage_rooms"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const nama = String(req.body?.name || "").trim();
+      if (nama.length < 3) {
+        return res.status(400).json({ error: "Nama grup minimal 3 karakter." });
+      }
+      const diminta = Array.isArray(req.body?.memberIds) ? req.body.memberIds : [];
+      const idUnik = Array.from(
+        new Set(diminta.map((v: unknown) => Number(v)).filter((v: number) => Number.isInteger(v) && v > 0)),
+      );
+      // Hanya personel PT ini yang boleh dimasukkan — id dari luar PT dibuang.
+      const sah = idUnik.length
+        ? (db
+            .prepare(
+              `SELECT id FROM users WHERE company_id = ? AND is_active = 1 AND id IN (${idUnik
+                .map(() => "?")
+                .join(",")})`,
+            )
+            .all(companyId, ...idUnik) as Array<{ id: number }>).map((u) => u.id)
+        : [];
+      const pembuat = req.user?.id ?? 0;
+      const anggota = Array.from(new Set([...sah, pembuat])).filter((id) => id > 0);
+      if (anggota.length < 2) {
+        return res.status(400).json({ error: "Pilih minimal satu anggota selain Anda." });
+      }
+
+      const buat = db.transaction(() => {
+        const hasil = db
+          .prepare(
+            `INSERT INTO chat_rooms (company_id, site_id, room_type, name) VALUES (?, NULL, 'site_group', ?)`,
+          )
+          .run(companyId, nama);
+        const roomId = Number(hasil.lastInsertRowid);
+        const tambah = db.prepare(
+          `INSERT OR IGNORE INTO chat_room_members (room_id, user_id) VALUES (?, ?)`,
+        );
+        for (const id of anggota) tambah.run(roomId, id);
+        return roomId;
+      });
+      const roomId = buat();
+
+      const room = db.prepare(`SELECT * FROM chat_rooms WHERE id = ?`).get(roomId);
+      broadcastToCompany(companyId, "chat:room-created", room);
+      res.status(201).json({ room, memberIds: anggota });
+    },
+  );
 
   app.get("/api/chat/rooms/:id/messages", requireAuth, requirePermission("chat.use", "chat.moderate"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
@@ -4207,6 +4312,9 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
       .prepare(`SELECT id FROM chat_rooms WHERE id = ? AND company_id = ?`)
       .get(Number(req.params.id), companyId);
     if (!room) return res.status(404).json({ error: "Ruang chat tidak ditemukan." });
+    if (!bolehBukaRuang(Number(req.params.id), req.user?.id ?? 0)) {
+      return res.status(403).json({ error: "Anda bukan anggota grup ini." });
+    }
 
     const messages = db
       .prepare(`SELECT * FROM chat_messages WHERE room_id = ? ORDER BY id ASC`)
@@ -4224,6 +4332,9 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
       .prepare(`SELECT id FROM chat_rooms WHERE id = ? AND company_id = ?`)
       .get(roomId, companyId);
     if (!room) return res.status(404).json({ error: "Ruang chat tidak ditemukan." });
+    if (!bolehBukaRuang(roomId, req.user?.id ?? 0)) {
+      return res.status(403).json({ error: "Anda bukan anggota grup ini." });
+    }
 
     const { body, messageType, attachmentUrl, lat, lng } = req.body || {};
     if (!body && !attachmentUrl) {
@@ -4378,6 +4489,17 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
 
   // Aktivitas Tim: peringatan otomatis, timeline, skor & heatmap.
   registerTeamInsights({ app, db, requireAuth, requirePermission, resolveCompanyScope });
+
+  // Daftar personel: kehadiran harian (sheet di peta) & personel terdaftar PT.
+  registerPersonel({
+    app,
+    db,
+    requireAuth,
+    requirePermission,
+    resolveCompanyScope,
+    punyaIzin: (req, izin) =>
+      getEffectivePermissions(permissionCompanyId(req), req.user!.role)[izin] === true,
+  });
 
   // Atensi resmi di chat (hanya Danru/Admin/Owner) + tanda "sudah dibaca".
   registerChatAttention({ app, db, requireAuth, requirePermission, resolveCompanyScope, broadcastToCompany });

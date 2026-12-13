@@ -6,6 +6,25 @@
    Warna dari token di map-theme.css.
    ============================================================ */
 
+/* ============================================================
+   KONTRAK TUNGGAL BAR JUDUL APK
+
+   Satu aturan untuk semua bar judul. Tinggi, jarak, warna, dan perilaku
+   gulir ditetapkan DI SINI saja supaya tidak bisa berbeda antar halaman.
+
+   Kenapa position: fixed, bukan sticky.
+   <main> (.lp-android-main) adalah wadah yang menggulir dan punya padding
+   atas. Bar sticky hidup DI DALAM wadah itu, jadi ia tidak pernah bisa naik
+   melewati padding tersebut, sementara isi halaman tergulir bebas
+   melewatinya — itulah kartu/tab yang terlihat di atas bar dan di belakang
+   status bar. Dengan fixed, bar keluar dari aliran gulir: tepinya selalu di
+   tepi layar dan tidak ada yang bisa lewat di atasnya.
+
+   Inset status bar dipasang SATU KALI, di padding-top bar ini. Jarak isi
+   halaman diatur <main> lewat .lp-android-main--punya-topbar, yang memakai
+   tinggi yang sama persis (64px + inset).
+   ============================================================ */
+
 .lp-android-dashboard :is(
     .lp-topbar,
     .lp-attendance-topbar,
@@ -17,35 +36,42 @@
     .lp-kasbon-topbar,
     .lp-team-topbar
   ) {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 40;
+  left: 0;
+  right: 0;
+  z-index: 60;
   display: flex;
   align-items: center;
   gap: 12px;
+  box-sizing: border-box;
+  margin: 0 !important;
+  /* Inset status bar SATU KALI; isi bar tetap 64px. */
+  padding: var(--map-safe-top) 16px 0 !important;
   min-height: calc(64px + var(--map-safe-top));
-  padding-top: calc(12px + var(--map-safe-top));
-  padding-bottom: 12px;
-  background: rgba(255, 255, 255, 0.97);
+  /* Latar SOLID: isi yang lewat di bawahnya tidak boleh menerawang. */
+  background: #fff !important;
   border-bottom: 1px solid var(--pf-card-line);
-  box-shadow: 0 6px 18px rgba(61, 9, 9, 0.06);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition: box-shadow 0.18s ease;
 }
 
-/* Halaman berpadding <main> 12px 16px: bar menembus padding agar penuh. */
-.lp-android-dashboard .lp-topbar,
-.lp-android-dashboard .lp-shift-topbar {
-  margin: -12px -16px 14px;
-  padding-left: 16px;
-  padding-right: 16px;
-}
-
-/* Kasbon: shell berpadding 10px 16px. */
-.lp-android-dashboard .lp-kasbon-topbar {
-  margin: -10px -16px 16px;
-  padding-left: 16px;
-  padding-right: 16px;
+/* Bayangan tipis hanya setelah isi halaman digulir (data-scrolled dari
+   layout.tsx), supaya bar terlihat datar saat halaman masih di puncak. */
+.lp-android-dashboard[data-scrolled="1"] :is(
+    .lp-topbar,
+    .lp-attendance-topbar,
+    .lp-patrol-topbar,
+    .lp-chat-topbar,
+    .lp-incident-topbar,
+    .lp-payroll-topbar,
+    .lp-shift-topbar,
+    .lp-kasbon-topbar,
+    .lp-team-topbar
+  ) {
+  box-shadow: 0 4px 14px rgba(61, 9, 9, 0.12);
 }
 
 /* ---------- Tombol kembali ---------- */
@@ -62,8 +88,8 @@
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   color: var(--map-maroon);
@@ -122,11 +148,11 @@
   margin: 0;
   overflow: hidden;
   font-family: var(--lp-font-display);
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 800;
-  line-height: 1.25;
+  line-height: 1.2;
   letter-spacing: -0.01em;
-  color: var(--pf-ink);
+  color: var(--map-maroon-deep);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -140,26 +166,14 @@
 .lp-android-dashboard .lp-kasbon-topbar p {
   margin: 2px 0 0;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--pf-ink-soft);
-  /*
-    Modul 5 - nama bulan tidak boleh terpotong.
-    Aturan lama (white-space: nowrap + text-overflow: ellipsis) memotong
-    subjudul di tengah kata, sehingga "Rekapan bulanan - September 2026"
-    terbaca "Rekapan bulanan - Septe..." di layar 320px. Subjudul sekarang
-    boleh turun ke baris kedua dan hanya berpindah baris di SPASI (word-break:
-    keep-all), jadi nama bulan terpanjang tetap utuh. Dibatasi 2 baris supaya
-    bar tidak melebar tanpa batas pada skala huruf 1,3.
-  */
-  white-space: normal;
-  overflow-wrap: normal;
-  word-break: keep-all;
+  /* Satu baris + ellipsis: bar harus setinggi sama di semua halaman, jadi
+     subjudul tidak boleh menambah baris kedua. */
+  white-space: nowrap;
+  text-overflow: ellipsis;
   line-height: 1.35;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
 }
 
 .lp-topbar-actions {
@@ -314,3 +328,48 @@
 .lp-android-dashboard .lp-android-header {
   padding-top: calc(10px + var(--map-safe-top));
 }
+
+/* ---------- Tombol ikon di slot aksi (cari, dll) ---------- */
+.lp-android-dashboard .lp-topbar-iconbtn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--map-maroon);
+  background: var(--map-pink-tint);
+  border: 1px solid var(--map-pink-border);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lp-android-dashboard .lp-topbar-iconbtn:active {
+  background: var(--map-pink-border);
+}
+
+.lp-android-dashboard .lp-topbar-iconbtn svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* ---------- Titik status siaga di subjudul Chat ---------- */
+.lp-android-dashboard .lp-topbar-subtitle .lp-chat-siaga-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  /* Abu-abu bila tidak ada personel siaga, hijau bila ada. */
+  background: #9ca3af;
+  vertical-align: middle;
+}
+
+.lp-android-dashboard .lp-topbar-subtitle .lp-chat-siaga-dot.is-aktif {
+  background: #16a34a;
+}
+
+/* Filter Chat tidak lagi sticky: halaman Chat memakai flex column dan
+   hanya daftarnya yang menggulir. Aturannya ada di index.css
+   (.lp-chat-listview / .lp-chat-scroll). */

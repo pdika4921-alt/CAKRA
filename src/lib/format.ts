@@ -103,3 +103,42 @@ export const ROLE_LABELS: Record<string, string> = {
   guard: "Petugas / Satpam",
   client: "Klien (Read-Only)",
 };
+
+/**
+ * Waktu ringkas untuk daftar percakapan: jam saja bila hari ini
+ * ("10.46"), selain itu tanggal pendek ("08 Des").
+ *
+ * Dipakai agar kolom waktu tidak memakan lebar baris sehingga nama grup
+ * tidak cepat terpotong. Zona waktu mengikuti pilihan perusahaan, sama
+ * seperti formatTimestampTz.
+ */
+export function formatTimestampRingkasTz(
+  isoOrSql: string | null | undefined,
+  tz: IndonesiaTimezone = "WIB",
+): string {
+  if (!isoOrSql) return "";
+  const normalized = isoOrSql.includes("T")
+    ? isoOrSql
+    : isoOrSql.replace(" ", "T") + "Z";
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return "";
+  const zona = { WIB: "Asia/Jakarta", WITA: "Asia/Makassar", WIT: "Asia/Jayapura" }[tz];
+  const kunciHari = new Intl.DateTimeFormat("id-ID", {
+    timeZone: zona,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  if (kunciHari.format(d) === kunciHari.format(new Date())) {
+    return new Intl.DateTimeFormat("id-ID", {
+      timeZone: zona,
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(d);
+  }
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: zona,
+    day: "2-digit",
+    month: "short",
+  }).format(d);
+}

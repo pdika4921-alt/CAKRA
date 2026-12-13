@@ -17,12 +17,15 @@ html body .lp-android-dashboard :is(
   ),
 html body .lp-android-dashboard .lp-kasbon-topbar h1,
 html body .lp-android-dashboard .lp-reports-toolbar h1 {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: break-word;
-  line-height: 1.15;
-  font-size: clamp(15px, 4.4vw, 17px);
+  /* Dulu: judul boleh turun baris supaya tidak terpotong. Sekarang tinggi
+     bar wajib seragam di semua halaman, jadi judul dikunci satu baris
+     dengan ellipsis; judul panjang dipendekkan di halamannya (mis. Chat). */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  font-size: 19px;
+  color: var(--map-maroon-deep);
 }
 html body .lp-android-dashboard .lp-attendance-title {
   flex: 1 1 auto;

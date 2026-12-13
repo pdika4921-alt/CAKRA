@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   Copy,
   Link2,
+  MessageCircle,
   Plus,
   RefreshCw,
   Send,
@@ -61,6 +62,13 @@ interface Agen {
 
 interface ResponsAgen {
   maksCs: number;
+  /** Saluran eskalasi yang aktif (pengaturan cs.saluran). */
+  saluran: "whatsapp" | "telegram";
+  /** Nomor WA CS apa adanya dari pengaturan. */
+  waNomorAsli: string;
+  /** Bentuk yang dipakai wa.me (62...); "" bila nomornya tidak sah. */
+  waNomor: string;
+  waLinkUji: string | null;
   tokenTersimpan: boolean;
   tokenTopeng: string;
   botUsername: string | null;
@@ -292,6 +300,11 @@ export default function PanelCustomerService() {
   });
 
   const data = agenQuery.data;
+  /**
+   * Saluran CS yang aktif. Bawaannya whatsapp supaya saat data panel belum
+   * termuat, bagian Telegram tidak berkelip muncul lalu hilang.
+   */
+  const lewatWa = (data?.saluran ?? "whatsapp") === "whatsapp";
   const penuh = Boolean(data && data.agents.length >= data.maksCs);
 
   return (
@@ -312,7 +325,76 @@ export default function PanelCustomerService() {
         </p>
       ) : null}
 
-      {/* ---------------- Bot Telegram ---------------- */}
+      {/* ---------------- Saluran petugas CS ---------------- */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <MessageCircle className="h-4 w-4" aria-hidden="true" /> Saluran Petugas CS
+          </CardTitle>
+          <CardDescription>
+            Diatur di Pengaturan Bertingkat (kunci <code>cs.saluran</code>), bisa berbeda per PT.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">Saluran aktif:</span>
+            {lewatWa ? (
+              <StatusText tone="emerald">WhatsApp</StatusText>
+            ) : (
+              <StatusText tone="amber">Bot Telegram</StatusText>
+            )}
+          </div>
+          {lewatWa ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">Nomor CS:</span>
+                {data?.waNomor ? (
+                  <>
+                    <span>{data.waNomorAsli}</span>
+                    <span className="text-[var(--pf-ink-soft)]">(dipakai: {data.waNomor})</span>
+                  </>
+                ) : (
+                  <StatusText tone="red">
+                    Belum diatur / tidak sah — isi kunci cs.wa_nomor
+                  </StatusText>
+                )}
+              </div>
+              {data?.waLinkUji ? (
+                <a
+                  href={data.waLinkUji}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#15803d] underline"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" /> Tes buka WhatsApp
+                  nomor ini
+                </a>
+              ) : null}
+              <p className="rounded-xl bg-[var(--map-pink-tint)] px-3 py-2 leading-relaxed text-[var(--pf-ink-soft)]">
+                Yang jujur harus diketahui: tiket dilanjutkan lewat tautan WhatsApp dari HP
+                pengguna, jadi balasan petugas terjadi DI DALAM WhatsApp dan tidak masuk kembali
+                ke layar Bantuan. Tidak ada tombol AMBIL dan tidak ada pengingat SLA otomatis.
+                Tiketnya tetap tercatat dan tetap bisa dibalas dari halaman CS.
+              </p>
+            </>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      {/* ---------------- Bot Telegram (hanya bila saluran = telegram) ---------------- */}
+      {lewatWa ? (
+        <Card>
+          <CardContent className="space-y-2 py-4 text-xs text-[var(--pf-ink-soft)]">
+            <p className="font-semibold text-[var(--pf-ink)]">Bot Telegram sedang nonaktif</p>
+            <p className="leading-relaxed">
+              Pengaturan token bot, daftar petugas Telegram, dan link hubung disembunyikan karena
+              saluran CS memakai WhatsApp. Semua datanya tetap tersimpan — ubah{" "}
+              <code>cs.saluran</code> menjadi <code>telegram</code> untuk memakainya kembali.
+            </p>
+          </CardContent>
+        </Card>
+      ) : null}
+      {lewatWa ? null : (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -382,6 +464,7 @@ export default function PanelCustomerService() {
           </p>
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -452,6 +535,9 @@ export default function PanelCustomerService() {
       </Card>
 
       {/* ---------------- Daftar CS ---------------- */}
+      {/* Daftar petugas di bawah khusus jalur Telegram: isinya link hubung &
+          status chat_id, yang tidak ada padanannya di jalur WhatsApp. */}
+      {lewatWa ? null : (
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
@@ -581,6 +667,7 @@ export default function PanelCustomerService() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* ---------------- Basis pengetahuan ---------------- */}
       <Card>

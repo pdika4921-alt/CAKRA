@@ -12,6 +12,7 @@ import {
   Loader2,
   MapPin,
   Moon,
+  Search,
   Sun,
   Sunrise,
   Users,
@@ -21,9 +22,17 @@ import { InfoChip, PickerSheet, PillBadge } from "@/components/map/map-ui";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
-import { jakartaDateIso } from "@/lib/format";
 import { SosHoldButton } from "@/components/sos/SosHoldButton";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import {
+  KartuPersonel,
+  LABEL_STATUS_PERSONEL,
+  LegendaPersonel,
+  labelJadwal,
+  labelWaktuAbsen,
+  type StatusPersonel,
+} from "@/components/personel/kartu-personel";
+import "@/personel.css";
 
 interface MonitoringResponse {
   guards: Array<{
@@ -60,38 +69,54 @@ interface OverviewResponse {
   attendanceStats: Array<{ status: string; count: number }>;
 }
 
-interface AttendanceResponse {
-  logs: Array<{
-    id: number;
-    user_id: number;
-    full_name?: string | null;
-    nik?: string | null;
-    site_name?: string | null;
-    attendance_date: string;
-    status?: string | null;
-    check_in_at: string;
-    check_out_at?: string | null;
-    type?: string | null;
-  }>;
-  leaves?: Array<{
-    id: number;
-    user_id: number;
-    full_name?: string | null;
-    site_name?: string | null;
-    leave_type?: string | null;
-    start_date: string;
-    end_date: string;
-    status: string;
-  }>;
+interface PersonelHarian {
+  userId: number;
+  nama: string;
+  idPegawai: string | null;
+  peran: string;
+  site: string | null;
+  fotoUrl: string | null;
+  status: StatusPersonel;
+  tanggal: string;
+  shiftNama: string | null;
+  shiftMulai: string | null;
+  shiftSelesai: string | null;
+  absenMasuk: string | null;
+  absenKeluar: string | null;
+  menitTerlambat: number | null;
+  detailDisembunyikan: boolean;
 }
 
-type PersonnelFilter = "hadir" | "terlambat" | "izin" | "belum";
+interface ResponsPersonelHarian {
+  tanggal: string;
+  bolehLihatDetail: boolean;
+  ringkas: {
+    total: number;
+    hadir: number;
+    terlambat: number;
+    selesai: number;
+    izin: number;
+    belum: number;
+  };
+  personel: PersonelHarian[];
+}
 
-const PERSONNEL_LABEL: Record<PersonnelFilter, string> = {
-  hadir: "Hadir",
+/**
+   Saringan status pada sheet personel.
+
+   "hadir_semua" dipakai saat kartu statistik "Hadir" diketuk: yang dimaksud
+   admin adalah semua yang sudah masuk hari ini, termasuk yang sudah pulang.
+*/
+type SaringPersonel = "semua" | "hadir_semua" | StatusPersonel;
+
+const LABEL_SARING_PERSONEL: Record<SaringPersonel, string> = {
+  semua: "Semua",
+  hadir_semua: "Hadir (termasuk selesai)",
+  hadir: "Tepat Waktu",
   terlambat: "Terlambat",
+  selesai: "Selesai",
   izin: "Izin",
-  belum: "Belum Hadir",
+  belum: "Belum Absen",
 };
 
 const STREET_TILES = {
@@ -156,7 +181,9 @@ export default function AndroidMapHomePage() {
   const [mapType, setMapType] = useState<"street" | "satellite">("street");
   const [myLocation, setMyLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [personnelOpen, setPersonnelOpen] = useState(false);
-  const [personnelFilter, setPersonnelFilter] = useState<PersonnelFilter>("hadir");
+  const [personnelFilter, setPersonnelFilter] = useState<SaringPersonel>("hadir_semua");
+  const [cariPersonel, setCariPersonel] = useState("");
+  const [saringSitePersonel, setSaringSitePersonel] = useState("semua");
   const [sosDialogOpen, setSosDialogOpen] = useState(false);
   const [picker, setPicker] = useState<"site" | "company" | null>(null);
 
@@ -184,6 +211,30 @@ export default function AndroidMapHomePage() {
   }, [personnelOpen]);
 
   const mapElRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * Tinggi kartu "Personel Hari Ini" diukur saat berjalan dan dibagikan
+   * lewat --map-sheet-tinggi, supaya tulisan atribusi Leaflet bisa diletakkan
+   * tepat di atas kartu tanpa menebak tingginya (isi kartu berubah mengikuti
+   * jumlah kolom dan skala huruf perangkat).
+   */
+  const sheetRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = sheetRef.current;
+    if (!el) return;
+    const ukur = () => {
+      document.documentElement.style.setProperty(
+        "--map-sheet-tinggi",
+        `${Math.round(el.getBoundingClientRect().height)}px`,
+      );
+    };
+    ukur();
+    const amati = new ResizeObserver(ukur);
+    amati.observe(el);
+    return () => {
+      amati.disconnect();
+      document.documentElement.style.removeProperty("--map-sheet-tinggi");
+    };
+  }, []);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -223,14 +274,21 @@ export default function AndroidMapHomePage() {
     refetchInterval: 30_000,
   });
 
-  const attendanceQuery = useQuery({
-    queryKey: ["android-map-home-attendance", selectedCompanyId, selectedSiteId],
+  /**
+   * Satu sumber untuk kartu statistik DAN isi sheet personel.
+   *
+   * Sebelumnya keduanya memakai sumber berbeda (/api/dashboard/overview untuk
+   * angka, /api/attendance untuk daftar), sehingga angka di kartu bisa tidak
+   * sama dengan jumlah baris yang terbuka di sheet.
+   */
+  const personelQuery = useQuery({
+    queryKey: ["android-map-personel-harian", selectedCompanyId, selectedSiteId],
     queryFn: () => {
       const params = new URLSearchParams();
+      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
       if (selectedSiteId) params.set("siteId", String(selectedSiteId));
-      return apiFetch<AttendanceResponse>(`/api/attendance?${params.toString()}`);
+      return apiFetch<ResponsPersonelHarian>(`/api/personel/harian?${params.toString()}`);
     },
-    enabled: true,
     refetchInterval: 30_000,
   });
 
@@ -392,96 +450,42 @@ export default function AndroidMapHomePage() {
     }
   }, [liveQuery.data, selectedSiteId, myLocation]);
 
+  /** Angka kartu statistik; diambil dari daftar personel yang sama. */
   const stats = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of overviewQuery.data?.attendanceStats ?? []) {
-      counts.set(item.status, (counts.get(item.status) ?? 0) + item.count);
-    }
-    const hadir = (counts.get("hadir") ?? 0) + (counts.get("lembur") ?? 0);
-    const terlambat = counts.get("terlambat") ?? 0;
-    const izin = (counts.get("izin") ?? 0) + (counts.get("sakit") ?? 0);
-    const total = overviewQuery.data?.kpis.guardCount ?? 0;
-    const belum = Math.max(total - (hadir + terlambat + izin), 0);
-    return { hadir, terlambat, izin, belum };
-  }, [overviewQuery.data]);
+    const r = personelQuery.data?.ringkas;
+    return {
+      hadir: (r?.hadir ?? 0) + (r?.selesai ?? 0),
+      terlambat: r?.terlambat ?? 0,
+      izin: r?.izin ?? 0,
+      belum: r?.belum ?? 0,
+      total: r?.total ?? 0,
+    };
+  }, [personelQuery.data]);
 
-  // Daftar personel untuk sheet statistik. Log absensi API berisi semua
-  // tanggal, jadi hanya log hari ini yang dipakai; sisanya dihitung dari
-  // daftar personel live agar "Belum Hadir" tetap akurat per site.
-  const personnel = useMemo(() => {
-    const today = jakartaDateIso();
-    const logs = (attendanceQuery.data?.logs ?? []).filter(
-      (log) => log.attendance_date === today,
-    );
-    const leaves = (attendanceQuery.data?.leaves ?? []).filter(
-      (leave) =>
-        leave.status === "approved" &&
-        leave.start_date <= today &&
-        leave.end_date >= today,
-    );
+  /** Site yang bisa dipilih di sheet; hanya yang benar-benar muncul di daftar. */
+  const sitePersonel = useMemo(() => {
+    const daftar = new Set<string>();
+    for (const p of personelQuery.data?.personel ?? []) if (p.site) daftar.add(p.site);
+    return Array.from(daftar).sort((a, b) => a.localeCompare(b, "id"));
+  }, [personelQuery.data]);
 
-    const entries: Array<{
-      key: string;
-      name: string;
-      site: string;
-      detail: string;
-      filter: PersonnelFilter;
-    }> = [];
-    const handled = new Set<number>();
-
-    for (const log of logs) {
-      if (handled.has(log.user_id)) continue;
-      handled.add(log.user_id);
-      const raw = (log.status || "hadir").toLowerCase();
-      const filter: PersonnelFilter =
-        raw === "terlambat" ? "terlambat" : raw === "izin" || raw === "sakit" ? "izin" : "hadir";
-      const time = new Date(log.check_in_at).toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      entries.push({
-        key: `log-${log.id}`,
-        name: log.full_name || `Personel #${log.user_id}`,
-        site: log.site_name || "Site",
-        detail:
-          filter === "izin"
-            ? `Izin disetujui${log.check_out_at ? " · sudah kembali" : ""}`
-            : `Masuk ${time}${log.check_out_at ? " · sudah keluar" : ""}`,
-        filter,
-      });
-    }
-
-    for (const leave of leaves) {
-      if (handled.has(leave.user_id)) continue;
-      handled.add(leave.user_id);
-      entries.push({
-        key: `leave-${leave.id}`,
-        name: leave.full_name || `Personel #${leave.user_id}`,
-        site: leave.site_name || "Site",
-        detail: `Izin ${(leave.leave_type || "disetujui").replace(/_/g, " ")}`,
-        filter: "izin",
-      });
-    }
-
-    for (const guard of liveQuery.data?.guards ?? []) {
-      if (handled.has(guard.user_id)) continue;
-      handled.add(guard.user_id);
-      entries.push({
-        key: `guard-${guard.user_id}`,
-        name: guard.full_name,
-        site: guard.site_name,
-        detail: guard.is_online ? "Online · belum absen" : "Belum absen hari ini",
-        filter: "belum",
-      });
-    }
-
-    return entries;
-  }, [attendanceQuery.data, liveQuery.data]);
-
-  const personnelList = useMemo(
-    () => personnel.filter((item) => item.filter === personnelFilter),
-    [personnel, personnelFilter],
-  );
+  const personnelList = useMemo(() => {
+    const kunci = cariPersonel.trim().toLowerCase();
+    return (personelQuery.data?.personel ?? []).filter((orang) => {
+      if (personnelFilter === "hadir_semua") {
+        if (orang.status !== "hadir" && orang.status !== "selesai") return false;
+      } else if (personnelFilter !== "semua" && orang.status !== personnelFilter) {
+        return false;
+      }
+      if (saringSitePersonel !== "semua" && (orang.site ?? "") !== saringSitePersonel) return false;
+      if (!kunci) return true;
+      return (
+        orang.nama.toLowerCase().includes(kunci) ||
+        (orang.idPegawai ?? "").toLowerCase().includes(kunci) ||
+        (orang.site ?? "").toLowerCase().includes(kunci)
+      );
+    });
+  }, [personelQuery.data, personnelFilter, saringSitePersonel, cariPersonel]);
 
   const greeting = greetingFor(now);
   const GreetingIcon = greeting.Icon;
@@ -607,7 +611,7 @@ export default function AndroidMapHomePage() {
       </div>
 
       {/* Panel ringkasan kehadiran */}
-      <section className="lp-map-sheet" aria-label="Ringkasan kehadiran">
+      <section ref={sheetRef} className="lp-map-sheet" aria-label="Ringkasan kehadiran">
         <div className="lp-map-sheet-head">
           <div>
             <p className="lp-map-sheet-eyebrow map-halo-thin">Ringkasan Kehadiran</p>
@@ -617,7 +621,7 @@ export default function AndroidMapHomePage() {
             type="button"
             className="lp-map-sheet-link"
             onClick={() => {
-              setPersonnelFilter("hadir");
+              setPersonnelFilter("hadir_semua");
               setPersonnelOpen(true);
             }}
           >
@@ -629,7 +633,7 @@ export default function AndroidMapHomePage() {
 
         <div className="lp-map-stats">
           {[
-            { key: "hadir", label: "Hadir", value: stats.hadir, tone: "safe" },
+            { key: "hadir_semua", label: "Hadir", value: stats.hadir, tone: "safe" },
             { key: "terlambat", label: "Terlambat", value: stats.terlambat, tone: "amber" },
             { key: "izin", label: "Izin", value: stats.izin, tone: "info" },
             { key: "belum", label: "Belum Hadir", value: stats.belum, tone: "alert" },
@@ -639,12 +643,12 @@ export default function AndroidMapHomePage() {
               type="button"
               className={`lp-map-stat lp-map-stat--${item.tone}`}
               onClick={() => {
-                setPersonnelFilter(item.key as PersonnelFilter);
+                setPersonnelFilter(item.key as SaringPersonel);
                 setPersonnelOpen(true);
               }}
             >
               <span className="lp-map-stat-value">
-                {overviewQuery.isLoading ? "–" : item.value}
+                {personelQuery.isLoading ? "–" : item.value}
               </span>
               <span className="lp-map-stat-label">{item.label}</span>
             </button>
@@ -665,13 +669,19 @@ export default function AndroidMapHomePage() {
         </button>
       )}
 
-      {/* Daftar personel sesuai kartu statistik yang diketuk */}
+      {/*
+        Sheet "Daftar Personel Hadir".
+
+        Susunannya mengikuti model yang diminta: kepala merah + jumlah,
+        pencarian nama/ID, dua saringan (status & site), legenda warna, lalu
+        kartu berisi foto, ID, nama, site, jam shift, dan jam absen.
+      */}
       {personnelOpen ? (
         <div
           className="lp-map-modal"
           role="dialog"
           aria-modal="true"
-          aria-label={`Daftar personel ${PERSONNEL_LABEL[personnelFilter]}`}
+          aria-label="Daftar personel hadir"
         >
           <button
             type="button"
@@ -680,50 +690,111 @@ export default function AndroidMapHomePage() {
             onClick={() => setPersonnelOpen(false)}
           />
           <div className="lp-map-modal-card lp-map-personnel">
-            <div className="lp-map-modal-head">
+            <div className="lp-map-personnel-head">
+              <Users aria-hidden="true" />
               <div>
-                <p className="lp-map-sheet-eyebrow">Daftar Personel</p>
-                <h3>{PERSONNEL_LABEL[personnelFilter]}</h3>
+                <h3>Daftar Personel Hadir</h3>
+                <p>
+                  {personnelList.length} dari {stats.total} personel
+                </p>
               </div>
               <button type="button" aria-label="Tutup" onClick={() => setPersonnelOpen(false)}>
                 <X aria-hidden="true" />
               </button>
             </div>
-            <div className="lp-map-personnel-tabs" role="tablist" aria-label="Filter status">
-              {(Object.keys(PERSONNEL_LABEL) as PersonnelFilter[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={personnelFilter === key}
-                  className={personnelFilter === key ? "is-active" : ""}
-                  onClick={() => setPersonnelFilter(key)}
+
+            <div className="lp-map-personnel-alat">
+              <label className="lp-personel-cari">
+                <Search aria-hidden="true" />
+                <input
+                  value={cariPersonel}
+                  onChange={(e) => setCariPersonel(e.target.value)}
+                  placeholder="Cari nama atau ID…"
+                  aria-label="Cari personel berdasarkan nama atau ID"
+                />
+              </label>
+              <div className="lp-personel-saring">
+                <select
+                  value={personnelFilter}
+                  onChange={(e) => setPersonnelFilter(e.target.value as SaringPersonel)}
+                  aria-label="Saring menurut status kehadiran"
                 >
-                  {PERSONNEL_LABEL[key]}
-                </button>
-              ))}
+                  {(Object.keys(LABEL_SARING_PERSONEL) as SaringPersonel[]).map((key) => (
+                    <option key={key} value={key}>
+                      {LABEL_SARING_PERSONEL[key]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={saringSitePersonel}
+                  onChange={(e) => setSaringSitePersonel(e.target.value)}
+                  aria-label="Saring menurut site"
+                >
+                  <option value="semua">Site ID</option>
+                  {sitePersonel.map((nama) => (
+                    <option key={nama} value={nama}>
+                      {nama}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <LegendaPersonel status={["hadir", "terlambat", "selesai"]} />
             </div>
-            <div className="lp-map-personnel-list">
-              {attendanceQuery.isLoading ? (
-                <p className="lp-map-personnel-empty">Memuat data personel…</p>
+
+            <div className="lp-personel-daftar lp-map-personnel-list">
+              {personelQuery.isLoading ? (
+                <p className="lp-personel-kosong">Memuat data personel…</p>
               ) : personnelList.length === 0 ? (
-                <p className="lp-map-personnel-empty">
-                  Tidak ada personel berstatus {PERSONNEL_LABEL[personnelFilter].toLowerCase()}.
+                <p className="lp-personel-kosong">
+                  Tidak ada personel berstatus{" "}
+                  {LABEL_SARING_PERSONEL[personnelFilter].toLowerCase()}.
                 </p>
               ) : (
-                personnelList.map((person) => (
-                  <div key={person.key} className="lp-map-personnel-item">
-                    <span className="lp-map-personnel-avatar" aria-hidden="true">
-                      {person.name.slice(0, 1).toUpperCase()}
-                    </span>
-                    <span className="lp-map-personnel-copy">
-                      <strong>{person.name}</strong>
-                      <small>{person.site}</small>
-                    </span>
-                    <span className={`lp-map-personnel-status is-${person.filter}`}>
-                      {person.detail}
-                    </span>
-                  </div>
+                personnelList.map((orang) => (
+                  <KartuPersonel
+                    key={orang.userId}
+                    nama={orang.nama}
+                    idPegawai={orang.idPegawai}
+                    site={orang.site}
+                    fotoUrl={orang.fotoUrl}
+                    status={orang.status}
+                    lencana={
+                      orang.status === "terlambat"
+                        ? `TERLAMBAT${orang.menitTerlambat ? ` ${orang.menitTerlambat} MENIT` : ""}`
+                        : orang.status === "belum"
+                          ? "BELUM ABSEN"
+                          : orang.status === "izin"
+                            ? "IZIN DISETUJUI"
+                            : LABEL_STATUS_PERSONEL[orang.status].toUpperCase()
+                    }
+                    catatan={
+                      orang.detailDisembunyikan
+                        ? "Jam absen rekan hanya terlihat oleh pemegang izin absensi."
+                        : null
+                    }
+                    rincian={[
+                      {
+                        ikon: "shift-masuk",
+                        label: "Shift Masuk",
+                        nilai: labelJadwal(orang.tanggal, orang.shiftMulai),
+                      },
+                      {
+                        ikon: "shift-keluar",
+                        label: "Shift Keluar",
+                        nilai: labelJadwal(orang.tanggal, orang.shiftSelesai),
+                      },
+                      {
+                        ikon: "absen-masuk",
+                        label: "Absen Masuk",
+                        nilai: labelWaktuAbsen(orang.absenMasuk),
+                      },
+                      {
+                        ikon: "absen-keluar",
+                        label: "Absen Keluar",
+                        nilai: labelWaktuAbsen(orang.absenKeluar),
+                      },
+                    ]}
+                  />
                 ))
               )}
             </div>

@@ -898,6 +898,21 @@ export function initDatabase() {
       name TEXT NOT NULL
     );
 
+    /*
+     * Anggota grup chat buatan Super Admin / Owner.
+     *
+     * Ruang bawaan (ruang PT dan grup per site) SENGAJA tidak punya baris di
+     * sini: ruang tanpa anggota berarti terbuka untuk seluruh PT, persis
+     * seperti perilaku lama. Begitu sebuah ruang punya minimal satu baris,
+     * ruang itu hanya tampil dan bisa dibuka oleh anggotanya.
+     */
+    CREATE TABLE IF NOT EXISTS chat_room_members (
+      room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (room_id, user_id)
+    );
+
     CREATE TABLE IF NOT EXISTS chat_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       room_id INTEGER NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,

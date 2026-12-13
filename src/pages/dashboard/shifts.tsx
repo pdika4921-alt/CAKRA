@@ -1,11 +1,12 @@
 import React, { useState } from "react";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { ShiftPatternPlanner, type BulkResult } from "@/components/shifts/shift-pattern-planner";
 import { jakartaDateIso } from "@/lib/format";
 import { addDaysIso, mondayOf } from "@/lib/shift-patterns";
 import { HARI_SINGKAT, hariKe, labelPeriodeSingkat } from "@/lib/tanggal-id";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowLeftRight, CalendarRange, Check, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
+import { ArrowLeftRight, CalendarRange, Check, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import {
   AndroidActions,
   type AndroidActionItem,
@@ -196,20 +197,12 @@ export default function ShiftsPage() {
 
     return (
       <div className="lp-shift-shell">
-        <header className="lp-shift-topbar">
-          <button
-            type="button"
-            className="lp-shift-back"
-            aria-label="Kembali ke beranda"
-            onClick={() => navigate(MENU_HOME_PATH)}
-          >
-            <ArrowLeft aria-hidden="true" />
-          </button>
-          <div className="lp-shift-titlewrap">
-            <h1 className="lp-shift-title">Jadwal & Roster Shift</h1>
-            <p className="lp-shift-subtitle">Atur jadwal regu & pengajuan tukar shift</p>
-          </div>
-        </header>
+        <AndroidTopBar
+          title="Jadwal & Roster Shift"
+          subtitle="Atur jadwal regu & pengajuan tukar shift"
+          backLabel="Kembali ke beranda"
+          onBack={() => navigate(MENU_HOME_PATH)}
+        />
 
         {canManage ? (
           <button type="button" className="lp-shift-pattern-cta" onClick={() => setPlannerOpen(true)}>
