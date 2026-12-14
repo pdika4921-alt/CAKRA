@@ -8,7 +8,7 @@
  * Komponen ini hanya memilih; penolakan terakhir tetap dilakukan backend saat
  * absen masuk dikirim.
  */
-import React from "react";
+import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CalendarCheck, Clock, Moon, Sun, Sunset } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -79,6 +79,24 @@ export default function PilihShift({
 
   const items = data?.items ?? [];
   const adaYangBoleh = items.some((i) => i.bolehDipilih);
+
+  /**
+   * Bila HANYA ADA SATU shift yang boleh diabsen sekarang, shift itu dipilih
+   * sendiri. Itu bukan pilihan sungguhan bagi petugas, dan menunggunya
+   * diketuk membuat kamera Face ID tidak bisa langsung terbuka.
+   *
+   * Yang WAJIB tetap berlaku (Modul 3): shift tetap ikut terkirim ke server
+   * dan server tetap memeriksa ulang — di sini hanya menghemat satu ketukan.
+   * Bila ada lebih dari satu kemungkinan, petugas tetap harus memilih.
+   */
+  useEffect(() => {
+    if (terpilih !== null) return;
+    const boleh = items.filter((i) => i.bolehDipilih);
+    if (boleh.length === 1) onPilih(boleh[0]);
+    // onPilih sengaja tidak masuk daftar: fungsinya dibuat ulang tiap render
+    // oleh pemanggil, dan memasukkannya membuat efek ini berjalan terus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, terpilih]);
 
   return (
     <section className="lp-pilihshift" aria-labelledby="lp-pilihshift-judul">

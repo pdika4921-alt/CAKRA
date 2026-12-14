@@ -2,10 +2,12 @@
  * Menu "Personel Terdaftar" — daftar seluruh personel yang terdaftar di PT
  * yang sedang dibuka.
  *
- * Bentuk kartunya sama persis dengan sheet "Daftar Personel Hadir" di Peta
- * (komponen KartuPersonel), hanya isi rinciannya yang berbeda: di sini soal
- * keanggotaan (peran, site, tanggal gabung, absen terakhir), bukan kehadiran
- * hari ini.
+ * Tampilannya disamakan dengan halaman dashboard lain (Aktivitas Tim, Jadwal
+ * & Roster): bar judul standar AndroidTopBar, ubin ringkasan bergradien marun,
+ * lalu daftar kartu. Bentuk kartunya sama persis dengan sheet "Daftar Personel
+ * Hadir" di Peta (komponen KartuPersonel), hanya isi rinciannya yang berbeda:
+ * di sini soal keanggotaan (peran, site, tanggal gabung, absen terakhir),
+ * bukan kehadiran hari ini.
  *
  * Pembatasan PT dikerjakan SERVER (resolveCompanyScope), begitu pula
  * penyembunyian nomor telepon untuk yang tidak berizin users.manage. Halaman
@@ -14,7 +16,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Search, Users } from "lucide-react";
+import { BadgeCheck, Clock3, Search, UserMinus, Users } from "lucide-react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { KartuPersonel, type StatusPersonel } from "@/components/personel/kartu-personel";
 import { apiFetch } from "@/lib/api";
@@ -46,12 +48,18 @@ interface ResponsTerdaftar {
 
 type SaringStatus = "semua" | "aktif" | "menunggu" | "nonaktif";
 
-const LABEL_SARING: Record<SaringStatus, string> = {
-  semua: "Semua",
-  aktif: "Aktif",
-  menunggu: "Menunggu",
-  nonaktif: "Nonaktif",
-};
+/** Ubin ringkasan sekaligus saringan; warnanya mengikuti tema halaman lain. */
+const UBIN: Array<{
+  key: SaringStatus;
+  label: string;
+  Icon: typeof Users;
+  tone: "maroon" | "green" | "gold" | "slate";
+}> = [
+  { key: "semua", label: "Semua", Icon: Users, tone: "maroon" },
+  { key: "aktif", label: "Aktif", Icon: BadgeCheck, tone: "green" },
+  { key: "menunggu", label: "Menunggu", Icon: Clock3, tone: "gold" },
+  { key: "nonaktif", label: "Nonaktif", Icon: UserMinus, tone: "slate" },
+];
 
 /** Tanggal "2026-12-13" menjadi "13 Des 2026"; kosong menjadi "-". */
 function tanggalPendek(nilai: string | null): string {
@@ -87,11 +95,25 @@ export default function PersonelTerdaftarPage() {
   const namaPt =
     companies.find((c) => c.id === selectedCompanyId)?.name ?? companies[0]?.name ?? "PT";
 
+  const jumlahUbin = (key: SaringStatus): number => {
+    const r = data?.ringkas;
+    if (!r) return 0;
+    return key === "semua"
+      ? r.total
+      : key === "aktif"
+        ? r.aktif
+        : key === "menunggu"
+          ? r.menunggu
+          : r.nonaktif;
+  };
+
   /** Site yang boleh dipilih: hanya milik PT yang sedang dibuka. */
   const siteDipakai = useMemo(() => {
     const daftar = new Set<string>();
     for (const p of data?.personel ?? []) if (p.site) daftar.add(p.site);
-    for (const s of sites) if (!selectedCompanyId || s.company_id === selectedCompanyId) daftar.add(s.name);
+    for (const s of sites) {
+      if (!selectedCompanyId || s.company_id === selectedCompanyId) daftar.add(s.name);
+    }
     return Array.from(daftar).sort((a, b) => a.localeCompare(b, "id"));
   }, [data?.personel, sites, selectedCompanyId]);
 
@@ -124,111 +146,108 @@ export default function PersonelTerdaftarPage() {
   };
 
   return (
-    <div className="lp-personel-halaman">
+    <div className="lp-personel-shell">
       {IS_ANDROID_BUILD ? (
         <AndroidTopBar
           title="Personel Terdaftar"
           subtitle={`${data?.ringkas.total ?? 0} personel · ${namaPt}`}
+          backLabel="Kembali ke beranda"
           onBack={() => navigate(MENU_HOME_PATH)}
         />
       ) : (
-        <header>
-          <h1 className="text-lg font-bold">Personel Terdaftar</h1>
-          <p className="text-xs text-[var(--pf-ink-soft)]">
+        <header className="lp-personel-webhead">
+          <h1>Personel Terdaftar</h1>
+          <p>
             {data?.ringkas.total ?? 0} personel terdaftar di {namaPt}
           </p>
         </header>
       )}
 
-      <div className="lp-personel-ringkas">
-        {(Object.keys(LABEL_SARING) as SaringStatus[]).map((key) => (
-          <button
-            key={key}
-            type="button"
-            className={saring === key ? "is-active" : ""}
-            onClick={() => setSaring(key)}
-          >
-            <strong>
-              {key === "semua"
-                ? data?.ringkas.total ?? 0
-                : key === "aktif"
-                  ? data?.ringkas.aktif ?? 0
-                  : key === "menunggu"
-                    ? data?.ringkas.menunggu ?? 0
-                    : data?.ringkas.nonaktif ?? 0}
-            </strong>
-            <small>{LABEL_SARING[key]}</small>
-          </button>
-        ))}
-      </div>
-
-      <label className="lp-personel-cari">
-        <Search aria-hidden="true" />
-        <input
-          value={cari}
-          onChange={(e) => setCari(e.target.value)}
-          placeholder="Cari nama atau ID…"
-          aria-label="Cari personel berdasarkan nama atau ID"
-        />
-      </label>
-
-      <div className="lp-personel-saring">
-        <select
-          value={saring}
-          onChange={(e) => setSaring(e.target.value as SaringStatus)}
-          aria-label="Saring menurut status keanggotaan"
-        >
-          {(Object.keys(LABEL_SARING) as SaringStatus[]).map((key) => (
-            <option key={key} value={key}>
-              {LABEL_SARING[key]}
-            </option>
+      <div className="lp-personel-body">
+        <div className="lp-personel-stats">
+          {UBIN.map(({ key, label, Icon, tone }) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={saring === key}
+              className={`lp-personel-stat is-${tone} ${saring === key ? "is-active" : ""}`}
+              onClick={() => setSaring(key)}
+            >
+              <span className="lp-personel-stat-icon" aria-hidden="true">
+                <Icon />
+              </span>
+              <span className="lp-personel-stat-value">{isLoading ? "–" : jumlahUbin(key)}</span>
+              <span className="lp-personel-stat-label">{label}</span>
+            </button>
           ))}
-        </select>
-        <select
-          value={saringSite}
-          onChange={(e) => setSaringSite(e.target.value)}
-          aria-label="Saring menurut site"
-        >
-          <option value="semua">Semua Site</option>
-          {siteDipakai.map((nama) => (
-            <option key={nama} value={nama}>
-              {nama}
-            </option>
-          ))}
-        </select>
-      </div>
+        </div>
 
-      <div className="lp-personel-daftar">
-        {isLoading ? (
-          <p className="lp-personel-kosong">Memuat daftar personel…</p>
-        ) : terlihat.length === 0 ? (
-          <p className="lp-personel-kosong">
-            <Users aria-hidden="true" style={{ display: "block", margin: "0 auto 6px" }} />
-            Tidak ada personel yang cocok dengan pencarian ini.
-          </p>
-        ) : (
-          terlihat.map((p) => (
-            <KartuPersonel
-              key={p.userId}
-              nama={p.nama}
-              idPegawai={p.idPegawai}
-              site={p.site}
-              fotoUrl={p.fotoUrl}
-              status={statusKartu(p)}
-              lencana={lencanaKartu(p)}
-              rincian={[
-                { ikon: "info", label: "Peran", nilai: ROLE_LABELS[p.peran] ?? p.peran },
-                { ikon: "info", label: "Bergabung", nilai: tanggalPendek(p.tanggalGabung) },
-                { ikon: "absen-masuk", label: "Absen Terakhir", nilai: tanggalPendek(p.absenTerakhir) },
-                {
-                  ikon: "info",
-                  label: "Telepon",
-                  nilai: data?.bolehLihatKontak ? p.telepon || "-" : "disembunyikan",
-                },
-              ]}
+        <section className="lp-personel-alat" aria-label="Pencarian dan saringan personel">
+          <label className="lp-personel-cari">
+            <Search aria-hidden="true" />
+            <input
+              value={cari}
+              onChange={(e) => setCari(e.target.value)}
+              placeholder="Cari nama atau ID…"
+              aria-label="Cari personel berdasarkan nama atau ID"
             />
-          ))
-        )}
+          </label>
+          <select
+            className="lp-personel-select"
+            value={saringSite}
+            onChange={(e) => setSaringSite(e.target.value)}
+            aria-label="Saring menurut site"
+          >
+            <option value="semua">Semua Site</option>
+            {siteDipakai.map((nama) => (
+              <option key={nama} value={nama}>
+                {nama}
+              </option>
+            ))}
+          </select>
+        </section>
+
+        <p className="lp-personel-section-title">
+          Daftar Personel
+          <span>{terlihat.length} ditampilkan</span>
+        </p>
+
+        <div className="lp-personel-daftar">
+          {isLoading ? (
+            <p className="lp-personel-kosong">Memuat daftar personel…</p>
+          ) : terlihat.length === 0 ? (
+            <p className="lp-personel-kosong">
+              <Users aria-hidden="true" />
+              Tidak ada personel yang cocok dengan pencarian ini.
+            </p>
+          ) : (
+            terlihat.map((p) => (
+              <KartuPersonel
+                key={p.userId}
+                nama={p.nama}
+                idPegawai={p.idPegawai}
+                site={p.site}
+                fotoUrl={p.fotoUrl}
+                status={statusKartu(p)}
+                lencana={lencanaKartu(p)}
+                rincian={[
+                  { ikon: "info", label: "Peran", nilai: ROLE_LABELS[p.peran] ?? p.peran },
+                  { ikon: "info", label: "Bergabung", nilai: tanggalPendek(p.tanggalGabung) },
+                  {
+                    ikon: "absen-masuk",
+                    label: "Absen Terakhir",
+                    nilai: tanggalPendek(p.absenTerakhir),
+                  },
+                  {
+                    ikon: "info",
+                    label: "Telepon",
+                    nilai: data?.bolehLihatKontak ? p.telepon || "-" : "disembunyikan",
+                  },
+                ]}
+              />
+            ))
+          )}
+        </div>
       </div>
     </div>
   );

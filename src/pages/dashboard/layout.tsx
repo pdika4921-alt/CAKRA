@@ -199,6 +199,7 @@ export default function DashboardLayout() {
     (IS_ANDROID_BUILD &&
       (location.pathname === "/dashboard/profile" ||
         location.pathname === "/dashboard/team" ||
+        location.pathname === "/dashboard/personel" ||
         location.pathname === "/dashboard/settings" ||
         location.pathname === "/dashboard/patrol-control" ||
         location.pathname === "/dashboard/subscription"));

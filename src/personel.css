@@ -103,10 +103,11 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px;
-  border: 1px solid var(--pf-card-line, #e3d8d8);
-  border-radius: 18px;
+  border: 1px solid var(--pf-card-line, #ecdcdc);
+  border-radius: 16px;
   background: var(--lp-surface, #fff);
-  box-shadow: 0 2px 10px rgba(30, 15, 15, 0.06);
+  /* Bayangan tipis yang sama dengan kartu di Aktivitas Tim & Roster. */
+  box-shadow: 0 8px 18px -12px rgba(94, 15, 15, 0.45);
 }
 
 .lp-personel-kepala {
@@ -290,47 +291,200 @@
   color: var(--pf-ink-soft, #6b4b4b);
 }
 
-/* ---------------- Halaman "Personel Terdaftar" ---------------- */
-.lp-personel-halaman {
+/* ===========================================================================
+   Halaman "Personel Terdaftar".
+
+   Disamakan dengan halaman dashboard lain (Aktivitas Tim, Jadwal & Roster):
+   bar judul standar, ubin ringkasan bergradien marun doff, lalu daftar kartu.
+   Warna diambil dari token tema (--pf- dan --map-), bukan hex lepas, supaya
+   ikut berubah bila tema halaman lain diubah.
+   =========================================================================== */
+.lp-personel-shell {
+  --pl-maroon: var(--pf-matte-1, #8e1c1c);
+  --pl-maroon-2: var(--pf-matte-2, #5e0f0f);
+  --pl-ink: var(--pf-ink, #1f1414);
+  --pl-soft: var(--pf-ink-soft, #6b5a5a);
+  --pl-line: var(--pf-card-line, #ecdcdc);
+  color: var(--pl-ink);
+}
+
+.lp-personel-webhead {
+  margin-bottom: 14px;
+}
+
+.lp-personel-webhead h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--pl-maroon-2);
+}
+
+.lp-personel-webhead p {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--pl-soft);
+}
+
+.lp-personel-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
-.lp-personel-ringkas {
+/* ---------------- Ubin ringkasan (sekaligus saringan) ---------------- */
+.lp-personel-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.lp-personel-ringkas button {
+@media (min-width: 520px) {
+  .lp-personel-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.lp-personel-stat {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 6px;
-  border: 1px solid var(--pf-card-line, #e3d8d8);
+  min-height: 86px;
+  padding: 12px 12px 10px;
+  border: 0;
+  border-radius: 16px;
+  color: #fff;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 8px 18px -10px rgba(94, 15, 15, 0.55);
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.lp-personel-stat::after {
+  content: "";
+  position: absolute;
+  right: -18px;
+  top: -18px;
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.lp-personel-stat.is-maroon {
+  background: linear-gradient(140deg, var(--pl-maroon), var(--pl-maroon-2));
+}
+
+.lp-personel-stat.is-green {
+  background: linear-gradient(140deg, #1f8a4c, #0f5a30);
+}
+
+.lp-personel-stat.is-gold {
+  background: linear-gradient(140deg, #c58a2a, #8a5a12);
+}
+
+.lp-personel-stat.is-slate {
+  background: linear-gradient(140deg, #5b5050, #3a3030);
+}
+
+/* Saringan aktif ditandai cincin, bukan hanya warna — agar tetap terbaca
+   pada layar yang warnanya pudar dan bagi yang sulit membedakan warna. */
+.lp-personel-stat.is-active {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 4px var(--pl-maroon),
+    0 10px 20px -10px rgba(94, 15, 15, 0.6);
+  transform: translateY(-1px);
+}
+
+.lp-personel-stat-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.lp-personel-stat-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lp-personel-stat-value {
+  margin-top: 4px;
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-personel-stat-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+/* ---------------- Bilah cari & saring ---------------- */
+.lp-personel-alat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--pl-line);
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+}
+
+@media (min-width: 520px) {
+  .lp-personel-alat {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .lp-personel-alat .lp-personel-cari {
+    flex: 1 1 auto;
+  }
+
+  .lp-personel-select {
+    flex: 0 0 200px;
+  }
+}
+
+.lp-personel-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--map-pink-border, #f3cccc);
   border-radius: 14px;
   background: var(--lp-surface, #fff);
-  cursor: pointer;
-}
-
-.lp-personel-ringkas button.is-active {
-  border-color: var(--map-maroon, #8e1c1c);
-  background: var(--map-pink-tint, #fdf0f0);
-}
-
-.lp-personel-ringkas strong {
-  font-size: 17px;
-  font-weight: 800;
   color: var(--map-maroon, #8e1c1c);
-}
-
-.lp-personel-ringkas small {
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 700;
-  color: var(--pf-ink-soft, #6b4b4b);
 }
 
+/* ---------------- Judul bagian ---------------- */
+.lp-personel-section-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 2px 0 -4px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--pl-maroon-2);
+}
+
+.lp-personel-section-title span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--pl-soft);
+}
+
+/* ---------------- Daftar & keadaan kosong ---------------- */
 .lp-personel-daftar {
   display: flex;
   flex-direction: column;
@@ -338,11 +492,25 @@
 }
 
 .lp-personel-kosong {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding: 18px 12px;
+  padding: 22px 14px;
+  border: 1px dashed var(--pl-line);
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
   text-align: center;
   font-size: 12.5px;
-  color: var(--pf-ink-soft, #6b4b4b);
+  color: var(--pl-soft);
+}
+
+.lp-personel-kosong svg {
+  width: 22px;
+  height: 22px;
+  color: var(--map-maroon, #8e1c1c);
+  opacity: 0.7;
 }
 
 /* ===========================================================================

@@ -532,3 +532,60 @@ html.is-apk {
 .lp-grup-simpan:disabled {
   opacity: 0.55;
 }
+
+/* ============================================================
+   ABSENSI — BILAH TOMBOL KAMERA DI BAWAH LAYAR
+
+   Bentuk lama: tombol mengambang (left/right 14px) pada
+   bottom: calc(var(--tabbar-atas) + 10px) — kira-kira 160px dari dasar layar.
+   Di layar HP biasa titik itu jatuh TEPAT di atas kartu "Pilih Shift", jadi
+   tombolnya menutupi daftar shift yang justru harus dibaca dan diketuk lebih
+   dulu. Memberi padding bawah pada halaman tidak menolong: padding hanya
+   melegakan kartu TERAKHIR, sedangkan elemen position: fixed menimpa apa pun
+   yang kebetulan berada di belakangnya saat digulir.
+
+   Sekarang ia menjadi bilah penuh yang MENEMPEL tepat di atas menu bawah
+   (bottom: var(--tabbar-atas), tanpa jarak), dengan latar putih yang memudar
+   ke atas. Isi halaman lewat di belakang bilah seperti di bawah toolbar pada
+   umumnya — bukan tertutup kotak mengambang di tengah layar.
+
+   --tabbar-atas diukur layout.tsx saat berjalan dan sudah termasuk inset
+   bawah perangkat, jadi tidak perlu env(safe-area-inset-bottom) lagi di sini.
+   ============================================================ */
+.lp-android-dashboard .lp-attendance-faceid-sticky {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--tabbar-atas, 150px);
+  z-index: 55;
+  padding: 14px 14px 10px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.92) 30%,
+    #ffffff 60%
+  );
+  pointer-events: none;
+}
+
+/* Hanya tombolnya yang menerima sentuhan; bilah pemudarnya tembus pandang
+   supaya kartu di belakangnya tetap bisa digulir dengan jari. */
+.lp-android-dashboard .lp-attendance-faceid-sticky .lp-attendance-faceid-btn {
+  min-height: 50px;
+  font-size: 13.5px;
+  box-shadow: 0 10px 26px rgba(30, 15, 15, 0.3);
+  pointer-events: auto;
+}
+
+/* Ruang bawah halaman absensi: tinggi bilah (50px tombol + 24px padding)
+   ditambah sedikit jarak, supaya kartu "Jadwal Shift Sepekan" tidak berhenti
+   persis di balik bilah saat digulir sampai dasar. */
+.lp-android-dashboard .lp-attendance-shell {
+  padding-bottom: 86px;
+}
+
+/* Shift yang akan tercatat, ditampilkan di dalam kamera Face ID. */
+.lp-face-chip.is-shift {
+  background: rgba(139, 0, 0, 0.78);
+  border-color: rgba(255, 255, 255, 0.28);
+}

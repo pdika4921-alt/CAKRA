@@ -872,3 +872,38 @@
 .lp-pay-table tbody th{font-weight:700;color:#2f1f1f;}
 .lp-pay-table tbody td{color:#4a3838;font-variant-numeric:tabular-nums;}
 .lp-pay-table tbody tr:last-child th,.lp-pay-table tbody tr:last-child td{border-bottom:0;}
+
+/* Bantuan CS di layar masuk: satu sesi layar penuh sendiri.
+   Bentuk lama membuka panel chat menempel di bawah tombol "Bantuan CS",
+   sehingga kolom ketik jatuh di bawah form masuk dan pengguna harus menggulir
+   halaman login dulu sebelum bisa mengetik. Sekarang panel yang sama dipakai
+   ulang sebagai layar penuh: kepala dan kolom ketik tetap di tempat, hanya
+   daftar pesan yang menggulir. */
+.lp-login-cs-chat.is-layar{position:fixed;inset:0;z-index:90;margin:0;display:flex;flex-direction:column;border:0;border-radius:0;box-shadow:none;background:#fcf8f8;}
+.lp-login-cs-chat.is-layar .lp-login-cs-chat-head{flex:0 0 auto;gap:10px;padding:calc(env(safe-area-inset-top, 0px) + 12px) 12px 12px;}
+.lp-login-cs-chat.is-layar .lp-login-cs-chat-head strong{font-size:15px;}
+.lp-login-cs-chat.is-layar .lp-login-cs-chat-tag{font-size:11px;}
+.lp-login-cs-chat.is-layar .lp-login-cs-chat-body{flex:1 1 auto;min-height:0;max-height:none;padding:12px;gap:10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;}
+.lp-login-cs-chat.is-layar .lp-login-cs-msg{max-width:86%;font-size:13px;}
+.lp-login-cs-chat.is-layar .lp-login-cs-chat-input{flex:0 0 auto;padding:10px 12px;}
+.lp-login-cs-chat.is-layar .lp-login-cs-chat-input input{min-height:44px;height:44px;font-size:13px;}
+.lp-login-cs-chat.is-layar .lp-login-cs-chat-input button{width:44px;height:44px;}
+.lp-login-cs-chat.is-layar .lp-login-cs-chat-note{flex:0 0 auto;padding:0 12px calc(env(safe-area-inset-bottom, 0px) + 10px);font-size:11px;}
+
+/* Tombol kembali di kepala layar bantuan. 44px penuh supaya tetap nyaman
+   ditekan dengan ibu jari. */
+.lp-login-cs-kembali{display:grid;place-items:center;flex:0 0 auto;width:44px;height:44px;margin:-8px 0 -8px -4px;border:0;border-radius:12px;background:rgba(255,255,255,.16);color:#fff;cursor:pointer;}
+.lp-login-cs-kembali svg{width:20px;height:20px;}
+.lp-login-cs-kembali:active{background:rgba(255,255,255,.3);}
+.lp-login-cs-kembali:focus-visible{outline:2px solid #fff;outline-offset:2px;}
+
+/* Jalan pulang dari panel "Coba akses berdasarkan peran".
+   Panel trial menyembunyikan form masuk DAN baris tab mode (termasuk tombol
+   Trial yang membukanya), jadi tanpa tombol ini panel tersebut menjadi jalan
+   buntu - satu-satunya jalan keluar adalah memuat ulang halaman. */
+.lp-trial-panel button.lp-trial-back{display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;min-height:44px;padding:0 12px;border:1px solid rgba(139,15,15,.2);border-radius:12px;color:#8b0f0f;background:#fdf6f6;font-size:13px;font-weight:800;}
+.lp-trial-panel button.lp-trial-back svg{width:18px;height:18px;flex:0 0 auto;}
+.lp-trial-panel button.lp-trial-back span{font-size:13px;}
+.lp-trial-panel button.lp-trial-back:active{background:#f7e9e9;}
+.lp-trial-panel button.lp-trial-back:focus-visible{outline:2px solid #8b0f0f;outline-offset:2px;}
+.lp-trial-panel button{min-height:44px;}

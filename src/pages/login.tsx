@@ -68,6 +68,42 @@ export default function LoginPage() {
   const [csMessages, setCsMessages] = useState<Array<{from:"ai"|"user"; text:string}>>([
     { from: "ai", text: "Halo, saya Asisten Cakra Guard. Ada kendala login? Ketik masalah Anda (contoh: lupa sandi, OTP tidak masuk, akun terkunci)." }
   ]);
+  const csBodyRef = useRef<HTMLDivElement | null>(null);
+  const csInputRef = useRef<HTMLInputElement | null>(null);
+
+  /**
+   * Bantuan CS dibuka sebagai layar penuh tersendiri, bukan panel yang
+   * menempel di bawah tombol.
+   *
+   * Pada bentuk lama kolom ketik berada di bawah form masuk, jadi pengguna
+   * harus menggulir halaman login dulu baru bisa mengetik - persis keluhan
+   * yang sama dengan kamera Face ID di layar absensi. Karena sekarang layarnya
+   * menutup seluruh viewport, gulir latar dikunci supaya tidak ada dua area
+   * gulir yang saling berebut, dan Escape dipakai sebagai jalan keluar kedua
+   * selain tombol kembali.
+   */
+  useEffect(() => {
+    if (!csOpen) return;
+    const gulirSebelumnya = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const tutupDenganEsc = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setCsOpen(false);
+    };
+    window.addEventListener("keydown", tutupDenganEsc);
+    const fokus = window.setTimeout(() => csInputRef.current?.focus(), 60);
+    return () => {
+      document.body.style.overflow = gulirSebelumnya;
+      window.removeEventListener("keydown", tutupDenganEsc);
+      window.clearTimeout(fokus);
+    };
+  }, [csOpen]);
+
+  // Pesan terbaru selalu terlihat tanpa pengguna menggulir sendiri.
+  useEffect(() => {
+    const el = csBodyRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [csMessages, csSending, csOpen]);
 
   /**
    * Jawaban cadangan yang dihitung di HP, dipakai HANYA bila server tidak
@@ -609,7 +645,8 @@ export default function LoginPage() {
               type="button"
               className="lp-login-cs-pill"
               aria-expanded={csOpen}
-              onClick={() => setCsOpen((value) => !value)}
+              aria-haspopup="dialog"
+              onClick={() => setCsOpen(true)}
             >
               <span className="lp-login-cs-icon" aria-hidden="true">
                 <Headset />
@@ -617,13 +654,32 @@ export default function LoginPage() {
               Bantuan CS
             </button>
             {csOpen ? (
-              <div className="lp-login-cs-chat" role="status" aria-label="Chat bantuan AI">
+              <div
+                className="lp-login-cs-chat is-layar"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Bantuan CS Cakra Guard"
+              >
                 <div className="lp-login-cs-chat-head">
+                  <button
+                    type="button"
+                    className="lp-login-cs-kembali"
+                    onClick={() => setCsOpen(false)}
+                    aria-label="Kembali ke layar masuk"
+                  >
+                    <ArrowLeft aria-hidden="true" />
+                  </button>
                   <span className="lp-login-cs-chat-dot" aria-hidden="true" />
                   <strong>Asisten Cakra Guard</strong>
                   <span className="lp-login-cs-chat-tag">AI aktif</span>
                 </div>
-                <div className="lp-login-cs-chat-body">
+                <div
+                  className="lp-login-cs-chat-body"
+                  ref={csBodyRef}
+                  role="log"
+                  aria-live="polite"
+                  aria-label="Riwayat percakapan bantuan"
+                >
                   {csMessages.map((m, i) => (
                     <div key={i} className={m.from === "user" ? "lp-login-cs-msg is-user" : "lp-login-cs-msg is-ai"}>
                       <span className="lp-login-cs-msg-name">{m.from === "user" ? "Anda" : "AI"}</span>
@@ -631,7 +687,7 @@ export default function LoginPage() {
                     </div>
                   ))}
                   {csSending ? (
-                    <div className="lp-login-cs-msg is-ai" aria-live="polite">
+                    <div className="lp-login-cs-msg is-ai">
                       <span className="lp-login-cs-msg-name">AI</span>
                       <p>Sedang mengetik...</p>
                     </div>
@@ -639,6 +695,7 @@ export default function LoginPage() {
                 </div>
                 <div className="lp-login-cs-chat-input">
                   <input
+                    ref={csInputRef}
                     value={csInput}
                     maxLength={500}
                     disabled={csSending}
@@ -722,7 +779,7 @@ export default function LoginPage() {
           </div>
         ) : null}
 
-        {trialOpen ? <div className="lp-trial-panel"><strong>Coba akses berdasarkan peran</strong><p>Mode simulasi tanpa kata sandi. Tidak untuk data produksi.</p>{TRIAL_ACCOUNTS.map((account) => <button type="button" key={account.email} onClick={() => void handleTrialLogin(account.email)} disabled={loading}><span>{account.email}</span><small>{account.label}</small></button>)}</div> : null}
+        {trialOpen ? <div className="lp-trial-panel"><button type="button" className="lp-trial-back" onClick={() => { setTrialOpen(false); setError(null); setSuccessMsg(null); }}><ArrowLeft aria-hidden="true" />Kembali ke Masuk</button><strong>Coba akses berdasarkan peran</strong><p>Mode simulasi tanpa kata sandi. Tidak untuk data produksi.</p>{TRIAL_ACCOUNTS.map((account) => <button type="button" key={account.email} onClick={() => void handleTrialLogin(account.email)} disabled={loading}><span>{account.email}</span><small>{account.label}</small></button>)}</div> : null}
 
         {mode === "claim" ? (
           <form onSubmit={handleClaimAdmin}>

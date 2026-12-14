@@ -187,6 +187,20 @@ cek("rute dijaga izin yang sama",
   /path="personel" element=\{<RequirePermission permissions=\{\["monitoring\.view"\]\}/.test(app));
 const layout = readFileSync(join("src", "pages", "dashboard", "layout.tsx"), "utf8");
 cek("halaman baru memakai header standar", /"\/dashboard\/personel"/.test(layout));
+cek("header bawaan dashboard disembunyikan (tidak dua header)",
+  /location\.pathname === "\/dashboard\/personel" \|\|/.test(layout));
+
+console.log("--- Modul 8: tema disamakan dengan halaman lain ---");
+cek("halaman memakai kerangka sendiri, bukan div polos", /className="lp-personel-shell"/.test(halaman));
+cek("ubin ringkasan bergradien seperti Aktivitas Tim", /lp-personel-stat is-\$\{tone\}|lp-personel-stat is-/.test(halaman));
+cek("saringan aktif ditandai aria-pressed", /aria-pressed=\{saring === key\}/.test(halaman));
+const gayaPersonel = readFileSync(join("src", "personel.css"), "utf8");
+cek("warna diambil dari token tema",
+  /--pl-maroon: var\(--pf-matte-1/.test(gayaPersonel) && /--pl-line: var\(--pf-card-line/.test(gayaPersonel));
+cek("saringan aktif tidak hanya dibedakan warna",
+  /is-active \{[\s\S]{0,160}box-shadow:/.test(gayaPersonel));
+cek("ubin tetap dua kolom di layar 360px",
+  /lp-personel-stats \{[\s\S]{0,160}repeat\(2, minmax\(0, 1fr\)\)/.test(gayaPersonel));
 
 bersihkan();
 cek("jejak uji dibersihkan",

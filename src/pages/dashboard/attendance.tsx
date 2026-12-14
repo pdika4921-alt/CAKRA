@@ -43,6 +43,7 @@ import {
 import { labelTanggalDenganHari, tambahHari } from "@/lib/tanggal-id";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { detectFacePresence, preloadFaceModels, validateFaceFrame } from "@/lib/face-scan";
+import { bolehBukaKameraOtomatis } from "@/lib/absen-kamera";
 import PilihShift, { type ShiftPilihan } from "@/components/absensi/pilih-shift";
 
 interface AttendanceResponse {
@@ -233,6 +234,13 @@ export default function AttendancePage() {
   const [inlineBusy, setInlineBusy] = useState(false);
   const [faceStatus, setFaceStatus] = useState<FaceStatus>("idle");
   const faceDetectBusyRef = useRef(false);
+  /**
+   * Kamera hanya dibuka sendiri SEKALI per kunjungan halaman.
+   *
+   * Tanpa penanda ini, menutup kamera akan langsung membukanya lagi dan
+   * petugas terkurung — tidak bisa melihat riwayat atau mengganti shift.
+   */
+  const kameraOtomatisRef = useRef(false);
 
   const [correctTarget, setCorrectTarget] = useState<AttendanceResponse["logs"][0] | null>(null);
   const [correctStatus, setCorrectStatus] = useState("hadir");
@@ -758,7 +766,10 @@ export default function AttendancePage() {
   const faceActionLabel = faceMode === "out" ? "Absen Keluar" : "Absen Masuk";
   const faceBlocked =
     faceMode === "out" ? !hasActiveSession : hasActiveSession || hasCheckedOutToday;
-  const faceReady = faceStatus === "detected" && !inlineBusy && !faceBlocked;
+  /** Absen masuk tanpa shift pasti ditolak server, jadi rana dimatikan. */
+  const shiftBelumDipilih = faceMode === "in" && !shiftTerpilih;
+  const faceReady =
+    faceStatus === "detected" && !inlineBusy && !faceBlocked && !shiftBelumDipilih;
   const faceHint =
     faceStatus === "loading"
       ? "Menyiapkan Face ID…"
@@ -783,6 +794,36 @@ export default function AttendancePage() {
             : faceStatus === "no-face"
               ? "Mencari Wajah"
               : "Face ID";
+
+  /**
+   * Kamera Face ID dibuka SENDIRI saat layar absensi dibuka.
+   *
+   * Sebelumnya tombol "Buka Kamera Face ID" berada di bawah kartu shift dan
+   * daftar pilih shift, jadi petugas harus menggulir dulu setiap kali absen.
+   * Syaratnya dijaga agar tidak mengganggu:
+   *  - hanya di APK;
+   *  - hanya bila memang ada yang perlu diabsen (faceBlocked = false);
+   *  - untuk absen masuk, shift harus sudah terpilih (Modul 3 tetap berlaku);
+   *  - hanya sekali per kunjungan, sehingga menutup kamera tidak membukanya
+   *    lagi dan riwayat tetap bisa dibaca.
+   */
+  useEffect(() => {
+    const boleh = bolehBukaKameraOtomatis({
+      apk: IS_ANDROID_BUILD,
+      sudahOtomatis: kameraOtomatisRef.current,
+      kameraTerbuka: cameraActive,
+      adaPreview: Boolean(frozenPreview),
+      terkunci: faceBlocked,
+      mode: faceMode,
+      adaShift: Boolean(shiftTerpilih),
+    });
+    if (!boleh) return;
+    kameraOtomatisRef.current = true;
+    void startCamera();
+    // startCamera dibuat ulang tiap render; yang menentukan kapan efek ini
+    // berjalan adalah keadaan absensi di bawah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [faceBlocked, faceMode, shiftTerpilih, cameraActive, frozenPreview]);
 
   return (    <div className="space-y-6">
       {IS_ANDROID_BUILD ? (
@@ -858,7 +899,23 @@ export default function AttendancePage() {
             />
           )}
 
-          {/* Face ID: kamera absen full screen dengan deteksi wajah */}
+          {/*
+            Face ID — KARTU KETERANGAN SAJA, tanpa tombol sendiri.
+
+            Dulu kartu ini punya tombol "Buka Kamera Face ID", sementara ada
+            tombol kedua melayang di bawah layar ("Buka Kamera Absen Masuk").
+            Keduanya memanggil startCamera() yang sama persis, jadi di layar
+            tampak dua tombol kamera dengan nama berbeda untuk satu pekerjaan.
+            Tombol kartu ini berada di bawah kartu shift DAN daftar pilih
+            shift, jadi untuk memakainya petugas harus menggulir dulu; tombol
+            yang melayang memang terjangkau, tetapi karena posisinya mengambang
+            di tengah layar ia menutupi kartu "Pilih Shift" di belakangnya.
+
+            Sekarang tombolnya SATU, di bilah bawah layar: selalu terjangkau
+            ibu jari tanpa menggulir, dan karena bilahnya menempel tepat di
+            atas menu bawah (bukan mengambang di tengah), tidak ada kartu yang
+            tertimpa.
+          */}
           <div className="lp-attendance-faceid">
             <div className="lp-attendance-faceid-head">
               <span className="lp-attendance-faceid-icon" aria-hidden="true">
@@ -871,18 +928,31 @@ export default function AttendancePage() {
               <span className="lp-attendance-faceid-badge">AKTIF</span>
             </div>
             <p className="lp-attendance-faceid-note">
-              Kamera akan terbuka penuh. Posisikan wajah di dalam bingkai oval; tombol absen
-              aktif otomatis setelah wajah terdeteksi.
+              Kamera terbuka penuh satu layar. Posisikan wajah di dalam bingkai oval; tombol
+              absen aktif otomatis setelah wajah terdeteksi. Tombol pembukanya ada di bilah
+              bawah layar.
             </p>
-            <button
-              type="button"
-              className="lp-attendance-faceid-btn"
-              onClick={() => void startCamera()}
-            >
-              <Camera aria-hidden="true" />
-              <span>Buka Kamera Face ID</span>
-            </button>
           </div>
+
+          {/*
+            Satu-satunya tombol pembuka kamera. Kamera memang terbuka sendiri
+            saat layar absensi dibuka, tetapi setelah ditutup petugas harus
+            bisa membukanya lagi TANPA menggulir.
+          */}
+          {!cameraActive && !frozenPreview && !faceBlocked ? (
+            <div className="lp-attendance-faceid-sticky">
+              <button
+                type="button"
+                className="lp-attendance-faceid-btn"
+                onClick={() => void startCamera()}
+              >
+                <Camera aria-hidden="true" />
+                <span>
+                  {faceMode === "out" ? "Buka Kamera Absen Keluar" : "Buka Kamera Absen Masuk"}
+                </span>
+              </button>
+            </div>
+          ) : null}
 
           {cameraActive || frozenPreview ? (
             <div
@@ -921,6 +991,13 @@ export default function AttendancePage() {
                     <Camera aria-hidden="true" />
                     {frozenPreview ? "Foto Terkunci" : faceChipLabel}
                   </span>
+                  {/* Shift yang akan tercatat ditampilkan di dalam kamera,
+                      supaya petugas tahu persis apa yang sedang diabsen. */}
+                  {shiftTerpilih && !frozenPreview ? (
+                    <span className="lp-face-chip is-shift">
+                      {shiftTerpilih.nama} {shiftTerpilih.jamMulai}-{shiftTerpilih.jamSelesai}
+                    </span>
+                  ) : null}
                 </div>
 
                 <div className="lp-face-guide-wrap">
@@ -974,6 +1051,11 @@ export default function AttendancePage() {
                           : `Ambil & ${faceActionLabel}`}
                     </button>
                   )}
+                  {!frozenPreview && shiftBelumDipilih && !faceBlocked ? (
+                    <p className="lp-face-blocked">
+                      Pilih shift dulu di layar absensi, lalu buka kamera lagi.
+                    </p>
+                  ) : null}
                   {!frozenPreview && faceBlocked ? (
                     <p className="lp-face-blocked">
                       {faceMode === "out"
