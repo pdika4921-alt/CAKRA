@@ -1319,8 +1319,40 @@ async function startServer() {
       return res.status(409).json({ error: "Email sudah terdaftar." });
     }
 
-    const cid = Number(companyId) || 1;
-    const sid = siteId ? Number(siteId) : 1;
+    /*
+     * PT dan site WAJIB benar-benar ada, dan site harus milik PT itu.
+     *
+     * Dulu baris ini berbunyi `Number(companyId) || 1` dan `siteId ? ... : 1`,
+     * yaitu diam-diam jatuh ke id 1. Saat basis data dibersihkan (7 Des 2026)
+     * site id=1 tidak ada lagi — hanya tersisa id=5 — sehingga INSERT
+     * melanggar FOREIGN KEY dan pengguna hanya melihat "Terjadi kesalahan di
+     * server" tanpa petunjuk apa pun (log 14 Des 2026: SQLITE_CONSTRAINT_
+     * FOREIGNKEY di baris INSERT INTO users).
+     *
+     * Dua hal yang diperbaiki sekaligus: galatnya dikatakan dengan jelas, dan
+     * pendaftar tidak bisa lagi menitipkan akun ke PT nomor 1 hanya dengan
+     * mengosongkan companyId — endpoint ini terbuka tanpa login.
+     */
+    const cid = Number(companyId);
+    const sid = Number(siteId);
+    if (!Number.isInteger(cid) || cid <= 0 || !Number.isInteger(sid) || sid <= 0) {
+      return res.status(400).json({
+        error: "Pilih perusahaan dan site penugasan terlebih dahulu.",
+      });
+    }
+    const perusahaan = db.prepare(`SELECT id FROM companies WHERE id = ?`).get(cid);
+    if (!perusahaan) {
+      return res.status(400).json({ error: "Perusahaan yang dipilih tidak ditemukan." });
+    }
+    const lokasi = db
+      .prepare(`SELECT id FROM sites WHERE id = ? AND company_id = ? AND is_active = 1`)
+      .get(sid, cid);
+    if (!lokasi) {
+      return res.status(400).json({
+        error: "Site penugasan tidak ditemukan atau bukan milik perusahaan yang dipilih.",
+      });
+    }
+
     const hashed = hashPassword(String(password));
     const result = db
       .prepare(

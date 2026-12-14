@@ -274,8 +274,36 @@ export default function LoginPage() {
       .then((res) => {
         setPublicCompanies(res.companies);
         setPublicSites(res.sites);
+
+        /*
+         * Samakan pilihan dengan data yang BARU datang.
+         *
+         * regCompanyId dan regSiteId dimulai dari "1" karena dulu PT dan site
+         * pertama memang ber-id 1. Setelah basis data dibersihkan (7 Des 2026)
+         * id-nya tidak lagi 1: di server hanya tersisa site id=5. Nilai "1"
+         * tidak cocok dengan satu pun <option>, dan pada keadaan itu browser
+         * MENAMPILKAN opsi pertama sementara state tetap "1" — tampilan dan
+         * data yang terkirim berbeda tanpa tanda apa pun.
+         *
+         * Akibatnya pendaftaran petugas mengirim siteId: 1 yang tidak ada,
+         * INSERT melanggar FOREIGN KEY, dan pengguna hanya melihat "Terjadi
+         * kesalahan di server". Karena itu pilihan selalu ditarik ke data
+         * nyata begitu daftarnya tiba.
+         */
+        const ptPertama = res.companies[0];
+        if (ptPertama) {
+          const adaPt = res.companies.some((c) => String(c.id) === regCompanyId);
+          const ptDipakai = adaPt ? regCompanyId : String(ptPertama.id);
+          setRegCompanyId(ptDipakai);
+          const siteMilikPt = res.sites.filter((s) => String(s.company_id) === ptDipakai);
+          const adaSite = siteMilikPt.some((s) => String(s.id) === regSiteId);
+          if (!adaSite) setRegSiteId(siteMilikPt[0] ? String(siteMilikPt[0].id) : "");
+        }
       })
       .catch(() => {});
+    // Dijalankan sekali saat layar masuk dibuka; nilai awal regCompanyId /
+    // regSiteId sengaja dibaca apa adanya di dalam .then().
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleClaimAdmin = async (event: FormEvent) => {
@@ -1247,7 +1275,17 @@ export default function LoginPage() {
                     id="lp-reg-company"
                     className="lp-login-select"
                     value={regCompanyId}
-                    onChange={(event) => setRegCompanyId(event.target.value)}
+                    onChange={(event) => {
+                      /* Ganti PT harus ikut mengganti site. Tanpa ini site
+                         milik PT lama tetap terkirim, dan server menolaknya
+                         karena site itu bukan milik PT yang dipilih. */
+                      const ptBaru = event.target.value;
+                      setRegCompanyId(ptBaru);
+                      const siteMilikPt = publicSites.filter(
+                        (s) => String(s.company_id) === ptBaru,
+                      );
+                      setRegSiteId(siteMilikPt[0] ? String(siteMilikPt[0].id) : "");
+                    }}
                   >
                     {publicCompanies.map((company) => (
                       <option key={company.id} value={company.id}>
