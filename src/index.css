@@ -544,21 +544,25 @@ html.is-apk {
    melegakan kartu TERAKHIR, sedangkan elemen position: fixed menimpa apa pun
    yang kebetulan berada di belakangnya saat digulir.
 
-   Sekarang ia menjadi bilah penuh yang MENEMPEL tepat di atas menu bawah
-   (bottom: var(--tabbar-atas), tanpa jarak), dengan latar putih yang memudar
-   ke atas. Isi halaman lewat di belakang bilah seperti di bawah toolbar pada
-   umumnya — bukan tertutup kotak mengambang di tengah layar.
+   Sekarang ia menjadi bilah penuh yang MENEMPEL di dasar layar, dengan latar
+   putih yang memudar ke atas. Isi halaman lewat di belakang bilah seperti di
+   bawah toolbar pada umumnya — bukan tertutup kotak mengambang di tengah.
 
-   --tabbar-atas diukur layout.tsx saat berjalan dan sudah termasuk inset
-   bawah perangkat, jadi tidak perlu env(safe-area-inset-bottom) lagi di sini.
+   TIDAK memakai --tabbar-atas. Variabel itu diukur layout.tsx saat berjalan,
+   dan pada 14 Des 2026 terbukti bisa terbaca ~617px (seharusnya ~135px) bila
+   pengukuran jatuh sebelum menu bawah terpasang position: fixed — akibatnya
+   bilah ini melayang ~690px terlalu tinggi, tepat menutupi daftar shift.
+   Pengukurannya sudah diberi batas waras di layout.tsx, tetapi bilah ini
+   sengaja dibuat tidak bergantung padanya sama sekali: jaraknya diambil dari
+   --lp-android-tabbar-space, angka CSS statis yang tidak bisa meleset.
    ============================================================ */
 .lp-android-dashboard .lp-attendance-faceid-sticky {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: var(--tabbar-atas, 150px);
+  bottom: 0;
   z-index: 55;
-  padding: 14px 14px 10px;
+  padding: 14px 14px calc(var(--lp-android-tabbar-space, 96px) + 6px);
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0) 0%,

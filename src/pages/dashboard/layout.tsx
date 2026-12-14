@@ -217,20 +217,58 @@ export default function DashboardLayout() {
   const tabbarRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!IS_ANDROID_BUILD) return;
+
+    /*
+     * Batas waras. Bilah menu bawah tidak pernah setinggi separuh layar; nilai
+     * sebesar itu artinya bilah BELUM terpasang position: fixed saat diukur —
+     * ia masih mengalir di bawah isi halaman, sehingga rect.top terbaca di
+     * tengah layar dan "jarak dari dasar" jadi ratusan piksel.
+     *
+     * Ini bukan kemungkinan teoretis: pada 14 Des 2026 layar Absensi mengukur
+     * --tabbar-atas ~617px (seharusnya ~135px), dan semua yang bergantung
+     * padanya ikut salah — bilah tombol kamera melayang di tengah daftar shift,
+     * dan padding bawah halaman membengkak ratusan piksel. ResizeObserver tidak
+     * menolong karena ia hanya terpicu bila UKURAN bilah berubah, sedangkan
+     * yang berubah adalah POSISI-nya.
+     */
+    const BATAS_WARAS = 0.4;
+
     const ukur = () => {
       const el = tabbarRef.current;
       if (!el) return;
       const kotak = el.getBoundingClientRect();
       const dariBawah = Math.max(0, Math.round(window.innerHeight - kotak.top));
+      if (dariBawah > window.innerHeight * BATAS_WARAS) return;
       document.documentElement.style.setProperty("--tabbar-atas", `${dariBawah}px`);
     };
-    ukur();
+
+    /*
+     * Diukur ulang beberapa bingkai setelah pasang. Pengukuran pertama bisa
+     * jatuh sebelum tata letak benar-benar selesai (kelas .lp-android-dashboard
+     * baru dipasang, font belum termuat, isi halaman masih memuat), dan nilai
+     * yang telanjur salah tidak pernah diperbaiki sendiri.
+     */
+    let bingkai = 0;
+    let idFrame = 0;
+    const ukurBerulang = () => {
+      ukur();
+      if (++bingkai < 6) idFrame = requestAnimationFrame(ukurBerulang);
+    };
+    ukurBerulang();
+
     const amati = new ResizeObserver(ukur);
     if (tabbarRef.current) amati.observe(tabbarRef.current);
     window.addEventListener("resize", ukur);
+    window.addEventListener("orientationchange", ukur);
+    /* Posisi bilah bisa bergeser saat halaman digulir di WebView yang
+       menyembunyikan bilah alamat; ukur ulang tanpa memblokir guliran. */
+    window.addEventListener("scroll", ukur, { passive: true });
     return () => {
+      cancelAnimationFrame(idFrame);
       amati.disconnect();
       window.removeEventListener("resize", ukur);
+      window.removeEventListener("orientationchange", ukur);
+      window.removeEventListener("scroll", ukur);
     };
   }, [location.pathname]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);

@@ -84,8 +84,12 @@ cek("tidak menimpa pilihan petugas", /if \(terpilih !== null\) return;/.test(pil
 console.log("--- Modul 5: gaya tombol menempel ---");
 const gaya = readFileSync(join("src", "index.css"), "utf8");
 cek("tombol menempel memakai posisi fixed", /lp-attendance-faceid-sticky \{[\s\S]{0,200}position: fixed/.test(gaya));
+/* Dulu diperiksa harus memakai var(--tabbar-atas). Syarat itu DICABUT dan
+   dibalik di Modul 6: justru variabel itulah yang terukur ngawur dan membuat
+   bilahnya melayang di tengah daftar shift. Yang dijaga sekarang adalah
+   jaraknya diambil dari angka statis --lp-android-tabbar-space. */
 cek("diletakkan di atas menu bawah",
-  /lp-attendance-faceid-sticky \{[\s\S]{0,400}var\(--tabbar-atas/.test(gaya));
+  /lp-attendance-faceid-sticky \{[\s\S]{0,500}--lp-android-tabbar-space/.test(gaya));
 
 /*
  * Modul 6 — dua keluhan 14 Des 2026, dicatat supaya tidak terulang.
@@ -108,13 +112,23 @@ cek("kartu Face ID menunjuk ke bilah bawah",
 cek("label tombol mengikuti mode absen",
   /faceMode === "out" \? "Buka Kamera Absen Keluar" : "Buka Kamera Absen Masuk"/.test(halaman));
 
-/* Bilah harus MENEMPEL di atas menu bawah. Bentuk lama memakai
-   calc(var(--tabbar-atas) + 10px) dengan left/right 14px, sehingga menjadi
-   kotak mengambang di tengah layar yang menutupi kartu Pilih Shift. */
-cek("bilah menempel tanpa jarak ke menu bawah",
-  /lp-attendance-faceid-sticky \{[\s\S]{0,400}bottom: var\(--tabbar-atas, 150px\);/.test(gaya));
-cek("bilah tidak lagi mengambang di tengah layar",
-  !/lp-attendance-faceid-sticky \{[\s\S]{0,400}bottom: calc\(var\(--tabbar-atas/.test(gaya));
+/*
+ * Bilah harus MENEMPEL di dasar layar.
+ *
+ * Dua bentuk lama sama-sama salah dan sebabnya sama:
+ *  - bottom: calc(var(--tabbar-atas) + 10px)  -> kotak mengambang;
+ *  - bottom: var(--tabbar-atas)               -> masih ikut nilai yang salah.
+ * Tangkapan layar 14 Des 2026 (576x1280) mengukur tombol merah di y=332..401
+ * sedangkan menu bawah di y=1102..1159 — bilahnya ~690px terlalu tinggi karena
+ * --tabbar-atas terbaca ~617px. Karena itu bilah ini TIDAK BOLEH memakai
+ * --tabbar-atas sama sekali.
+ */
+cek("bilah menempel di dasar layar",
+  /lp-attendance-faceid-sticky \{[\s\S]{0,400}bottom: 0;/.test(gaya));
+cek("bilah tidak bergantung pada --tabbar-atas yang bisa salah ukur",
+  !/lp-attendance-faceid-sticky \{[\s\S]{0,500}bottom:[^;]*--tabbar-atas/.test(gaya));
+cek("jarak ke menu bawah memakai angka CSS statis",
+  /lp-attendance-faceid-sticky \{[\s\S]{0,500}padding: 14px 14px calc\(var\(--lp-android-tabbar-space/.test(gaya));
 cek("bilah selebar layar, bukan kotak melayang",
   /lp-attendance-faceid-sticky \{[\s\S]{0,400}left: 0;[\s\S]{0,40}right: 0;/.test(gaya));
 cek("hanya tombolnya yang menangkap sentuhan",
@@ -122,6 +136,32 @@ cek("hanya tombolnya yang menangkap sentuhan",
     /faceid-sticky \.lp-attendance-faceid-btn \{[\s\S]{0,300}pointer-events: auto;/.test(gaya));
 cek("halaman absensi menyediakan ruang bawah untuk bilah",
   /lp-attendance-shell \{[\s\S]{0,160}padding-bottom: 86px;/.test(gaya));
+
+/*
+ * Modul 7 — akar masalahnya: --tabbar-atas bisa terukur ngawur.
+ *
+ * ResizeObserver hanya terpicu bila UKURAN menu bawah berubah, padahal yang
+ * berubah adalah POSISI-nya (dari mengalir menjadi position: fixed). Nilai
+ * salah yang telanjur tersimpan tidak pernah diperbaiki sendiri, dan SEMUA
+ * yang memakainya ikut melenceng: padding bawah halaman, lembar peta, dan
+ * dulu bilah kamera ini.
+ */
+console.log("--- Modul 7: pengukuran menu bawah tidak boleh ngawur ---");
+const tataLetak = readFileSync(join("src", "pages", "dashboard", "layout.tsx"), "utf8");
+cek("ada batas waras untuk nilai hasil ukur",
+  /const BATAS_WARAS = 0\.4;/.test(tataLetak));
+cek("nilai di luar batas ditolak, bukan dipakai",
+  /if \(dariBawah > window\.innerHeight \* BATAS_WARAS\) return;/.test(tataLetak));
+cek("diukur ulang beberapa bingkai setelah pasang",
+  /requestAnimationFrame\(ukurBerulang\)/.test(tataLetak) && /bingkai < 6/.test(tataLetak));
+cek("ikut mengukur ulang saat orientasi berubah",
+  /orientationchange", ukur/.test(tataLetak));
+cek("guliran tidak diblokir saat ukur ulang",
+  /"scroll", ukur, \{ passive: true \}/.test(tataLetak));
+cek("semua pendengar dilepas saat pindah halaman",
+  /cancelAnimationFrame\(idFrame\)/.test(tataLetak) &&
+    /removeEventListener\("orientationchange", ukur\)/.test(tataLetak) &&
+    /removeEventListener\("scroll", ukur\)/.test(tataLetak));
 
 console.log(gagal === 0 ? "\nSEMUA UJI KAMERA ABSEN LULUS" : `\n${gagal} UJI GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);
