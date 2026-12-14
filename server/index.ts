@@ -201,13 +201,23 @@ const storage = multer.diskStorage({
   },
 });
 
+/**
+ * Galat yang memang ditujukan untuk dibaca PENGGUNA.
+ *
+ * Penangan galat global hanya meneruskan pesan yang ditandai begini; galat
+ * lain dibalas pesan umum supaya rincian internal server tidak bocor.
+ */
+export function galatUnggahan(pesan: string): Error {
+  return Object.assign(new Error(pesan), { galatPengguna: true });
+}
+
 const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const allowed = ["image/jpeg", "image/png", "image/webp"];
     if (!allowed.includes(file.mimetype)) {
-      return cb(new Error("Format file tidak didukung. Gunakan JPG, PNG, atau WEBP."));
+      return cb(galatUnggahan("Format file tidak didukung. Gunakan JPG, PNG, atau WEBP."));
     }
     cb(null, true);
   },
@@ -228,7 +238,7 @@ const uploadExcel = multer({
       "text/csv",
     ];
     if (!allowed.includes(file.mimetype)) {
-      return cb(new Error("Format file tidak didukung. Gunakan berformat .xlsx."));
+      return cb(galatUnggahan("Format file tidak didukung. Gunakan berformat .xlsx."));
     }
     cb(null, true);
   },
@@ -7124,18 +7134,40 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     });
   });
 
+  /*
+   * ==================== 404 API UNTUK SEMUA METODE ====================
+   *
+   * Dulu satu-satunya penjaga adalah app.get("*") di bawah — dan itu HANYA
+   * menangani GET. Akibatnya setiap POST/PUT/PATCH/DELETE ke alamat /api yang
+   * tidak cocok jatuh ke penangan 404 bawaan Express, yang membalas HALAMAN
+   * HTML. Di sisi aplikasi, api.ts membaca balasan HTML itu dan menampilkan
+   * "Server mengembalikan halaman web, bukan data API. Pastikan backend
+   * terbaru sudah dijalankan ulang." — pesan yang menuduh server ketinggalan
+   * versi, padahal sebabnya hanya alamat/metode yang tidak cocok. Pendaftaran
+   * memakai POST, jadi justru di situ pesan menyesatkan itu muncul.
+   *
+   * Diletakkan SETELAH semua route API dan SEBELUM penyajian berkas statis.
+   */
+  app.use((req, res, next) => {
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      res.status(404).json({
+        error: "API route tidak ditemukan",
+        method: req.method,
+        path: req.path,
+      });
+      return;
+    }
+    next();
+  });
+
   // ==================== VITE / STATIC SERVING ====================
   if (process.env.NODE_ENV === "production") {
     const distDir = path.resolve(process.cwd(), "dist");
     app.use(express.static(distDir));
     // Express 4 memakai pola "*" (bukan sintaks Express 5 /{*splat}).
-    // Route API sudah didaftarkan di atas, sehingga semua route non-API
-    // termasuk /dashboard dikembalikan ke index.html untuk BrowserRouter.
-    app.get("*", (req, res) => {
-      if (req.path === "/api" || req.path.startsWith("/api/")) {
-        res.status(404).json({ error: "API route tidak ditemukan" });
-        return;
-      }
+    // Route API sudah ditangani penjaga di atas untuk SEMUA metode, jadi di
+    // sini tinggal mengembalikan index.html untuk BrowserRouter.
+    app.get("*", (_req, res) => {
       res.sendFile(path.join(distDir, "index.html"));
     });
   } else {
@@ -7150,6 +7182,53 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     });
     app.use(vite.middlewares);
   }
+
+  /*
+   * ==================== PENANGAN GALAT: API SELALU JSON ====================
+   *
+   * Sebelum ini TIDAK ADA penangan galat sama sekali, sehingga setiap galat
+   * yang dilempar middleware dibalas Express dengan halaman HTML:
+   *  - body JSON di atas 2 MB  -> body-parser melempar entity.too.large;
+   *  - berkas unggahan > 5 MB  -> multer LIMIT_FILE_SIZE;
+   *  - format berkas ditolak   -> galat dari fileFilter.
+   * Ketiganya muncul di aplikasi sebagai "Server mengembalikan halaman web,
+   * bukan data API" — pengguna disuruh menjalankan ulang backend padahal yang
+   * salah adalah berkasnya. Terbukti pada 14 Des 2026: POST 2,1 MB ke
+   * /api/auth/login membalas HTTP 413 text/html.
+   *
+   * Harus empat argumen (termasuk `next`) agar Express mengenalinya sebagai
+   * penangan galat, dan harus didaftarkan PALING AKHIR.
+   */
+  app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const galat = err as { type?: string; code?: string; message?: string; galatPengguna?: boolean };
+    let status = 500;
+    let pesan = "Terjadi kesalahan di server. Coba lagi beberapa saat lagi.";
+
+    if (galat?.type === "entity.too.large") {
+      status = 413;
+      pesan = "Data yang dikirim terlalu besar (batas 2 MB). Kecilkan isian atau foto lalu coba lagi.";
+    } else if (galat?.code === "LIMIT_FILE_SIZE") {
+      status = 413;
+      pesan = "Berkas terlalu besar. Maksimal 5 MB per berkas.";
+    } else if (galat?.code === "LIMIT_UNEXPECTED_FILE") {
+      status = 400;
+      pesan = "Nama kolom berkas tidak dikenal oleh server.";
+    } else if (galat?.galatPengguna && galat.message) {
+      /* Galat yang memang ditujukan untuk dibaca pengguna, mis. dari
+         fileFilter. Pesan selain ini TIDAK diteruskan supaya rincian internal
+         server tidak bocor ke aplikasi. */
+      status = 400;
+      pesan = galat.message;
+    } else {
+      console.error("Galat tidak tertangani:", err);
+    }
+
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      res.status(status).json({ error: pesan });
+      return;
+    }
+    res.status(status).type("text/plain").send(pesan);
+  });
 
   server.listen(PORT, HOST, () => {
     console.log(`Aplikasi Patroli Server listening on http://${HOST}:${PORT}`);
