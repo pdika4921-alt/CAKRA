@@ -23,7 +23,7 @@ export default function BantuanPage() {
   const [tab, setTab] = useState<"saya" | "masuk">("saya");
 
   return (
-    <div className={IS_ANDROID_BUILD ? "lp-bantuan-shell pb-28" : "space-y-4 pb-28"}>
+    <div className={IS_ANDROID_BUILD ? "lp-bantuan-shell" : "space-y-4 pb-28"}>
       {IS_ANDROID_BUILD ? (
         <header className="lp-topbar">
           <button

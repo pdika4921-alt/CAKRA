@@ -1,5 +1,7 @@
 import { type ReactNode } from "react";
 import { HeroMapIllustration } from "@/components/landing/landing-art";
+import PemilihBahasa from "@/components/pemilih-bahasa";
+import { useBahasa } from "@/lib/bahasa";
 
 /*
  * ProSignInAnimation sekarang memakai palet dan tipografi yang sama dengan
@@ -56,6 +58,7 @@ export function ProSignInAnimation({
   footerNav,
   compact = false,
 }: ProSignInAnimationProps) {
+  const { t } = useBahasa();
   return (
     <div className={compact ? "lp-login lp-login-compact" : "lp-login"}>
       <svg className="lp-login-defs" aria-hidden="true" style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}>
@@ -92,6 +95,7 @@ export function ProSignInAnimation({
               {brand ?? "Cakra Guard"}
             </span>
           )}
+          {compact ? <PemilihBahasa className="lp-bahasa-login" /> : null}
           <div className="lp-login-join">{join}</div>
         </div>
       </header>
@@ -106,9 +110,9 @@ export function ProSignInAnimation({
                 className="lp-login-mark-img"
               />
             </span>
-            <h1 className="lp-login-rise">{title ?? "Selamat datang kembali."}</h1>
+            <h1 className="lp-login-rise">{title ?? t("login.selamatDatang")}</h1>
             <p className="lp-login-sub lp-login-rise">
-              {subtitle ?? "Keamanan operasional Anda dimulai di sini."}
+              {subtitle ?? t("login.subDefault")}
             </p>
             {children ?? <StaticFields />}
           </section>
@@ -116,20 +120,20 @@ export function ProSignInAnimation({
           {compact && (
             <div className="lp-login-status">
               <span className="lp-login-status-dot" aria-hidden="true" />
-              <span>Sistem Terkoneksi Lancar</span>
+              <span>{t("login.sistemLancar")}</span>
             </div>
           )}
 
           {!compact && (
-            <aside className="lp-login-visual" aria-label="Ringkasan alur kerja patroli">
-              <h2>Satu alur kerja untuk lapangan.</h2>
-              <p>Dari checkpoint sampai slip gaji, semuanya tercatat di satu tempat.</p>
+            <aside className="lp-login-visual" aria-label={t("akun.visualLabel")}>
+              <h2>{t("akun.visualJudul")}</h2>
+              <p>{t("akun.visualSub")}</p>
               <LoginIllustration />
               <div className="lp-login-points">
                 {[
-                  "Checkpoint terverifikasi tanpa kertas.",
-                  "SOS dibagikan langsung ke supervisor.",
-                  "Payroll dihitung dari data yang sudah ada.",
+                  t("akun.poinCheckpoint"),
+                  t("akun.poinSos"),
+                  t("akun.poinPayroll"),
                 ].map((point) => (
                   <div key={point} className="lp-login-point">
                     <span aria-hidden="true" />
@@ -144,7 +148,7 @@ export function ProSignInAnimation({
 
       <footer className="lp-login-footer">
         <div className="lp-login-footer-inner">
-          {footer ?? "Catatan: seluruh perubahan penting tercatat di log aktivitas aplikasi."}
+          {footer ?? t("akun.catatanFooter")}
           {footerNav ? <nav>{footerNav}</nav> : null}
         </div>
       </footer>
@@ -154,28 +158,29 @@ export function ProSignInAnimation({
 
 /** Field statis untuk halaman demo komponen. */
 function StaticFields() {
+  const { t } = useBahasa();
   return (
     <>
       <div className="lp-login-field-group lp-login-rise">
         <label className="lp-login-label" htmlFor="lp-login-demo-email">
-          Email
+          {t("akun.email")}
         </label>
         <div className="lp-login-field">
           <FieldIcon name="mail" className="lp-login-icon" />
-          <input id="lp-login-demo-email" className="lp-login-input" placeholder="nama@perusahaan.id" />
+          <input id="lp-login-demo-email" className="lp-login-input" placeholder={t("akun.demoEmailPh")} />
         </div>
       </div>
       <div className="lp-login-field-group lp-login-rise">
         <label className="lp-login-label" htmlFor="lp-login-demo-password">
-          Kata sandi
+          {t("login.kataSandi")}
         </label>
         <div className="lp-login-field">
           <FieldIcon name="lock" className="lp-login-icon" />
-          <input id="lp-login-demo-password" className="lp-login-input" type="password" placeholder="Minimal 8 karakter" />
+          <input id="lp-login-demo-password" className="lp-login-input" type="password" placeholder={t("akun.min8Ph")} />
         </div>
       </div>
       <button className="lp-login-submit lp-login-rise" type="button">
-        Masuk
+        {t("akun.masuk")}
         <FieldIcon name="arrow" className="lp-login-icon" />
       </button>
     </>

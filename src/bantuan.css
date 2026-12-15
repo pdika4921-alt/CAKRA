@@ -873,3 +873,93 @@
   width: 17px;
   height: 17px;
 }
+
+/* ---------------- Muat satu layar (tanpa gulir halaman) ----------------
+   Halaman Bantuan disusun setinggi ruang yang tersisa antara bar judul dan
+   menu bawah. Yang menggulir HANYA daftar pesan; header, tombol WhatsApp,
+   dan kolom ketik selalu terlihat. Tinggi bar judul (64px + 12px jarak) dan
+   --tabbar-atas sama dengan yang dipakai index.css untuk halaman lain. */
+.lp-android-dashboard .lp-bantuan-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  height: calc(100dvh - 76px - var(--app-safe-top, 0px) - var(--tabbar-atas, 150px) - 16px);
+  min-height: 320px;
+}
+
+.lp-android-dashboard .lp-bantuan-shell > .lp-bantuan {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 8px;
+}
+
+.lp-android-dashboard .lp-bantuan-pesan {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 6px 2px;
+  overscroll-behavior: contain;
+}
+
+/* Header lebih ringkas: judul di kiri, jam CS menjadi lencana kecil. */
+.lp-android-dashboard .lp-bantuan-kepala {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(30, 15, 15, 0.06);
+}
+
+.lp-android-dashboard .lp-bantuan-jam {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--map-pink-tint, #fdf1f1);
+  font-size: 11px;
+}
+
+.lp-android-dashboard .lp-bantuan-catatan,
+.lp-android-dashboard .lp-bantuan-galat,
+.lp-android-dashboard .lp-bantuan-rating,
+.lp-android-dashboard .lp-bantuan-kirim {
+  flex: 0 0 auto;
+}
+
+/* Baris aksi: tombol WhatsApp dan "Hubungkan ke CS" tepat di atas kolom
+   ketik, sehingga tidak perlu menggulir untuk menemukannya. */
+.lp-bantuan-aksi {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.lp-bantuan-aksi:empty {
+  display: none;
+}
+
+.lp-bantuan-aksi .lp-bantuan-wa {
+  margin-bottom: 0;
+  min-height: 46px;
+  border-radius: 999px;
+  box-shadow: 0 6px 16px rgba(37, 211, 102, 0.28);
+}
+
+.lp-bantuan-aksi .lp-bantuan-kecs {
+  min-height: 42px;
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+/* Layar pendek (HP kecil / keyboard terbuka): rapatkan supaya tetap muat. */
+@media (max-height: 700px) {
+  .lp-android-dashboard .lp-bantuan-kepala {
+    padding: 8px 10px;
+  }
+  .lp-android-dashboard .lp-bantuan-judul p {
+    font-size: 11px;
+  }
+  .lp-bantuan-aksi .lp-bantuan-wa,
+  .lp-bantuan-aksi .lp-bantuan-kecs {
+    min-height: 40px;
+  }
+}

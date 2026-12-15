@@ -28,6 +28,7 @@ import { useAuth } from "@/lib/auth-context";
 import { findMyAttendance } from "@/lib/format";
 import { useApprovalSummary } from "@/lib/use-approval-summary";
 import { currentRound, hhmm, nextRound, roundTitle, useMyPatrolRounds } from "@/lib/patrol-rounds";
+import { useBahasa } from "@/lib/bahasa";
 
 interface OverviewResponse {
   kpis: {
@@ -80,6 +81,7 @@ export default function AndroidBerandaPage() {
   const navigate = useNavigate();
   const { user, sites, selectedCompanyId, selectedSiteId, can } = useAuth();
   const approval = useApprovalSummary();
+  const { t } = useBahasa();
 
   const overviewQuery = useQuery({
     queryKey: ["android-beranda-overview", selectedCompanyId, selectedSiteId],
@@ -110,105 +112,112 @@ export default function AndroidBerandaPage() {
   const canCheckIn = !myAttendance.hasActiveSession && !myAttendance.hasCheckedOutToday;
   const canCheckOut = myAttendance.hasActiveSession;
 
-  const firstName = user?.full_name?.trim().split(/\s+/)[0] || "Petugas";
+  const firstName = user?.full_name?.trim().split(/\s+/)[0] || t("beranda.petugas");
   const role = user?.role ?? "guard";
 
   const menus: BerandaMenuItem[] = [
     {
       to: "/dashboard/approval",
-      label: "Approval",
-      hint: "Persetujuan pengajuan",
+      label: t("menu.approval"),
+      hint: t("menu.approvalSub"),
       Icon: UserCheck,
+      image: "/gambar/ICONMENU/menu_approval.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor"],
     },
     {
       to: "/dashboard/chat",
-      label: "Chat Interaktif",
-      hint: "Komunikasi & atensi regu",
+      label: t("menu.chat"),
+      hint: t("menu.chatSub"),
       Icon: MessageSquare,
-      image: "/gambar/ICONMENU/ikon_chat.png",
+      image: "/gambar/ICONMENU/menu_chat_interaktif.png",
       roles: ALL_ROLES,
     },
     {
       to: "/dashboard/incidents",
-      label: "Laporan Insiden",
-      hint: "Catat kejadian",
+      label: t("menu.insiden"),
+      hint: t("menu.insidenSub"),
       Icon: ClipboardList,
-      image: "/gambar/ICONMENU/ikon_laporan_insiden.png",
+      image: "/gambar/ICONMENU/menu_laporan_insiden.png",
       roles: ALL_ROLES,
     },
     {
       to: "/dashboard/shifts",
-      label: "Jadwal Shift",
-      hint: "Roster & jadwal",
+      label: t("menu.shift"),
+      hint: t("menu.shiftSub"),
       Icon: CalendarClock,
-      image: "/gambar/ICONMENU/ikon_jadwal_shift.png",
+      image: "/gambar/ICONMENU/menu_jadwal_shift.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor", "client"],
     },
     {
       to: "/dashboard/payroll",
-      label: "Payroll",
-      hint: "Penggajian",
+      label: t("menu.payroll"),
+      hint: t("menu.payrollSub"),
       Icon: Wallet,
-      image: "/gambar/ICONMENU/ikon_payroll.png",
+      image: "/gambar/ICONMENU/menu_payroll.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
     },
     {
       to: "/dashboard/kasbon",
-      label: "Kasbon",
-      hint: "Pinjaman karyawan",
+      label: t("menu.kasbon"),
+      hint: t("menu.kasbonSub"),
       Icon: HandCoins,
-      image: "/gambar/ICONMENU/ikon_payroll.png",
+      image: "/gambar/ICONMENU/menu_kasbon.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
     },
     {
       to: "/dashboard/reports",
-      label: "Laporan",
-      hint: "Rekap & ekspor",
+      label: t("menu.laporan"),
+      hint: t("menu.laporanSub"),
       Icon: FileText,
+      image: "/gambar/ICONMENU/menu_laporan.png",
       roles: ALL_ROLES,
     },
     {
       to: "/dashboard/summary",
-      label: "Statistik",
-      hint: "Ringkasan operasional",
+      label: t("menu.statistik"),
+      hint: t("menu.statistikSub"),
       Icon: LayoutDashboard,
+      image: "/gambar/ICONMENU/menu_statistik.png",
       roles: ALL_ROLES,
     },
     {
       to: "/dashboard/team",
-      label: "Aktivitas Tim",
-      hint: "Peta personel",
+      label: t("menu.tim"),
+      hint: t("menu.timSub"),
       Icon: Users,
+      image: "/gambar/ICONMENU/menu_aktivitas_tim.png",
       roles: ALL_ROLES,
     },
     {
       to: "/dashboard/personel",
-      label: "Personel Terdaftar",
-      hint: "Daftar anggota PT",
+      label: t("menu.personel"),
+      hint: t("menu.personelSub"),
       Icon: Users,
+      image: "/gambar/ICONMENU/menu_personel.png",
       roles: ALL_ROLES,
     },
     {
       to: "/dashboard/patrol-control",
-      label: "Kendali Patroli",
-      hint: "Ronde & kepatuhan",
+      label: t("menu.kendali"),
+      hint: t("menu.kendaliSub"),
       Icon: Footprints,
+      image: "/gambar/ICONMENU/menu_kendali_patroli.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor"],
     },
     {
       to: "/dashboard/patrols?barcode=1",
-      label: "Buat Barcode",
-      hint: "QR checkpoint patroli",
+      label: t("menu.barcode"),
+      hint: t("menu.barcodeSub"),
       Icon: QrCode,
+      image: "/gambar/ICONMENU/menu_buat_barcode.png",
       roles: ["super_admin", "owner", "company_admin"],
     },
     {
       to: "/dashboard/settings",
-      label: "Pengaturan",
-      hint: "Preferensi akun",
+      label: t("menu.pengaturan"),
+      hint: t("menu.pengaturanSub"),
       Icon: Settings,
-      image: "/gambar/ICONMENU/ikon_pengaturan.png",
+      image: "/gambar/ICONMENU/menu_pengaturan.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor"],
     },
   ].filter((item) => {
@@ -224,10 +233,10 @@ export default function AndroidBerandaPage() {
   const roundNow = currentRound(myRounds);
   const roundNext = nextRound(myRounds);
   const patrolHint = roundNow
-    ? `${roundTitle(roundNow)} sekarang · selesai sebelum ${hhmm(roundNow.windowEnd)}`
+    ? t("beranda.rondeSekarang", { ronde: roundTitle(roundNow), jam: hhmm(roundNow.windowEnd) })
     : roundNext
-      ? `${roundTitle(roundNext)} pukul ${hhmm(roundNext.plannedStart)}`
-      : "Scan checkpoint dan kirim laporan";
+      ? t("beranda.rondeBerikut", { ronde: roundTitle(roundNext), jam: hhmm(roundNext.plannedStart) })
+      : t("beranda.scanCheckpoint");
 
   const online = overviewQuery.data
     ? `${overviewQuery.data.kpis.onlineGuards}/${overviewQuery.data.kpis.guardCount}`
@@ -240,9 +249,9 @@ export default function AndroidBerandaPage() {
     <div className="lp-beranda">
       <header className="lp-beranda-head">
         <div>
-          <p className="lp-beranda-eyebrow">Beranda</p>
-          <h1 className="lp-beranda-title">Halo, {firstName}</h1>
-          <p className="lp-beranda-sub">Semua menu operasional ada di sini.</p>
+          <p className="lp-beranda-eyebrow">{t("tab.beranda")}</p>
+          <h1 className="lp-beranda-title">{t("beranda.halo", { nama: firstName })}</h1>
+          <p className="lp-beranda-sub">{t("beranda.sub")}</p>
         </div>
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
           <button
@@ -260,10 +269,10 @@ export default function AndroidBerandaPage() {
               cursor: "pointer",
               color: "#666",
             }}
-            aria-label="Customer Service"
-            title="Customer Service"
+            aria-label={t("beranda.cs")}
+            title={t("beranda.cs")}
           >
-            <Headset size={20} />
+            <img className="lp-beranda-cs-img" src="/gambar/ICONMENU/menu_cs.png" alt="" />
           </button>
           <span className="lp-beranda-avatar" aria-hidden="true">
             {firstName.slice(0, 1).toUpperCase()}
@@ -271,28 +280,28 @@ export default function AndroidBerandaPage() {
         </div>
       </header>
 
-      <section className="lp-beranda-notice" aria-label="Pengumuman">
+      <section className="lp-beranda-notice" aria-label={t("beranda.pengumuman")}>
         <span className="lp-beranda-notice-icon" aria-hidden="true">
-          <Bell />
+          <img className="lp-ikon-gambar" src="/gambar/ICONMENU/menu_apel_sore.png" alt="" />
         </span>
         <div>
-          <strong>Apel Sore · 16.00 WIB</strong>
-          <p>Online {online} · Kepatuhan patroli {compliance}</p>
+          <strong>{t("beranda.apelSore")}</strong>
+          <p>{t("beranda.onlineKepatuhan", { online, kepatuhan: compliance })}</p>
         </div>
       </section>
 
-      <section className="lp-beranda-sos-row" aria-label="Aksi darurat dan peta">
+      <section className="lp-beranda-sos-row" aria-label={t("beranda.aksiDarurat")}>
         <button
           type="button"
           className="lp-beranda-sos"
           onClick={() => navigate("/dashboard/monitoring")}
         >
           <span className="lp-beranda-sos-icon" aria-hidden="true">
-            <Siren />
+            <img className="lp-ikon-gambar" src="/gambar/ICONMENU/menu_sos.png" alt="" />
           </span>
           <span>
             <strong>SOS</strong>
-            <small>Buka peta darurat</small>
+            <small>{t("beranda.bukaPetaDarurat")}</small>
           </span>
           <ArrowRight aria-hidden="true" />
         </button>
@@ -302,18 +311,18 @@ export default function AndroidBerandaPage() {
           onClick={() => navigate("/dashboard")}
         >
           <MapIcon aria-hidden="true" />
-          <span>Peta</span>
+          <span>{t("tab.peta")}</span>
         </button>
       </section>
 
-      <section className="lp-beranda-attendance" aria-label="Absensi masuk dan keluar">
+      <section className="lp-beranda-attendance" aria-label={t("beranda.absensiLabel")}>
         <div className="lp-beranda-attendance-head">
           <div>
-            <p className="lp-beranda-eyebrow">Absensi</p>
-            <h2>Masuk / Keluar</h2>
+            <p className="lp-beranda-eyebrow">{t("beranda.absensi")}</p>
+            <h2>{t("beranda.masukKeluar")}</h2>
           </div>
           <button type="button" onClick={() => navigate("/dashboard/attendance")}>
-            Riwayat <ArrowRight aria-hidden="true" />
+            {t("beranda.riwayat")} <ArrowRight aria-hidden="true" />
           </button>
         </div>
         <div className="lp-beranda-attendance-grid">
@@ -323,10 +332,10 @@ export default function AndroidBerandaPage() {
             disabled={!canCheckIn}
             onClick={() => navigate("/dashboard/attendance?absen=in")}
           >
-            <LogIn aria-hidden="true" />
+            <img className="lp-ikon-absen" src="/gambar/ICONMENU/menu_absen_masuk.png" alt="" aria-hidden="true" />
             <span>
-              <strong>Absen Masuk</strong>
-              <small>{canCheckIn ? "Siap absen" : "Sudah absen masuk"}</small>
+              <strong>{t("beranda.absenMasuk")}</strong>
+              <small>{canCheckIn ? t("beranda.siapAbsen") : t("beranda.sudahMasuk")}</small>
             </span>
             {canCheckIn ? <CheckCircle2 aria-hidden="true" /> : null}
           </button>
@@ -336,35 +345,35 @@ export default function AndroidBerandaPage() {
             disabled={!canCheckOut}
             onClick={() => navigate("/dashboard/attendance?absen=out")}
           >
-            <LogOut aria-hidden="true" />
+            <img className="lp-ikon-absen" src="/gambar/ICONMENU/menu_absen_pulang.png" alt="" aria-hidden="true" />
             <span>
-              <strong>Absen Keluar</strong>
-              <small>{canCheckOut ? "Siap absen pulang" : "Belum absen masuk"}</small>
+              <strong>{t("beranda.absenKeluar")}</strong>
+              <small>{canCheckOut ? t("beranda.siapPulang") : t("beranda.belumMasuk")}</small>
             </span>
             {canCheckOut ? <CheckCircle2 aria-hidden="true" /> : null}
           </button>
         </div>
         <p className="lp-beranda-attendance-note">
           {attendanceQuery.isLoading
-            ? "Memeriksa status absensi…"
+            ? t("beranda.memeriksaAbsen")
             : todayLog?.check_out_at
-              ? "Absensi hari ini sudah lengkap. Terima kasih."
+              ? t("beranda.absenLengkap")
               : todayLog
-                ? "Anda sudah absen masuk. Jangan lupa absen keluar saat shift selesai."
-                : "Belum ada absensi hari ini. Mulai dengan Absen Masuk."}
+                ? t("beranda.sudahMasukIngat")
+                : t("beranda.belumAbsen")}
         </p>
       </section>
 
-      <section className="lp-beranda-section" aria-label="Menu aplikasi">
-        <h2 className="lp-beranda-section-title">Menu Aplikasi</h2>
+      <section className="lp-beranda-section" aria-label={t("beranda.menuAplikasi")}>
+        <h2 className="lp-beranda-section-title">{t("beranda.menuAplikasi")}</h2>
         <div className="lp-beranda-grid">
           {canPatrol ? (
           <Link to="/dashboard/patrols" className={`lp-beranda-card lp-beranda-card--wide ${roundNow ? "is-round-due" : ""}`}>
             <span className="lp-beranda-card-icon" aria-hidden="true">
-              <QrCode />
+              <img src="/gambar/ICONMENU/menu_laporan_patroli.png" alt="" />
             </span>
             <span className="lp-beranda-card-copy">
-              <strong>Buat Laporan Patroli</strong>
+              <strong>{t("beranda.buatLaporanPatroli")}</strong>
               <small>{patrolHint}</small>
             </span>
             <ArrowRight aria-hidden="true" />
@@ -383,7 +392,7 @@ export default function AndroidBerandaPage() {
                   <small>{item.hint}</small>
                 </span>
                 {pending > 0 ? (
-                  <span className="lp-beranda-badge" aria-label={`${pending} menunggu`}>
+                  <span className="lp-beranda-badge" aria-label={t("beranda.menunggu", { jumlah: pending })}>
                     {pending}
                   </span>
                 ) : null}

@@ -1,0 +1,423 @@
+/* ============================================================
+   KACA PUTIH APK — DIBUAT OTOMATIS dari pemindaian CSS (15 Des 2026).
+
+   Permintaan: semua pembungkus/menu putih dibuat lebih transparan supaya
+   menyatu dengan gambar latar BG.webp, di semua halaman termasuk login.
+   - Pembungkus halaman: transparan penuh (gambar latar terlihat).
+   - Kartu, menu, tombol putih: putih 55% (teks tetap terbaca).
+   - Bar judul, menu bawah, header: putih 65% + blur.
+   Hanya aktif di APK (html.is-apk). Overlay, kamera, peta, dan kolom isian
+   sengaja tidak disentuh agar tetap pekat dan terbaca.
+   ============================================================ */
+:root { --apk-kaca: rgba(255, 255, 255, 0.55); --apk-kaca-bar: rgba(255, 255, 255, 0.65); }
+
+/* Latar gambar di layar login APK. */
+html.is-apk body .lp-login,
+html.is-apk body .lp-login.lp-login-compact {
+  background: #fff3ef url('/gambar/latar_home_flat.webp') center / cover no-repeat fixed !important;
+}
+
+html.is-apk body .bg-\[var\(--lp-paper\)\],
+html.is-apk body .bg-\[var\(--lp-surface\)\],
+html.is-apk body .lp-page,
+html.is-apk body .lp-card,
+html.is-apk body .lp-nav,
+html.is-apk body .lp-mobile-panel,
+html.is-apk body .lp-art-frame,
+html.is-apk body .lp-screen,
+html.is-apk body .lp-screen-bar,
+html.is-apk body .lp-status-safe,
+html.is-apk body .lp-status-alert,
+html.is-apk body .lp-status-neutral,
+html.is-apk body .lp-feature-tab,
+html.is-apk body .lp-feature-arrow,
+html.is-apk body .lp-login-mode button,
+html.is-apk body .lp-login-field,
+html.is-apk body .lp-login-alert,
+html.is-apk body .lp-login-device,
+html.is-apk body .lp-login-visual,
+html.is-apk body .lp-login-cs-pill,
+html.is-apk body .lp-login-cs-note,
+html.is-apk body .lp-login-compact .lp-login-mode,
+html.is-apk body .lp-login-compact .lp-login-field,
+html.is-apk body .lp-login-server,
+html.is-apk body .lp-location-gate,
+html.is-apk body .lp-android-notice,
+html.is-apk body .lp-android-pill,
+html.is-apk body .lp-home-absensi-icon,
+html.is-apk body .lp-home-sos-icon,
+html.is-apk body .lp-home-patrol-icon,
+html.is-apk body .lp-android-menu-card,
+html.is-apk body .lp-android-tactical,
+html.is-apk body .lp-tactical-search,
+html.is-apk body .lp-tactical-search-results,
+html.is-apk body .lp-tactical-layers,
+html.is-apk body .lp-tactical-layer-row button,
+html.is-apk body .lp-android-monitoring-panel,
+html.is-apk body .lp-android-panel-close,
+html.is-apk body .lp-tactical-badges span,
+html.is-apk body .lp-tactical-action,
+html.is-apk body .lp-tactical-log,
+html.is-apk body .lp-attendance-shift-card,
+html.is-apk body .lp-attendance-consent,
+html.is-apk body .lp-attendance-btn-secondary,
+html.is-apk body .lp-attendance-week,
+html.is-apk body .lp-attendance-week-card,
+html.is-apk body .lp-patrol-form-card,
+html.is-apk body .lp-patrol-pill,
+html.is-apk body .lp-patrol-notes,
+html.is-apk body .lp-chat-searchbar,
+html.is-apk body .lp-chat-pill,
+html.is-apk body .lp-chat-item,
+html.is-apk body .lp-chat-bubble,
+html.is-apk body .lp-incident-shell,
+html.is-apk body .lp-incident-btn-outline,
+html.is-apk body .lp-incident-kpi-card,
+html.is-apk body .lp-incident-pill,
+html.is-apk body .lp-incident-card,
+html.is-apk body .lp-incident-empty,
+html.is-apk body .lp-shift-btn-outline,
+html.is-apk body .lp-shift-btn-ghost,
+html.is-apk body .lp-shift-day,
+html.is-apk body .lp-shift-roster-card,
+html.is-apk body .lp-shift-empty,
+html.is-apk body .lp-shift-swap-card,
+html.is-apk body .lp-payroll-filter-card,
+html.is-apk body .lp-payroll-btn-outline,
+html.is-apk body .lp-payroll-emp-card,
+html.is-apk body .lp-payroll-emp-cell,
+html.is-apk body .lp-android-profile-item,
+html.is-apk body .lp-android-profile-button--refresh,
+html.is-apk body .lp-android-absensi-illustration .lp-circle .lp-wajah,
+html.is-apk body,
+html.is-apk body .lp-kasbon-back,
+html.is-apk body .lp-kasbon-item,
+html.is-apk body .lp-kasbon-empty,
+html.is-apk body .lp-profile-list-card,
+html.is-apk body .lp-profile-menu-row,
+html.is-apk body .lp-profile-logout,
+html.is-apk body .lp-attendance-log-compact,
+html.is-apk body .lp-attendance-log-toggle,
+html.is-apk body .lp-dashboard-summary-head > span,
+html.is-apk body .lp-dashboard-status-card,
+html.is-apk body .lp-dashboard-kpi-card,
+html.is-apk body .lp-dashboard-kasbon-card,
+html.is-apk body .lp-dashboard-post-card,
+html.is-apk body .lp-dashboard-chart-card,
+html.is-apk body .lp-reports-brand img,
+html.is-apk body .lp-kasbon-history,
+html.is-apk body .lp-kasbon-history-toggle,
+html.is-apk body .lp-android-dashboard .lp-android-tab--active .lp-android-tab-circle,
+html.is-apk body .lp-android-dashboard .lp-android-logout,
+html.is-apk body .lp-android-dashboard .bg-white,
+html.is-apk body .lp-android-dashboard .bg-slate-50,
+html.is-apk body .lp-android-dashboard .bg-gray-50,
+html.is-apk body .lp-android-dashboard .bg-slate-100,
+html.is-apk body .lp-beranda-notice,
+html.is-apk body .lp-beranda-attendance,
+html.is-apk body .lp-beranda-card,
+html.is-apk body .lp-beranda-shortcut button,
+html.is-apk body .lp-android-dashboard .lp-attendance-shift-card,
+html.is-apk body .lp-android-dashboard .lp-attendance-week,
+html.is-apk body .lp-android-dashboard .lp-attendance-consent,
+html.is-apk body .lp-android-dashboard .lp-attendance-week-card,
+html.is-apk body .lp-android-dashboard .lp-attendance-btn-secondary,
+html.is-apk body .lp-login-compact .lp-login-method-toggle,
+html.is-apk body .lp-login-compact .lp-login-fingerprint-panel,
+html.is-apk body .lp-login-compact .lp-trial-panel,
+html.is-apk body .lp-login-compact .lp-login-server,
+html.is-apk body .lp-login-compact .lp-trial-panel button,
+html.is-apk body .lp-login-compact .lp-otp-digit,
+html.is-apk body .lp-login-compact .lp-otp-resend,
+html.is-apk body .lp-android-beranda .lp-beranda-attendance,
+html.is-apk body .lp-android-beranda .lp-beranda-card,
+html.is-apk body .lp-android-beranda .lp-beranda-shortcut button,
+html.is-apk body .pf-card,
+html.is-apk body .pf-logout,
+html.is-apk body .lp-payroll-summary-grid > div,
+html.is-apk body .lp-login-compact .lp-login-cs-pill,
+html.is-apk body .lp-set-tab,
+html.is-apk body .lp-android-dashboard .lp-settings-page > .rounded-xl,
+html.is-apk body .lp-android-dashboard .lp-settings-page > div > .rounded-xl,
+html.is-apk body .lp-barcode-card,
+html.is-apk body .lp-barcode-share,
+html.is-apk body .lp-barcode-empty,
+html.is-apk body .lp-rp-btn,
+html.is-apk body .lp-sub-card,
+html.is-apk body .lp-sub-months button,
+html.is-apk body .lp-sub-upload,
+html.is-apk body .lp-sub-btn,
+html.is-apk body .lp-payroll-nilai-apk,
+html.is-apk body .lp-payroll-nilai-content,
+html.is-apk body .lp-nilai-card,
+html.is-apk body .lp-pay-sum-card,
+html.is-apk body .lp-pay-status-pill,
+html.is-apk body .lp-pay-filter-card,
+html.is-apk body .lp-pay-btn-outline,
+html.is-apk body .lp-pay-btn-soft,
+html.is-apk body .lp-pay-list-badge,
+html.is-apk body .lp-pay-empty,
+html.is-apk body .lp-pay-emp-card,
+html.is-apk body .lp-login-cs-msg.is-ai,
+html.is-apk body .lp-pay-kpi,
+html.is-apk body .lp-pay-chart-card,
+html.is-apk body .lp-pay-tip,
+html.is-apk body .lp-pay-table thead th,
+html.is-apk body .lp-shift-weeknav button,
+html.is-apk body .lp-kesiapan,
+html.is-apk body .lp-kesiapan-ulang,
+html.is-apk body .lp-aksessos,
+html.is-apk body .lp-aksessos-item-ikon,
+html.is-apk body .lp-pilihshift,
+html.is-apk body .lp-pilihshift-item,
+html.is-apk body .lp-pilihshift-item-ikon,
+html.is-apk body .lp-bantuan-kepala,
+html.is-apk body .lp-bantuan-gelembung,
+html.is-apk body .lp-bantuan-gelembung.is-sistem,
+html.is-apk body .lp-bantuan-kecs,
+html.is-apk body .lp-bantuan-rating,
+html.is-apk body .lp-bantuan-bintang button,
+html.is-apk body .lp-bantuan-lampir,
+html.is-apk body .lp-bantuan-pratinjau button,
+html.is-apk body .lp-bantuan-kembali,
+html.is-apk body .lp-bantuan-rincian,
+html.is-apk body .lp-bantuan-tabs,
+html.is-apk body .lp-cs-inbox-list,
+html.is-apk body .lp-cs-inbox-tab,
+html.is-apk body .lp-cs-inbox-item,
+html.is-apk body .lp-cs-inbox-status,
+html.is-apk body .lp-cs-inbox-thread-head,
+html.is-apk body .lp-cs-inbox-bubble,
+html.is-apk body .lp-cs-inbox-bubble.is-sistem,
+html.is-apk body .lp-bantuan-cepat-daftar button,
+html.is-apk body .lp-round-go,
+html.is-apk body .lp-patrol-round-steps b,
+html.is-apk body .lp-pc-sites button,
+html.is-apk body .lp-pc-command,
+html.is-apk body .lp-pc-card,
+html.is-apk body .lp-pc-btn-ghost,
+html.is-apk body .lp-pc-seg button,
+html.is-apk body .lp-pc-dayhead button,
+html.is-apk body .lp-pc-round,
+html.is-apk body .lp-report-type-toggle,
+html.is-apk body .lp-reports-controls,
+html.is-apk body .lp-reports-toggle button.active,
+html.is-apk body .lp-reports-card,
+html.is-apk body .lp-reports-log-card,
+html.is-apk body .lp-login-method-toggle,
+html.is-apk body .lp-login-fingerprint-panel,
+html.is-apk body .lp-login-biometric,
+html.is-apk body .lp-trial-panel,
+html.is-apk body .lp-trial-panel button,
+html.is-apk body .lp-login-cs-panel,
+html.is-apk body .lp-login-cs-list li,
+html.is-apk body .lp-personel-kartu,
+html.is-apk body .lp-personel-alat,
+html.is-apk body .lp-personel-kosong,
+html.is-apk body .lp-ta-tabs button.is-active,
+html.is-apk body .lp-ta-search,
+html.is-apk body .lp-ta-iconbtn,
+html.is-apk body .lp-ta-chip,
+html.is-apk body .lp-ta-card.is-danger,
+html.is-apk body .lp-ta-actions a,
+html.is-apk body .lp-ta-actions button,
+html.is-apk body .lp-ta-rare,
+html.is-apk body .lp-att-revoke,
+html.is-apk body .lp-att-empty,
+html.is-apk body .lp-att-new,
+html.is-apk body .lp-att-composer,
+html.is-apk body .lp-att-chips button,
+html.is-apk body .bg-white:not(.lp-android-dashboard):not(.lp-login),
+html.is-apk body .bg-card:not(.lp-android-dashboard):not(.lp-login),
+html.is-apk body .bg-background:not(.lp-android-dashboard):not(.lp-login),
+html.is-apk body .bg-slate-50:not(.lp-android-dashboard):not(.lp-login),
+html.is-apk body .bg-gray-50:not(.lp-android-dashboard):not(.lp-login),
+html.is-apk body .bg-slate-100:not(.lp-android-dashboard):not(.lp-login),
+html.is-apk body .bg-\[var\(--lp-surface\)\]:not(.lp-android-dashboard):not(.lp-login),
+html.is-apk body .bg-\[var\(--lp-paper\)\]:not(.lp-android-dashboard):not(.lp-login) {
+  background-color: var(--apk-kaca) !important;
+}
+
+html.is-apk body .lp-android-dashboard .lp-android-header,
+html.is-apk body .lp-android-dashboard .lp-android-header-logo,
+html.is-apk body .lp-android-tabbar,
+html.is-apk body .lp-attendance-topbar,
+html.is-apk body .lp-patrol-topbar,
+html.is-apk body .lp-chat-topbar,
+html.is-apk body .lp-incident-topbar,
+html.is-apk body .lp-payroll-topbar,
+html.is-apk body .lp-kasbon-topbar,
+html.is-apk body .lp-shift-topbar,
+html.is-apk body .lp-android-dashboard .lp-android-tabbar,
+html.is-apk body .lp-android-dashboard .lp-attendance-topbar,
+html.is-apk body .lp-android-dashboard :is( .lp-topbar,
+html.is-apk body .lp-team-topbar ),
+html.is-apk body .lp-android-dashboard .lp-chat-listview .lp-chat-filters,
+html.is-apk body .lp-android-dashboard .lp-android-tabbar .lp-android-tab-circle {
+  background-color: var(--apk-kaca-bar) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+/* Pembungkus halaman: transparan penuh (ditulis terakhir agar menang). */
+html.is-apk body .lp-android-main,
+html.is-apk body .lp-android-main--beranda,
+html.is-apk body .lp-beranda,
+html.is-apk body .lp-home-cheerful,
+html.is-apk body .lp-attendance-shell,
+html.is-apk body .pf-page,
+html.is-apk body .lp-reports-shell,
+html.is-apk body .lp-patrol-shell,
+html.is-apk body .lp-payroll-shell,
+html.is-apk body .lp-payroll-slip-apk,
+html.is-apk body .lp-operational-dashboard,
+html.is-apk body .lp-kasbon-shell,
+html.is-apk body .lp-personel-shell,
+html.is-apk body .lp-settings-page,
+html.is-apk body .lp-pc-page,
+html.is-apk body .lp-android-monitoring,
+html.is-apk body .lp-bantuan-shell,
+html.is-apk body .lp-chat-listview,
+html.is-apk body .lp-chat-thread,
+html.is-apk body .lp-chat-scroll,
+html.is-apk body .lp-chat-thread-messages,
+html.is-apk body .lp-chat-list,
+html.is-apk body .lp-login-header,
+html.is-apk body .lp-login-main,
+html.is-apk body .lp-login-footer,
+html.is-apk body .lp-login-grid,
+html.is-apk body .lp-team-activity,
+html.is-apk body .lp-ta-page {
+  background: transparent !important;
+}
+/* Login: teks yang langsung di atas gambar latar dibuat putih supaya tidak
+   menyaru dengan warna merah/coral pada gambar. Teks di dalam kotak isian
+   dan tombol tidak diubah. */
+html.is-apk body .lp-login-form-wrap > h1,
+html.is-apk body .lp-login-sub,
+html.is-apk body .lp-login-label,
+html.is-apk body .lp-login-links,
+html.is-apk body .lp-login-links a,
+html.is-apk body .lp-login-links span,
+html.is-apk body .lp-login-links button,
+html.is-apk body .lp-login-forgot,
+html.is-apk body .lp-login-register-link,
+html.is-apk body .lp-login-status,
+html.is-apk body .lp-login-status span,
+html.is-apk body .lp-login-join,
+html.is-apk body .lp-login-footer,
+html.is-apk body .lp-login-footer a,
+html.is-apk body .lp-otp-sub,
+html.is-apk body .lp-otp-hint,
+html.is-apk body .lp-otp-meta,
+html.is-apk body .lp-otp-back {
+  color: #ffffff !important;
+  text-decoration-color: rgba(255, 255, 255, 0.8) !important;
+  text-shadow: 0 1px 3px rgba(60, 0, 0, 0.55);
+}
+
+/* ============================================================
+   IKON MENU GAMBAR 3D (gambar/ICONMENU/menu_*.png dan tab_*.png)
+   Gambar penuh warna, jadi kotak/lingkaran di belakangnya dibuat polos
+   dan ikonnya diperbesar supaya detailnya terlihat.
+   ============================================================ */
+html.is-apk body .lp-beranda-card-icon:has(img) {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.5) !important;
+  border-color: rgba(255, 255, 255, 0.7) !important;
+}
+html.is-apk body .lp-beranda-card-icon img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+html.is-apk body .lp-android-tab-img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+/* Tab aktif: lingkaran putih dengan cincin maroon (bukan isi maroon pekat,
+   supaya ikon berwarna tetap terlihat). */
+html.is-apk body .lp-android-dashboard .lp-android-tabbar .lp-android-tab--active .lp-android-tab-circle:has(.lp-android-tab-img) {
+  background: #ffffff !important;
+  border: 2px solid #8b0000 !important;
+}
+
+/* Ikon gambar 3D tambahan: Apel Sore, SOS, Absen Masuk/Pulang, CS. */
+html.is-apk body .lp-beranda-notice-icon:has(img),
+html.is-apk body .lp-beranda-sos-icon:has(img) {
+  width: 46px;
+  height: 46px;
+  background: rgba(255, 255, 255, 0.6) !important;
+  border-color: rgba(255, 255, 255, 0.75) !important;
+}
+html.is-apk body .lp-ikon-gambar {
+  width: 38px;
+  height: 38px;
+  object-fit: contain;
+}
+html.is-apk body .lp-ikon-absen {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+  object-fit: contain;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.75);
+}
+html.is-apk body .lp-beranda-attendance-btn:disabled .lp-ikon-absen {
+  filter: grayscale(0.6);
+  opacity: 0.7;
+}
+html.is-apk body .lp-beranda-cs-img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+/* ============================================================
+   PEMILIH BAHASA (ID / EN) — Profil dan layar Login
+   ============================================================ */
+.lp-bahasa-pilih {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  margin-left: auto;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(139, 0, 0, 0.16);
+}
+.lp-bahasa-pilih button {
+  min-width: 40px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #5a2a2a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.lp-bahasa-pilih button.is-aktif {
+  background: #8b0000;
+  color: #ffffff;
+}
+.pf-row.pf-row--bahasa {
+  display: flex;
+  align-items: center;
+}
+/* Di layar login, pemilih bahasa duduk di kiri atas, sejajar tombol Bantuan CS. */
+html.is-apk body .lp-login-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+html.is-apk body .lp-bahasa-login {
+  margin-left: 0;
+  margin-right: auto;
+}

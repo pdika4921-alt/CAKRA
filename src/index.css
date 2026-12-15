@@ -20,6 +20,7 @@
 @import "./retheme-ops.css";
 @import "./web-theme.css";
 @import "./map-pro.css";
+@import "./apk-kaca.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -397,7 +398,7 @@ html.is-apk {
   z-index: 80;
   display: grid;
   place-items: center;
-  padding: calc(16px + var(--app-safe-top)) 16px 16px;
+  padding: calc(16px + var(--app-safe-top)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
   background: rgba(30, 15, 15, 0.45);
 }
 
@@ -592,4 +593,35 @@ html.is-apk {
 .lp-face-chip.is-shift {
   background: rgba(139, 0, 0, 0.78);
   border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* ============================================================
+   LATAR GAMBAR APK (BG.webp) HARUS TERLIHAT DI SEMUA HALAMAN
+
+   Gambar latar dipasang sekali di rangka .lp-android-dashboard
+   (android-dashboard.css). Dulu tiap halaman punya pembungkus dengan latar
+   putih/krem pekat sendiri (Beranda, Absensi, Profil, Laporan, Patroli,
+   Payroll, dll), sehingga gambar tertutup seluruhnya. Pembungkus halaman
+   dibuat transparan; kartu, bar judul, dan menu bawah tetap putih supaya
+   teks tetap terbaca. Ditulis di akhir berkas + !important agar menang atas
+   aturan halaman di berkas mana pun.
+   ============================================================ */
+html body .lp-android-dashboard .lp-android-main,
+html body .lp-android-dashboard .lp-android-main--beranda,
+html body .lp-android-dashboard .lp-beranda,
+html body .lp-android-dashboard .lp-home-cheerful,
+html body .lp-android-dashboard .lp-attendance-shell,
+html body .lp-android-dashboard .pf-page,
+html body .lp-android-dashboard .lp-reports-shell,
+html body .lp-android-dashboard .lp-patrol-shell,
+html body .lp-android-dashboard .lp-payroll-shell,
+html body .lp-android-dashboard .lp-payroll-slip-apk,
+html body .lp-android-dashboard .lp-operational-dashboard,
+html body .lp-android-dashboard .lp-kasbon-shell,
+html body .lp-android-dashboard .lp-personel-shell,
+html body .lp-android-dashboard .lp-settings-page,
+html body .lp-android-dashboard .lp-pc-page,
+html body .lp-android-dashboard .lp-android-monitoring,
+html body .lp-android-dashboard .lp-bantuan-shell {
+  background: transparent !important;
 }

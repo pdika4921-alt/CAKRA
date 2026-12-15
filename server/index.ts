@@ -4782,10 +4782,41 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
           `UPDATE shift_swaps SET status = ?, approved_by_name = ? WHERE id = ?`,
         ).run(status, req.user!.full_name, swap.id);
         if (status === "approved") {
-          db.prepare(`UPDATE shift_rosters SET user_id = ? WHERE id = ?`).run(
-            swap.target_user_id,
-            swap.roster_id,
-          );
+          /*
+           * Tabel jadwal punya UNIQUE(user_id, roster_date). Dulu persetujuan
+           * hanya mengganti user_id jadwal pemohon menjadi petugas tujuan; bila
+           * petugas tujuan SUDAH punya jadwal di tanggal itu, INSERT/UPDATE
+           * melanggar UNIQUE dan pengguna melihat "Terjadi kesalahan di server".
+           * Tukar shift yang benar adalah saling bertukar: jadwal pemohon dan
+           * jadwal tujuan bertukar shift & site (kepemilikan baris tetap, jadi
+           * UNIQUE aman). Bila tujuan libur di tanggal itu, jadwal dipindahkan.
+           */
+          const mine = db
+            .prepare(`SELECT id, site_id, shift_id, roster_date FROM shift_rosters WHERE id = ? AND company_id = ?`)
+            .get(swap.roster_id, companyId) as
+            | { id: number; site_id: number; shift_id: number; roster_date: string }
+            | undefined;
+          if (!mine) {
+            throw Object.assign(new Error("Jadwal pada pengajuan ini sudah tidak ada, sehingga tidak bisa disetujui."), { galatPengguna: true });
+          }
+          const theirs = db
+            .prepare(
+              `SELECT id, site_id, shift_id FROM shift_rosters
+                 WHERE user_id = ? AND roster_date = ? AND company_id = ?`,
+            )
+            .get(swap.target_user_id, mine.roster_date, companyId) as
+            | { id: number; site_id: number; shift_id: number }
+            | undefined;
+          if (theirs) {
+            const setRoster = db.prepare(`UPDATE shift_rosters SET site_id = ?, shift_id = ? WHERE id = ?`);
+            setRoster.run(theirs.site_id, theirs.shift_id, mine.id);
+            setRoster.run(mine.site_id, mine.shift_id, theirs.id);
+          } else {
+            db.prepare(`UPDATE shift_rosters SET user_id = ? WHERE id = ?`).run(
+              swap.target_user_id,
+              mine.id,
+            );
+          }
         }
       })();
 

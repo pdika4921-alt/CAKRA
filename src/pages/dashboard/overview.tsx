@@ -109,7 +109,7 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
   return (
     <div
       className="lp-android-overview lp-home-cheerful"
-      style={{ backgroundImage: 'url("/gambar/latar_home_flat.jpg")' }}
+      style={{ backgroundImage: 'url("/gambar/latar_home_flat.webp")' }}
     >
       {/* Header tunggal beserta tanggal dan jam ada di DashboardLayout. */}
 

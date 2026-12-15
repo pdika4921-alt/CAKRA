@@ -83,6 +83,19 @@ export default function ChatPage() {
   const [grupAnggota, setGrupAnggota] = useState<number[]>([]);
   const [grupError, setGrupError] = useState("");
 
+  // Dialog grup harus menyembunyikan menu bawah (Peta-Beranda-Chat-Profil),
+  // sama seperti Dialog global: CSS membaca body[data-open-overlays].
+  useEffect(() => {
+    if (!grupOpen) return;
+    const hitung = (delta: 1 | -1) => {
+      const next = Math.max(0, Number(document.body.dataset.openOverlays || "0") + delta);
+      if (next > 0) document.body.dataset.openOverlays = String(next);
+      else delete document.body.dataset.openOverlays;
+    };
+    hitung(1);
+    return () => hitung(-1);
+  }, [grupOpen]);
+
   const { data: calonAnggota } = useQuery({
     queryKey: ["chat-anggota-tersedia", selectedCompanyId],
     enabled: bolehBuatGrup && grupOpen,

@@ -23,6 +23,7 @@ import { useAuth } from "@/lib/auth-context";
 import { getDeviceIdentity } from "@/lib/device";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { IS_ANDROID_BUILD, IS_NATIVE_APP } from "@/lib/platform";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 import { validateFaceFrame } from "@/lib/face-scan";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 import { APP_VERSION_LABEL } from "@/lib/app-version";
@@ -41,15 +42,17 @@ interface VerifyOtpResponse {
   refreshToken?: string;
 }
 
-const TRIAL_ACCOUNTS: Array<{ email: string; role: string; label: string }> = [
-  { email: "owner@cakra.id", role: "owner", label: "Owner" },
-  { email: "admin@cakra.id", role: "company_admin", label: "Admin Perusahaan" },
-  { email: "komandan@cakra.id", role: "supervisor", label: "Kepala Regu" },
-  { email: "petugas@cakra.id", role: "guard", label: "Petugas" },
+// labelKey null = label tidak diterjemahkan (nama peran sama di semua bahasa).
+const TRIAL_ACCOUNTS: Array<{ email: string; role: string; label: string; labelKey: KunciTeks | null }> = [
+  { email: "owner@cakra.id", role: "owner", label: "Owner", labelKey: null },
+  { email: "admin@cakra.id", role: "company_admin", label: "Admin Perusahaan", labelKey: "akun.peranAdminPerusahaan" },
+  { email: "komandan@cakra.id", role: "supervisor", label: "Kepala Regu", labelKey: "akun.peranKepalaRegu" },
+  { email: "petugas@cakra.id", role: "guard", label: "Petugas", labelKey: "akun.peranPetugas" },
 ];
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { t } = useBahasa();
   const { user, loginWithToken } = useAuth();
 
   const [mode, setMode] = useState<"login" | "register" | "claim" | "company">("login");
@@ -65,8 +68,8 @@ export default function LoginPage() {
   const [csOpen, setCsOpen] = useState(false);
   const [csInput, setCsInput] = useState("");
   const [csSending, setCsSending] = useState(false);
-  const [csMessages, setCsMessages] = useState<Array<{from:"ai"|"user"; text:string}>>([
-    { from: "ai", text: "Halo, saya Asisten Cakra Guard. Ada kendala login? Ketik masalah Anda (contoh: lupa sandi, OTP tidak masuk, akun terkunci)." }
+  const [csMessages, setCsMessages] = useState<Array<{from:"ai"|"user"; text:string}>>(() => [
+    { from: "ai", text: t("akun.csSapa") }
   ]);
   const csBodyRef = useRef<HTMLDivElement | null>(null);
   const csInputRef = useRef<HTMLInputElement | null>(null);
@@ -116,14 +119,14 @@ export default function LoginPage() {
    * login justru sering dibuka ketika koneksi sedang bermasalah — dan saat itu
    * jawaban kasar masih lebih berguna daripada pesan galat.
    */
-  const balasanCadanganLokal = (t: string): string => {
-    const lower = t.toLowerCase();
-    if (/(lupa|reset|sandi|password|kata sandi)/.test(lower)) return "Untuk lupa kata sandi: gunakan menu reset/lupa sandi jika tersedia, atau minta admin perusahaan/super admin reset akses Anda. Siapkan NIK/email terdaftar untuk verifikasi.";
-    if (/(otp|kode|verifikasi)/.test(lower)) return "Jika OTP/kode verifikasi tidak masuk: pastikan nomor/email benar, cek koneksi internet, tunggu sebentar lalu minta kode ulang. Jika masih gagal, hubungi admin perusahaan.";
-    if (/(terkunci|blokir|salah sandi|gagal login)/.test(lower)) return "Jika akun terkunci/gagal login: pastikan NIK/email dan kata sandi benar, lalu coba lagi. Bila tetap terkunci, minta admin perusahaan/super admin untuk membuka/reset akses.";
-    if (/(daftar|registrasi|persetujuan)/.test(lower)) return "Untuk pendaftaran petugas baru: akun perlu verifikasi dan persetujuan Admin Perusahaan sebelum aktif. Jika sudah mendaftar, konfirmasi ke admin perusahaan Anda.";
-    if (/(perangkat|device|hp|imei)/.test(lower)) return "Sesi menerapkan ikatan satu perangkat aktif. Jika ganti perangkat, minta admin perusahaan/super admin melakukan reset perangkat/akses.";
-    return "Baik, saya catat kendalanya. Untuk bantuan lebih lanjut, hubungi admin perusahaan/super admin Anda agar akun bisa dicek dan direset dengan aman.";
+  const balasanCadanganLokal = (teks: string): string => {
+    const lower = teks.toLowerCase();
+    if (/(lupa|reset|sandi|password|kata sandi)/.test(lower)) return t("akun.csLupaSandi");
+    if (/(otp|kode|verifikasi)/.test(lower)) return t("akun.csOtp");
+    if (/(terkunci|blokir|salah sandi|gagal login)/.test(lower)) return t("akun.csTerkunci");
+    if (/(daftar|registrasi|persetujuan)/.test(lower)) return t("akun.csDaftar");
+    if (/(perangkat|device|hp|imei)/.test(lower)) return t("akun.csPerangkat");
+    return t("akun.csUmum");
   };
 
   /**
@@ -136,8 +139,8 @@ export default function LoginPage() {
    * dipakai memperluas kewenangan asisten.
    */
   const sendCsChat = async () => {
-    const t = csInput.trim();
-    if (!t || csSending) return;
+    const pesan = csInput.trim();
+    if (!pesan || csSending) return;
 
     // Riwayat diambil SEBELUM pesan ini ditambahkan, supaya pertanyaan
     // sekarang tidak terkirim dua kali (server menaruhnya sendiri di akhir).
@@ -146,17 +149,17 @@ export default function LoginPage() {
       isi: m.text,
     }));
 
-    setCsMessages((m) => [...m, { from: "user", text: t }]);
+    setCsMessages((m) => [...m, { from: "user", text: pesan }]);
     setCsInput("");
     setCsSending(true);
     try {
       const res = await apiFetch<{ balasan?: string }>("/api/cs/publik/pesan", {
         method: "POST",
-        body: JSON.stringify({ pesan: t, riwayat }),
+        body: JSON.stringify({ pesan, riwayat }),
       });
       setCsMessages((m) => [
         ...m,
-        { from: "ai", text: res.balasan || balasanCadanganLokal(t) },
+        { from: "ai", text: res.balasan || balasanCadanganLokal(pesan) },
       ]);
     } catch (error) {
       // Batas laju dijawab apa adanya: itu pesan yang perlu dibaca pengguna.
@@ -165,7 +168,7 @@ export default function LoginPage() {
       const pesanGalat =
         error instanceof ApiError && error.status === 429
           ? error.message
-          : balasanCadanganLokal(t);
+          : balasanCadanganLokal(pesan);
       setCsMessages((m) => [...m, { from: "ai", text: pesanGalat }]);
     } finally {
       setCsSending(false);
@@ -310,11 +313,11 @@ export default function LoginPage() {
     event.preventDefault();
     setError(null);
     if (claimPassword.length < 8) {
-      setError("Kata sandi Admin minimal 8 karakter.");
+      setError(t("akun.sandiAdminMin"));
       return;
     }
     if (claimPassword !== claimConfirm) {
-      setError("Konfirmasi kata sandi tidak cocok.");
+      setError(t("akun.konfirmasiTidakCocok"));
       return;
     }
     setLoading(true);
@@ -330,7 +333,7 @@ export default function LoginPage() {
       await loginWithToken(res.token);
       navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengklaim akun Admin.");
+      setError(err instanceof Error ? err.message : t("akun.gagalKlaim"));
     } finally {
       setLoading(false);
     }
@@ -340,15 +343,15 @@ export default function LoginPage() {
     setError(null);
     try {
       const savedIdentifier = window.localStorage.getItem("cakra-guard.biometric-identifier");
-      if (!savedIdentifier) throw new Error("Login biometrik belum diaktifkan. Masuk dengan kata sandi sekali terlebih dahulu.");
-      await BiometricAuth.authenticate({ reason: "Verifikasi untuk masuk ke Cakra Guard", androidTitle: "Login Cakra Guard", androidSubtitle: "Gunakan sidik jari atau biometrik perangkat", allowDeviceCredential: false, androidConfirmationRequired: true });
+      if (!savedIdentifier) throw new Error(t("akun.bioBelumAktif"));
+      await BiometricAuth.authenticate({ reason: t("akun.bioAlasan"), androidTitle: t("akun.bioJudulAndroid"), androidSubtitle: t("akun.bioSubAndroid"), allowDeviceCredential: false, androidConfirmationRequired: true });
       const savedPassword = window.localStorage.getItem("cakra-guard.biometric-secret");
-      if (!savedPassword) throw new Error("Data login biometrik belum tersedia. Silakan login dengan kata sandi.");
+      if (!savedPassword) throw new Error(t("akun.bioDataKosong"));
       const res = await apiFetch<{ token: string }>("/api/auth/login", { method: "POST", body: JSON.stringify({ identifier: savedIdentifier, password: savedPassword, deviceFingerprint, deviceModel }) });
       await loginWithToken(res.token);
       navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Verifikasi biometrik gagal.");
+      setError(err instanceof Error ? err.message : t("akun.bioGagal"));
     }
   };
 
@@ -360,7 +363,7 @@ export default function LoginPage() {
       await loginWithToken(res.token);
       navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login trial gagal.");
+      setError(err instanceof Error ? err.message : t("akun.trialGagal"));
     } finally {
       setLoading(false);
     }
@@ -388,7 +391,7 @@ export default function LoginPage() {
       }
       navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal masuk ke sistem.");
+      setError(err instanceof Error ? err.message : t("akun.gagalMasuk"));
     } finally {
       setLoading(false);
     }
@@ -404,7 +407,7 @@ export default function LoginPage() {
     event?.preventDefault();
     const clean = otpEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-      setOtpError("Masukkan alamat email yang valid.");
+      setOtpError(t("akun.emailTidakValid"));
       return;
     }
     setOtpBusy(true);
@@ -427,11 +430,11 @@ export default function LoginPage() {
       setOtpDevCode(result.devCode ?? null);
       setOtpNotice(
         result.devCode
-          ? "Mode uji lokal: kode OTP ditampilkan di bawah."
-          : result.message || "Kode OTP telah dikirim ke email Anda.",
+          ? t("akun.otpModeUji")
+          : result.message || t("akun.otpTerkirim"),
       );
     } catch (err) {
-      setOtpError(err instanceof Error ? err.message : "Gagal mengirim OTP.");
+      setOtpError(err instanceof Error ? err.message : t("akun.otpGagalKirim"));
     } finally {
       setOtpBusy(false);
     }
@@ -454,7 +457,7 @@ export default function LoginPage() {
       await loginWithToken(result.token, result.refreshToken);
       navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
-      setOtpError(err instanceof Error ? err.message : "Kode OTP tidak valid.");
+      setOtpError(err instanceof Error ? err.message : t("akun.otpTidakValid"));
       setOtpDigits(Array(6).fill(""));
       otpInputsRef.current[0]?.focus();
     } finally {
@@ -525,7 +528,7 @@ export default function LoginPage() {
         }
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Kamera tidak dapat dibuka. Izinkan akses kamera.");
+      setError(err instanceof Error ? err.message : t("akun.kameraGagal"));
     }
   };
 
@@ -550,10 +553,10 @@ export default function LoginPage() {
       const formData = new FormData();
       formData.append("photos", blob, "face-enrollment.jpg");
       const uploaded = await apiFetch<{ url: string }>("/api/public/face-enrollment", { method: "POST", body: formData });
-      if (!uploaded.url) throw new Error("Scan wajah gagal diunggah.");
+      if (!uploaded.url) throw new Error(t("akun.scanGagalUnggah"));
       setFaceEnrollmentUrl(uploaded.url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Scan wajah gagal. Izinkan akses kamera.");
+      setError(err instanceof Error ? err.message : t("akun.scanGagal"));
     } finally {
       setFaceScanning(false);
     }
@@ -589,7 +592,7 @@ export default function LoginPage() {
       setFaceEnrollmentUrl(null);
       setMode("login");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Registrasi gagal.");
+      setError(err instanceof Error ? err.message : t("akun.registrasiGagal"));
     } finally {
       setLoading(false);
     }
@@ -628,7 +631,7 @@ export default function LoginPage() {
       setMode("login");
       setSuccessMsg(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Registrasi perusahaan gagal.");
+      setError(err instanceof Error ? err.message : t("akun.registrasiPerusahaanGagal"));
     } finally {
       setLoading(false);
     }
@@ -648,23 +651,23 @@ export default function LoginPage() {
         IS_ANDROID_BUILD
           ? "Cakra Guard"
           : mode === "claim"
-            ? "Aktivasi awal Super Admin"
+            ? t("akun.judulKlaim")
             : mode === "company"
-              ? "Daftarkan perusahaan Anda"
+              ? t("akun.judulPerusahaan")
               : mode === "register"
-              ? "Registrasi petugas baru"
-              : "Selamat datang kembali."
+              ? t("akun.judulRegistrasi")
+              : t("login.selamatDatang")
       }
       subtitle={
         IS_ANDROID_BUILD
-          ? "Sistem Patroli & Pengamanan"
+          ? t("login.sistemPatroli")
           : mode === "claim"
-            ? `Tetapkan kata sandi pertama untuk akun ${adminEmail} guna mengamankan portal multi-tenant.`
+            ? t("akun.subKlaim", { email: adminEmail })
             : mode === "company"
-              ? "Coba gratis selama masa trial. Setelah trial berakhir, perpanjang langganan dari menu Langganan."
+              ? t("akun.subPerusahaan")
               : mode === "register"
-              ? "Pengajuan akun petugas memerlukan verifikasi dan persetujuan Admin Perusahaan sebelum aktif."
-              : "Gunakan NIK atau email terdaftar. Sesi menerapkan ikatan satu perangkat aktif."
+              ? t("akun.subRegistrasi")
+              : t("akun.subMasuk")
       }
       join={
         IS_ANDROID_BUILD ? (
@@ -679,45 +682,45 @@ export default function LoginPage() {
               <span className="lp-login-cs-icon" aria-hidden="true">
                 <Headset />
               </span>
-              Bantuan CS
+              {t("login.bantuanCs")}
             </button>
             {csOpen ? (
               <div
                 className="lp-login-cs-chat is-layar"
                 role="dialog"
                 aria-modal="true"
-                aria-label="Bantuan CS Cakra Guard"
+                aria-label={t("akun.csDialog")}
               >
                 <div className="lp-login-cs-chat-head">
                   <button
                     type="button"
                     className="lp-login-cs-kembali"
                     onClick={() => setCsOpen(false)}
-                    aria-label="Kembali ke layar masuk"
+                    aria-label={t("akun.csKembali")}
                   >
                     <ArrowLeft aria-hidden="true" />
                   </button>
                   <span className="lp-login-cs-chat-dot" aria-hidden="true" />
-                  <strong>Asisten Cakra Guard</strong>
-                  <span className="lp-login-cs-chat-tag">AI aktif</span>
+                  <strong>{t("akun.csAsisten")}</strong>
+                  <span className="lp-login-cs-chat-tag">{t("akun.csAiAktif")}</span>
                 </div>
                 <div
                   className="lp-login-cs-chat-body"
                   ref={csBodyRef}
                   role="log"
                   aria-live="polite"
-                  aria-label="Riwayat percakapan bantuan"
+                  aria-label={t("akun.csRiwayat")}
                 >
                   {csMessages.map((m, i) => (
                     <div key={i} className={m.from === "user" ? "lp-login-cs-msg is-user" : "lp-login-cs-msg is-ai"}>
-                      <span className="lp-login-cs-msg-name">{m.from === "user" ? "Anda" : "AI"}</span>
+                      <span className="lp-login-cs-msg-name">{m.from === "user" ? t("akun.csAnda") : "AI"}</span>
                       <p>{m.text}</p>
                     </div>
                   ))}
                   {csSending ? (
                     <div className="lp-login-cs-msg is-ai">
                       <span className="lp-login-cs-msg-name">AI</span>
-                      <p>Sedang mengetik...</p>
+                      <p>{t("akun.csMengetik")}</p>
                     </div>
                   ) : null}
                 </div>
@@ -729,33 +732,33 @@ export default function LoginPage() {
                     disabled={csSending}
                     onChange={(e) => setCsInput(e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void sendCsChat(); } }}
-                    placeholder="Ketik kendala login Anda..."
-                    aria-label="Ketik kendala login"
+                    placeholder={t("akun.csPlaceholder")}
+                    aria-label={t("akun.csKetikLabel")}
                   />
                   <button
                     type="button"
                     onClick={() => void sendCsChat()}
                     disabled={csSending || !csInput.trim()}
-                    aria-label={csSending ? "Mengirim pertanyaan" : "Kirim"}
+                    aria-label={csSending ? t("akun.csMengirim") : t("akun.csKirim")}
                   >
                     <ArrowRight aria-hidden="true" />
                   </button>
                 </div>
-                <p className="lp-login-cs-chat-note">Untuk reset akses/verifikasi akun, admin perusahaan/super admin tetap diperlukan.</p>
+                <p className="lp-login-cs-chat-note">{t("akun.csCatatan")}</p>
               </div>
             ) : null}
           </div>
         ) : IS_NATIVE_APP ? null : (
           <Link to="/" className="lp-login-back">
             <ArrowLeft aria-hidden="true" />
-            Kembali ke Beranda
+            {t("akun.kembaliBeranda")}
           </Link>
         )
       }
       footer={
         IS_ANDROID_BUILD
           ? APP_VERSION_LABEL
-          : "Catatan keamanan: token sesi disimpan di memori aplikasi dan seluruh perubahan penting tercatat di log aktivitas."
+          : t("akun.catatanKeamanan")
       }
     >
       <>
@@ -767,7 +770,7 @@ export default function LoginPage() {
                 className={mode === "claim" ? "active" : ""}
                 onClick={() => switchMode("claim")}
               >
-                Aktivasi Admin
+                {t("akun.tabAktivasiAdmin")}
               </button>
             ) : null}
             <button
@@ -775,22 +778,22 @@ export default function LoginPage() {
               className={mode === "login" ? "active" : ""}
               onClick={() => switchMode("login")}
             >
-              Masuk
+              {t("login.tabMasuk")}
             </button>
-            <button type="button" className={trialOpen ? "active" : ""} onClick={() => { setTrialOpen((value) => !value); if (mode !== "login") switchMode("login"); }}>Trial</button>
+            <button type="button" className={trialOpen ? "active" : ""} onClick={() => { setTrialOpen((value) => !value); if (mode !== "login") switchMode("login"); }}>{t("akun.tabTrial")}</button>
             <button
               type="button"
               className={mode === "register" ? "active" : ""}
               onClick={() => { setTrialOpen(false); switchMode("register"); }}
             >
-              Daftar Baru
+              {t("login.daftarBaru")}
             </button>
             <button
               type="button"
               className={mode === "company" ? "active" : ""}
               onClick={() => { setTrialOpen(false); switchMode("company"); }}
             >
-              Daftar Perusahaan
+              {t("login.daftarPerusahaan")}
             </button>
           </div>
         ) : null}
@@ -807,13 +810,13 @@ export default function LoginPage() {
           </div>
         ) : null}
 
-        {trialOpen ? <div className="lp-trial-panel"><button type="button" className="lp-trial-back" onClick={() => { setTrialOpen(false); setError(null); setSuccessMsg(null); }}><ArrowLeft aria-hidden="true" />Kembali ke Masuk</button><strong>Coba akses berdasarkan peran</strong><p>Mode simulasi tanpa kata sandi. Tidak untuk data produksi.</p>{TRIAL_ACCOUNTS.map((account) => <button type="button" key={account.email} onClick={() => void handleTrialLogin(account.email)} disabled={loading}><span>{account.email}</span><small>{account.label}</small></button>)}</div> : null}
+        {trialOpen ? <div className="lp-trial-panel"><button type="button" className="lp-trial-back" onClick={() => { setTrialOpen(false); setError(null); setSuccessMsg(null); }}><ArrowLeft aria-hidden="true" />{t("akun.kembaliMasuk")}</button><strong>{t("akun.trialJudul")}</strong><p>{t("akun.trialSub")}</p>{TRIAL_ACCOUNTS.map((account) => <button type="button" key={account.email} onClick={() => void handleTrialLogin(account.email)} disabled={loading}><span>{account.email}</span><small>{account.labelKey ? t(account.labelKey) : account.label}</small></button>)}</div> : null}
 
         {mode === "claim" ? (
           <form onSubmit={handleClaimAdmin}>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-claim-email">
-                Akun Super Admin
+                {t("akun.akunSuperAdmin")}
               </label>
               <div className="lp-login-field">
                 <FieldIcon name="mail" className="lp-login-icon" />
@@ -828,7 +831,7 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-claim-password">
-                Kata sandi baru, minimal 8 karakter
+                {t("akun.sandiBaruMin")}
               </label>
               <div className="lp-login-field">
                 <FieldIcon name="lock" className="lp-login-icon" />
@@ -839,7 +842,7 @@ export default function LoginPage() {
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  placeholder="Masukkan kata sandi aman"
+                  placeholder={t("akun.sandiAmanPh")}
                   value={claimPassword}
                   onChange={(event) => setClaimPassword(event.target.value)}
                 />
@@ -847,7 +850,7 @@ export default function LoginPage() {
                   type="button"
                   className="lp-login-eye"
                   aria-label={
-                    showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"
+                    showPassword ? t("login.sembunyikanSandi") : t("login.tampilkanSandi")
                   }
                   onClick={() => setShowPassword((value) => !value)}
                 >
@@ -857,7 +860,7 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-claim-confirm">
-                Ulangi kata sandi
+                {t("akun.ulangiSandi")}
               </label>
               <div className="lp-login-field">
                 <FieldIcon name="lock" className="lp-login-icon" />
@@ -868,7 +871,7 @@ export default function LoginPage() {
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  placeholder="Konfirmasi kata sandi"
+                  placeholder={t("akun.konfirmasiSandiPh")}
                   value={claimConfirm}
                   onChange={(event) => setClaimConfirm(event.target.value)}
                 />
@@ -876,18 +879,18 @@ export default function LoginPage() {
             </div>
             <button type="submit" className="lp-login-submit lp-login-rise" disabled={loading}>
               <KeyRound aria-hidden="true" />
-              <span>{loading ? "Mengaktifkan..." : "Klaim akun & masuk dashboard"}</span>
+              <span>{loading ? t("akun.mengaktifkan") : t("akun.klaimMasuk")}</span>
             </button>
           </form>
         ) : null}
 
         {mode === "login" && !trialOpen ? (
           <>
-          {IS_ANDROID_BUILD ? <div className="lp-login-method-toggle" role="tablist" aria-label="Metode login"><button type="button" className={loginMethod === "password" ? "active" : ""} onClick={() => switchLoginMethod("password")}><KeyRound /> Password</button><button type="button" className={loginMethod === "fingerprint" ? "active" : ""} onClick={() => switchLoginMethod("fingerprint")}><Fingerprint /> Fingerprint</button><button type="button" className={loginMethod === "otp" ? "active" : ""} onClick={() => switchLoginMethod("otp")}><Mail /> Email OTP</button></div> : null}
+          {IS_ANDROID_BUILD ? <div className="lp-login-method-toggle" role="tablist" aria-label={t("login.metode")}><button type="button" className={loginMethod === "password" ? "active" : ""} onClick={() => switchLoginMethod("password")}><KeyRound /> {t("login.password")}</button><button type="button" className={loginMethod === "fingerprint" ? "active" : ""} onClick={() => switchLoginMethod("fingerprint")}><Fingerprint /> {t("login.fingerprint")}</button><button type="button" className={loginMethod === "otp" ? "active" : ""} onClick={() => switchLoginMethod("otp")}><Mail /> {t("login.emailOtp")}</button></div> : null}
           {loginMethod === "password" ? <form onSubmit={handleLogin}>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-login-identifier">
-                Email atau NIK
+                {t("login.emailNik")}
               </label>
               <div className="lp-login-field">
                 <FieldIcon name="mail" className="lp-login-icon" />
@@ -899,7 +902,7 @@ export default function LoginPage() {
                   placeholder={
                     IS_ANDROID_BUILD
                       ? "admin@aplikasipatroli.id"
-                      : "admin@aplikasipatroli.id atau 16 digit NIK"
+                      : t("akun.identifierPh")
                   }
                   value={identifier}
                   onChange={(event) => setIdentifier(event.target.value)}
@@ -908,7 +911,7 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-login-password">
-                Kata sandi
+                {t("login.kataSandi")}
               </label>
               <div className="lp-login-field">
                 <FieldIcon name="lock" className="lp-login-icon" />
@@ -918,7 +921,7 @@ export default function LoginPage() {
                   type={showPassword ? "text" : "password"}
                   required
                   autoComplete="current-password"
-                  placeholder={IS_ANDROID_BUILD ? "••••••••" : "Masukkan kata sandi"}
+                  placeholder={IS_ANDROID_BUILD ? "••••••••" : t("akun.sandiPh")}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                 />
@@ -926,7 +929,7 @@ export default function LoginPage() {
                   type="button"
                   className="lp-login-eye"
                   aria-label={
-                    showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"
+                    showPassword ? t("login.sembunyikanSandi") : t("login.tampilkanSandi")
                   }
                   onClick={() => setShowPassword((value) => !value)}
                 >
@@ -944,7 +947,7 @@ export default function LoginPage() {
                     aria-expanded={forgotOpen}
                     onClick={() => setForgotOpen((value) => !value)}
                   >
-                    Lupa kata sandi?
+                    {t("login.lupaSandi")}
                   </button>
                   <span aria-hidden="true">·</span>
                   <button
@@ -952,7 +955,7 @@ export default function LoginPage() {
                     className="lp-login-register-link"
                     onClick={() => switchMode("register")}
                   >
-                    Daftar Baru
+                    {t("login.daftarBaru")}
                   </button>
                   <span aria-hidden="true">·</span>
                   <button
@@ -960,12 +963,12 @@ export default function LoginPage() {
                     className="lp-login-register-link"
                     onClick={() => switchMode("company")}
                   >
-                    Daftar Perusahaan
+                    {t("login.daftarPerusahaan")}
                   </button>
                 </div>
                 {forgotOpen ? (
                   <div className="lp-login-alert lp-login-alert-success lp-login-rise" role="status">
-                    Hubungi admin perusahaan atau super admin untuk mendapatkan kata sandi baru.
+                    {t("login.lupaSandiInfo")}
                   </div>
                 ) : null}
               </>
@@ -976,24 +979,23 @@ export default function LoginPage() {
                 <Smartphone aria-hidden="true" />
                 <code>{deviceFingerprint}</code>
               </span>
-              <span>Ikatan perangkat aktif</span>
+              <span>{t("login.ikatanPerangkat")}</span>
             </div>
 
             <button type="submit" className="lp-login-submit lp-login-rise" disabled={loading}>
               <ShieldCheck aria-hidden="true" />
-              <span>{loading ? "Memverifikasi..." : "Masuk ke sistem"}</span>
+              <span>{loading ? t("login.memverifikasi") : t("login.masuk")}</span>
             </button>
 
-          </form> : loginMethod === "fingerprint" ? <div className="lp-login-fingerprint-panel"><Fingerprint /><strong>Login biometrik</strong><p>Gunakan fingerprint atau biometrik perangkat untuk masuk.</p><button type="button" className="lp-login-submit" onClick={() => void handleBiometricLogin()} disabled={loading}>{loading ? "Memverifikasi..." : "Verifikasi Fingerprint"}</button></div> : (
+          </form> : loginMethod === "fingerprint" ? <div className="lp-login-fingerprint-panel"><Fingerprint /><strong>{t("login.bioJudul")}</strong><p>{t("login.bioSub")}</p><button type="button" className="lp-login-submit" onClick={() => void handleBiometricLogin()} disabled={loading}>{loading ? t("login.memverifikasi") : t("login.verifikasiSidik")}</button></div> : (
             <div className="lp-otp-form">
               {otpStep === "email" ? (
                 <form onSubmit={handleRequestOtp} className="lp-otp-form">
                   <p className="lp-otp-sub">
-                    Masuk dengan email yang terdaftar saat pendaftaran akun.
-                    Kami akan mengirim kode verifikasi 6 digit.
+                    {t("login.otpSub")}
                   </p>
                   <label className="lp-otp-label" htmlFor="lp-otp-email">
-                    Email terdaftar
+                    {t("login.emailTerdaftar")}
                   </label>
                   <div className="lp-otp-input-wrap">
                     <Mail className="lp-otp-input-icon" aria-hidden="true" />
@@ -1017,21 +1019,20 @@ export default function LoginPage() {
                   ) : null}
                   <button type="submit" className="lp-otp-primary" disabled={otpBusy}>
                     {otpBusy ? <Loader2 className="lp-otp-spin" aria-hidden="true" /> : null}
-                    {otpBusy ? "Mengirim OTP…" : "Kirim OTP"}
+                    {otpBusy ? t("login.mengirimOtp") : t("login.kirimOtp")}
                   </button>
                   <p className="lp-otp-hint">
-                    <ShieldCheck aria-hidden="true" /> Kode berlaku 5 menit dan hanya
-                    dapat dipakai sekali.
+                    <ShieldCheck aria-hidden="true" /> {t("login.otpBerlaku")}
                   </p>
                   {IS_ANDROID_BUILD ? (
                     <div className="lp-login-links lp-login-rise" style={{ marginTop: 12 }}>
-                      <span>Belum punya akun?</span>
+                      <span>{t("login.belumPunyaAkun")}</span>
                       <button
                         type="button"
                         className="lp-login-register-link"
                         onClick={() => switchMode("register")}
                       >
-                        Daftar Baru
+                        {t("login.daftarBaru")}
                       </button>
                       <span aria-hidden="true">·</span>
                       <button
@@ -1039,7 +1040,7 @@ export default function LoginPage() {
                         className="lp-login-register-link"
                         onClick={() => switchMode("company")}
                       >
-                        Daftar Perusahaan
+                        {t("login.daftarPerusahaan")}
                       </button>
                     </div>
                   ) : null}
@@ -1056,13 +1057,13 @@ export default function LoginPage() {
                       setOtpDevCode(null);
                     }}
                   >
-                    <ArrowLeft aria-hidden="true" /> Ubah email
+                    <ArrowLeft aria-hidden="true" /> {t("akun.otpUbahEmail")}
                   </button>
                   <p className="lp-otp-sub">
-                    Kode dikirim ke <strong>{otpEmail}</strong>
+                    {t("akun.otpDikirimKe")} <strong>{otpEmail}</strong>
                   </p>
 
-                  <div className="lp-otp-digits" role="group" aria-label="Kode OTP 6 digit">
+                  <div className="lp-otp-digits" role="group" aria-label={t("akun.otpGrupLabel")}>
                     {otpDigits.map((digit, index) => (
                       <input
                         key={index}
@@ -1080,14 +1081,14 @@ export default function LoginPage() {
                           event.preventDefault();
                           handleOtpDigitChange(index, event.clipboardData.getData("text"));
                         }}
-                        aria-label={`Digit ${index + 1}`}
+                        aria-label={t("akun.otpDigit", { n: index + 1 })}
                         disabled={otpBusy}
                       />
                     ))}
                   </div>
 
                   <div className="lp-otp-meta">
-                    <span>Berlaku {formatOtpCountdown(otpExpiresIn)}</span>
+                    <span>{t("akun.otpBerlaku", { waktu: formatOtpCountdown(otpExpiresIn) })}</span>
                     <button
                       type="button"
                       className="lp-otp-resend"
@@ -1095,13 +1096,13 @@ export default function LoginPage() {
                       disabled={otpBusy || otpResendIn > 0}
                     >
                       <RotateCcw aria-hidden="true" />
-                      {otpResendIn > 0 ? `Kirim ulang (${otpResendIn}s)` : "Kirim ulang OTP"}
+                      {otpResendIn > 0 ? t("akun.otpKirimUlangDetik", { detik: otpResendIn }) : t("akun.otpKirimUlang")}
                     </button>
                   </div>
 
                   {otpDevCode ? (
                     <p className="lp-otp-dev" role="status">
-                      Mode uji lokal · kode: <strong>{otpDevCode}</strong>
+                      {t("akun.otpModeUjiKode")} <strong>{otpDevCode}</strong>
                     </p>
                   ) : null}
                   {otpNotice && !otpDevCode ? (
@@ -1122,7 +1123,7 @@ export default function LoginPage() {
                     onClick={() => void handleVerifyOtp(otpDigits.join(""))}
                   >
                     {otpBusy ? <Loader2 className="lp-otp-spin" aria-hidden="true" /> : null}
-                    {otpBusy ? "Memverifikasi…" : "Verifikasi & Masuk"}
+                    {otpBusy ? t("akun.otpMemverifikasi") : t("akun.otpVerifikasiMasuk")}
                   </button>
                 </div>
               )}
@@ -1135,7 +1136,7 @@ export default function LoginPage() {
           <form onSubmit={handleRegisterCompany}>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-co-name">
-                Nama perusahaan
+                {t("akun.namaPerusahaan")}
               </label>
               <div className="lp-login-field">
                 <input
@@ -1145,14 +1146,14 @@ export default function LoginPage() {
                   onChange={(event) => setCoName(event.target.value)}
                   required
                   minLength={3}
-                  placeholder="PT Keamanan Sejahtera"
+                  placeholder={t("akun.namaPerusahaanPh")}
                 />
               </div>
             </div>
             <div className="lp-login-grid-2">
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-co-site">
-                Nama site pertama
+                {t("akun.namaSitePertama")}
               </label>
               <div className="lp-login-field">
                 <input
@@ -1160,13 +1161,13 @@ export default function LoginPage() {
                   className="lp-login-input"
                   value={coSite}
                   onChange={(event) => setCoSite(event.target.value)}
-                  placeholder="Kantor Pusat"
+                  placeholder={t("akun.namaSitePh")}
                 />
               </div>
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-co-phone">
-                No. HP / WhatsApp
+                {t("akun.noHp")}
               </label>
               <div className="lp-login-field">
                 <input
@@ -1181,7 +1182,7 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-co-address">
-                Alamat site
+                {t("akun.alamatSite")}
               </label>
               <div className="lp-login-field">
                 <input
@@ -1195,7 +1196,7 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-co-owner">
-                Nama pemilik / penanggung jawab
+                {t("akun.namaPemilik")}
               </label>
               <div className="lp-login-field">
                 <input
@@ -1205,13 +1206,13 @@ export default function LoginPage() {
                   onChange={(event) => setCoOwner(event.target.value)}
                   required
                   minLength={3}
-                  placeholder="Nama lengkap"
+                  placeholder={t("akun.namaLengkap")}
                 />
               </div>
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-co-email">
-                Email (untuk masuk)
+                {t("akun.emailMasuk")}
               </label>
               <div className="lp-login-field">
                 <input
@@ -1227,7 +1228,7 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-co-password">
-                Kata sandi, minimal 8 karakter
+                {t("akun.sandiMin")}
               </label>
               <div className="lp-login-field">
                 <input
@@ -1239,25 +1240,24 @@ export default function LoginPage() {
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  placeholder="Minimal 8 karakter"
+                  placeholder={t("akun.min8Ph")}
                 />
               </div>
             </div>
             <label className="lp-login-consent lp-login-rise">
               <input type="checkbox" checked={coAgree} onChange={(event) => setCoAgree(event.target.checked)} />
               <span>
-                Saya setuju aplikasi dipakai dengan sistem langganan: gratis selama masa trial, lalu dibayar per
-                petugas per bulan. Aplikasi terkunci otomatis bila langganan tidak diperpanjang.
+                {t("akun.setujuLangganan")}
               </span>
             </label>
             <button type="submit" className="lp-login-submit lp-login-rise" disabled={loading || !coAgree}>
               <Building2 aria-hidden="true" />
-              <span>{loading ? "Mendaftarkan..." : "Daftar & Mulai Trial"}</span>
+              <span>{loading ? t("akun.mendaftarkan") : t("akun.daftarMulaiTrial")}</span>
             </button>
             <div className="lp-login-links lp-login-rise" style={{ marginTop: 12 }}>
-              <span>Sudah punya akun?</span>
+              <span>{t("akun.sudahPunyaAkun")}</span>
               <button type="button" className="lp-login-register-link" onClick={() => switchMode("login")}>
-                Masuk
+                {t("akun.masuk")}
               </button>
             </div>
           </form>
@@ -1268,7 +1268,7 @@ export default function LoginPage() {
             <div className="lp-login-grid-2">
               <div className="lp-login-field-group lp-login-rise">
                 <label className="lp-login-label" htmlFor="lp-reg-company">
-                  Perusahaan
+                  {t("akun.perusahaan")}
                 </label>
                 <div className="lp-login-field">
                   <select
@@ -1297,7 +1297,7 @@ export default function LoginPage() {
               </div>
               <div className="lp-login-field-group lp-login-rise">
                 <label className="lp-login-label" htmlFor="lp-reg-site">
-                  Site penugasan
+                  {t("akun.sitePenugasan")}
                 </label>
                 <div className="lp-login-field">
                   <select
@@ -1320,7 +1320,7 @@ export default function LoginPage() {
             <div className="lp-login-grid-2">
               <div className="lp-login-field-group lp-login-rise">
                 <label className="lp-login-label" htmlFor="lp-reg-nik">
-                  NIK, 16 digit
+                  {t("akun.nik16")}
                 </label>
                 <div className="lp-login-field">
                   <input
@@ -1335,7 +1335,7 @@ export default function LoginPage() {
               </div>
               <div className="lp-login-field-group lp-login-rise">
                 <label className="lp-login-label" htmlFor="lp-reg-phone">
-                  No. HP / WhatsApp
+                  {t("akun.noHp")}
                 </label>
                 <div className="lp-login-field">
                   <input
@@ -1350,14 +1350,14 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-reg-name">
-                Nama lengkap
+                {t("akun.namaLengkap")}
               </label>
               <div className="lp-login-field">
                 <input
                   id="lp-reg-name"
                   className="lp-login-input"
                   required
-                  placeholder="Nama sesuai KTP"
+                  placeholder={t("akun.namaKtpPh")}
                   value={regName}
                   onChange={(event) => setRegName(event.target.value)}
                 />
@@ -1365,7 +1365,7 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-reg-email">
-                Email
+                {t("akun.email")}
               </label>
               <div className="lp-login-field">
                 <FieldIcon name="mail" className="lp-login-icon" />
@@ -1382,7 +1382,7 @@ export default function LoginPage() {
             </div>
             <div className="lp-login-field-group lp-login-rise">
               <label className="lp-login-label" htmlFor="lp-reg-password">
-                Kata sandi, minimal 8 karakter
+                {t("akun.sandiMin")}
               </label>
               <div className="lp-login-field">
                 <FieldIcon name="lock" className="lp-login-icon" />
@@ -1393,7 +1393,7 @@ export default function LoginPage() {
                   required
                   minLength={8}
                   autoComplete="new-password"
-                  placeholder="Minimal 8 karakter"
+                  placeholder={t("akun.min8Ph")}
                   value={regPassword}
                   onChange={(event) => setRegPassword(event.target.value)}
                 />
@@ -1401,7 +1401,7 @@ export default function LoginPage() {
                   type="button"
                   className="lp-login-eye"
                   aria-label={
-                    showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"
+                    showPassword ? t("login.sembunyikanSandi") : t("login.tampilkanSandi")
                   }
                   onClick={() => setShowPassword((value) => !value)}
                 >
@@ -1412,8 +1412,8 @@ export default function LoginPage() {
             <div className={`lp-face-enrollment ${faceCameraOpen ? "is-open" : ""}`}>
               {faceCameraOpen ? <>
                 <div className="lp-face-camera-frame"><video ref={faceVideoRef} autoPlay muted playsInline /><span className="lp-face-camera-guide" /></div>
-                <div className="lp-face-camera-actions"><span>{faceScanning ? "Mendeteksi wajah..." : "Posisikan satu wajah di dalam bingkai"}</span><button type="button" onClick={() => void scanRegistrationFace()} disabled={faceScanning}>{faceScanning ? "Memindai..." : "Ambil & Scan"}</button><button type="button" className="lp-face-camera-cancel" onClick={closeFaceCamera}>Tutup</button></div>
-              </> : <button type="button" className="lp-login-server-toggle lp-login-rise" onClick={() => void openFaceCamera()} disabled={faceScanning}><ShieldCheck aria-hidden="true" /><span>{faceEnrollmentUrl ? "Scan wajah berhasil ✓ · Ulangi" : "Buka kamera untuk scan wajah"}</span></button>}
+                <div className="lp-face-camera-actions"><span>{faceScanning ? t("akun.mendeteksiWajah") : t("akun.posisikanWajah")}</span><button type="button" onClick={() => void scanRegistrationFace()} disabled={faceScanning}>{faceScanning ? t("akun.memindai") : t("akun.ambilScan")}</button><button type="button" className="lp-face-camera-cancel" onClick={closeFaceCamera}>{t("akun.tutup")}</button></div>
+              </> : <button type="button" className="lp-login-server-toggle lp-login-rise" onClick={() => void openFaceCamera()} disabled={faceScanning}><ShieldCheck aria-hidden="true" /><span>{faceEnrollmentUrl ? t("akun.scanBerhasil") : t("akun.bukaKamera")}</span></button>}
             </div>
             <label className="lp-login-consent lp-login-rise">
               <input
@@ -1422,13 +1422,12 @@ export default function LoginPage() {
                 onChange={(event) => setBiometricConsent(event.target.checked)}
               />
               <span>
-                Saya menyetujui pemrosesan data lokasi GPS dan pengenalan wajah
-                untuk absensi dan patroli sesuai kebijakan privasi UU PDP.
+                {t("akun.setujuBiometrik")}
               </span>
             </label>
             <button type="submit" className="lp-login-submit lp-login-rise" disabled={loading || !faceEnrollmentUrl || !biometricConsent}>
               <UserPlus aria-hidden="true" />
-              <span>{loading ? "Mengirim..." : "Ajukan registrasi"}</span>
+              <span>{loading ? t("akun.mengirim") : t("akun.ajukanRegistrasi")}</span>
             </button>
           </form>
         ) : null}

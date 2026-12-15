@@ -34,6 +34,7 @@ import { useHeartbeat } from "@/lib/use-heartbeat";
 import { PatrolRoundCenter } from "@/components/patrol/patrol-round-center";
 import { useSosAlarmSound } from "@/lib/use-sos-alarm";
 import { useWs } from "@/lib/ws-context";
+import { t as terjemah, localeAktif, useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 function BrandMark() {
   return (
@@ -51,14 +52,14 @@ const ANDROID_TZ: Record<IndonesiaTimezone, string> = {
 
 function dashboardGreeting(date: Date) {
   const hour = date.getHours();
-  if (hour >= 5 && hour < 11) return "Selamat Pagi";
-  if (hour >= 11 && hour < 15) return "Selamat Siang";
-  if (hour >= 15 && hour < 18) return "Selamat Sore";
-  return "Selamat Malam";
+  if (hour >= 5 && hour < 11) return terjemah("salam.pagi");
+  if (hour >= 11 && hour < 15) return terjemah("salam.siang");
+  if (hour >= 15 && hour < 18) return terjemah("salam.sore");
+  return terjemah("salam.malam");
 }
 
 function formatHeaderDate(date: Date, tz: IndonesiaTimezone) {
-  return new Intl.DateTimeFormat("id-ID", {
+  return new Intl.DateTimeFormat(localeAktif(), {
     timeZone: ANDROID_TZ[tz],
     day: "2-digit",
     month: "short",
@@ -77,13 +78,15 @@ function formatHeaderClock(date: Date, tz: IndonesiaTimezone) {
 }
 
 const ANDROID_TABS = [
-  { to: "/dashboard", label: "Peta", icon: MapIcon },
-  { to: "/dashboard/beranda", label: "Beranda", icon: LayoutGrid },
-  { to: "/dashboard/chat", label: "Chat", icon: MessageSquare },
-  { to: "/dashboard/profile", label: "Profil", icon: User },
+  { to: "/dashboard", label: "Peta", kunci: "tab.peta", icon: MapIcon, image: "/gambar/ICONMENU/tab_peta.png" },
+  { to: "/dashboard/beranda", label: "Beranda", kunci: "tab.beranda", icon: LayoutGrid, image: "/gambar/ICONMENU/tab_beranda.png" },
+  { to: "/dashboard/chat", label: "Chat", kunci: "tab.chat", icon: MessageSquare, image: "/gambar/ICONMENU/tab_chat.png" },
+  { to: "/dashboard/profile", label: "Profil", kunci: "tab.profil", icon: User, image: "/gambar/ICONMENU/tab_profil.png" },
 ] as const;
 
 export default function DashboardLayout() {
+  // Berlangganan perubahan bahasa supaya rangka (salam, tanggal, menu bawah) ikut berganti.
+  const { t } = useBahasa();
   const {
     user,
     companies,
@@ -711,10 +714,10 @@ export default function DashboardLayout() {
                 />
                 <div className="lp-android-header-identity">
                   <p className="lp-android-greeting">
-                    {dashboardGreeting(androidNow)}, {user?.full_name?.trim().split(/\s+/)[0] || "Budi"}
+                    {dashboardGreeting(androidNow)}, {user?.full_name?.trim().split(/\s+/)[0] || t("beranda.petugas")}
                   </p>
                   <select
-                    aria-label="Filter site"
+                    aria-label={t("header.filterSite")}
                     className="lp-android-site-select"
                     value={selectedSiteId ?? ""}
                     onChange={(e) => {
@@ -724,7 +727,7 @@ export default function DashboardLayout() {
                       if (found) setTimezone(found.timezone);
                     }}
                   >
-                    <option value="">Semua site ({visibleSites.length})</option>
+                    <option value="">{t("profil.semuaSite", { jumlah: visibleSites.length })}</option>
                     {visibleSites.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.timezone})
@@ -733,7 +736,7 @@ export default function DashboardLayout() {
                   </select>
                   {companies.length > 1 ? (
                     <select
-                      aria-label="Pilih perusahaan"
+                      aria-label={t("header.pilihPerusahaan")}
                       className="lp-android-site-select lp-android-company-select"
                       value={selectedCompanyId ?? ""}
                       onChange={(e) => {
@@ -752,7 +755,7 @@ export default function DashboardLayout() {
               </div>
 
               <div className="lp-android-header-right">
-                <div className="lp-android-clock" aria-label="Waktu setempat">
+                <div className="lp-android-clock" aria-label={t("header.waktuSetempat")}>
                   <span className="lp-android-date">
                     {formatHeaderDate(androidNow, timezone)}
                   </span>
@@ -763,7 +766,7 @@ export default function DashboardLayout() {
                 <button
                   type="button"
                   onClick={handleLogout}
-                  aria-label="Keluar sesi"
+                  aria-label={t("header.keluarSesi")}
                   className="lp-android-logout"
                 >
                   <LogOut aria-hidden="true" />
@@ -830,7 +833,7 @@ export default function DashboardLayout() {
                 )}
 
                 <Select
-                  aria-label="Filter site"
+                  aria-label={t("header.filterSite")}
                   className="w-full sm:w-44"
                   value={selectedSiteId ?? ""}
                   onChange={(e) => {
@@ -840,7 +843,7 @@ export default function DashboardLayout() {
                     if (found) setTimezone(found.timezone);
                   }}
                 >
-                  <option value="">Semua site ({visibleSites.length})</option>
+                  <option value="">{t("profil.semuaSite", { jumlah: visibleSites.length })}</option>
                   {visibleSites.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({s.timezone})
@@ -1093,17 +1096,21 @@ export default function DashboardLayout() {
                   key={tab.to}
                   to={tab.to}
                   aria-current={active ? "page" : undefined}
-                  aria-label={tab.label}
+                  aria-label={t(tab.kunci as KunciTeks)}
                   className={`lp-android-tab ${active ? "lp-android-tab--active" : ""}`}
                 >
                   <span className="lp-android-tab-circle" aria-hidden="true">
-                    <Icon aria-hidden="true" />
+                    {tab.image ? (
+                      <img className="lp-android-tab-img" src={tab.image} alt="" />
+                    ) : (
+                      <Icon aria-hidden="true" />
+                    )}
                   </span>
-                  <span className="lp-android-tab-label">{tab.label}</span>
+                  <span className="lp-android-tab-label">{t(tab.kunci as KunciTeks)}</span>
                   {tab.to === "/dashboard/beranda" && approvalQuery.summary.total > 0 ? (
                     <span
                       className="lp-android-tab-badge"
-                      aria-label={`${approvalQuery.summary.total} approval menunggu`}
+                      aria-label={t("header.approvalMenunggu", { jumlah: approvalQuery.summary.total })}
                     >
                       {approvalQuery.summary.total}
                     </span>

@@ -42,6 +42,7 @@ import {
 } from "@/lib/format";
 import { labelTanggalDenganHari, tambahHari } from "@/lib/tanggal-id";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
+import { useBahasa } from "@/lib/bahasa";
 import { detectFacePresence, preloadFaceModels, validateFaceFrame } from "@/lib/face-scan";
 import { bolehBukaKameraOtomatis } from "@/lib/absen-kamera";
 import PilihShift, { type ShiftPilihan } from "@/components/absensi/pilih-shift";
@@ -199,6 +200,7 @@ function AndroidAttendanceLog({
 }
 
 export default function AttendancePage() {
+  const { t, locale } = useBahasa();
   const [logsOpen, setLogsOpen] = useState(false);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -371,10 +373,10 @@ export default function AttendancePage() {
       if (faceStatus !== "detected") {
         throw new Error(
           faceStatus === "multiple"
-            ? "Terdeteksi lebih dari satu wajah. Pastikan hanya Anda di depan kamera."
+            ? t("absen.multiWajah")
             : faceStatus === "error"
-              ? "Face ID belum siap. Tutup kamera lalu buka kembali."
-              : "Wajah belum terdeteksi. Posisikan wajah di dalam bingkai oval.",
+              ? t("absen.faceBelumSiap")
+              : t("absen.wajahBelum"),
         );
       }
       // ensure GPS
@@ -425,7 +427,7 @@ export default function AttendancePage() {
           }),
         });
         setCheckInNotice(
-          "Absen pulang tercatat. Tracking lokasi dihentikan dan petugas keluar dari peta.",
+          t("absen.pulangTercatat"),
         );
         setFrozenPreview(dataUrl);
         setAbsenIntent(null);
@@ -752,18 +754,22 @@ export default function AttendancePage() {
   const weekDays = Array.from({ length: 7 }, (_, i) => {
     const iso = tambahHari(jakartaDateIso(), i);
     const roster = myWeekRosters.find((r) => r.roster_date === iso);
-    const label = labelTanggalDenganHari(iso).replace(/ \d{4}$/, "");
+    // Bahasa Inggris: nama hari/bulan dari Intl; Bahasa Indonesia tetap dari tanggal-id.ts.
+    const label =
+      locale === "id-ID"
+        ? labelTanggalDenganHari(iso).replace(/ \d{4}$/, "")
+        : new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
     if (roster) {
       const tone = i === 0 ? "green" : "blue";
       return { d: label, status: roster.shift_name, tone };
     }
-    return { d: label, status: "Belum dijadwalkan", tone: "neutral" };
+    return { d: label, status: t("absen.belumDijadwalkan"), tone: "neutral" };
   });
 
   const canApprove = Boolean(user && can("attendance.approve"));
 
   const faceMode = absenIntent ?? (hasActiveSession ? "out" : "in");
-  const faceActionLabel = faceMode === "out" ? "Absen Keluar" : "Absen Masuk";
+  const faceActionLabel = faceMode === "out" ? t("beranda.absenKeluar") : t("beranda.absenMasuk");
   const faceBlocked =
     faceMode === "out" ? !hasActiveSession : hasActiveSession || hasCheckedOutToday;
   /** Absen masuk tanpa shift pasti ditolak server, jadi rana dimatikan. */
@@ -772,27 +778,27 @@ export default function AttendancePage() {
     faceStatus === "detected" && !inlineBusy && !faceBlocked && !shiftBelumDipilih;
   const faceHint =
     faceStatus === "loading"
-      ? "Menyiapkan Face ID…"
+      ? t("absen.menyiapkanFace")
       : faceStatus === "detected"
-        ? "Wajah terdeteksi — siap absen."
+        ? t("absen.wajahTerdeteksi")
         : faceStatus === "multiple"
-          ? "Lebih dari satu wajah terdeteksi. Pastikan hanya Anda di depan kamera."
+          ? t("absen.multiWajah")
           : faceStatus === "error"
-            ? "Face ID tidak dapat dimuat. Periksa izin kamera lalu coba lagi."
+            ? t("absen.faceGagal")
             : faceStatus === "no-face"
-              ? "Posisikan wajah di dalam bingkai oval dan hadap ke kamera."
-              : "Membuka kamera…";
+              ? t("absen.posisikanWajah")
+              : t("absen.membukaKamera");
   const faceChipLabel =
     faceStatus === "detected"
-      ? "Face ID Aktif"
+      ? t("absen.chipAktif")
       : faceStatus === "loading"
-        ? "Memuat Face ID"
+        ? t("absen.chipMemuat")
         : faceStatus === "multiple"
-          ? "2+ Wajah"
+          ? t("absen.chipMulti")
           : faceStatus === "error"
-            ? "Kamera Bermasalah"
+            ? t("absen.chipError")
             : faceStatus === "no-face"
-              ? "Mencari Wajah"
+              ? t("absen.chipMencari")
               : "Face ID";
 
   /**
@@ -833,15 +839,15 @@ export default function AttendancePage() {
             <button
               type="button"
               className="lp-attendance-back"
-              aria-label="Kembali"
+              aria-label={t("umum.kembali")}
               onClick={() => navigate(MENU_HOME_PATH)}
             >
               <ArrowLeft aria-hidden="true" />
             </button>
-            <h1 className="lp-attendance-title">Absensi & Jadwal Shift</h1>
+            <h1 className="lp-attendance-title">{t("absen.judul")}</h1>
             <span className="lp-attendance-gps">
               <span className="lp-attendance-gps-dot" aria-hidden="true" />
-              GPS Terkunci
+              {t("absen.gpsTerkunci")}
             </span>
           </header>
 
@@ -855,7 +861,7 @@ export default function AttendancePage() {
           <div className="lp-attendance-shift-card">
             <div className="lp-attendance-shift-head">
               <span className="lp-attendance-shift-label">
-                {hasActiveSession ? "Sedang Bertugas" : "Shift Hari Ini"}
+                {hasActiveSession ? t("absen.sedangBertugas") : t("absen.shiftHariIni")}
               </span>
               <span className="lp-attendance-shift-site">
                 {myTodayLog?.site_name || myTodayRoster?.site_name || "-"}
@@ -868,23 +874,23 @@ export default function AttendancePage() {
                   } ${timezone}`
                 : myTodayRoster
                   ? `${myTodayRoster.shift_name} ${myTodayRoster.start_time} - ${myTodayRoster.end_time} ${timezone}`
-                  : "Belum dijadwalkan"}
+                  : t("absen.belumDijadwalkan")}
             </p>
             <div className="lp-attendance-progress-meta">
               <span>
                 {myTodayLog?.status === "terlambat"
-                  ? `Terlambat${
-                      myTodayLog.minutes_late ? ` ${myTodayLog.minutes_late} menit` : ""
-                    }`
+                  ? myTodayLog.minutes_late
+                    ? t("absen.terlambatMenit", { menit: myTodayLog.minutes_late })
+                    : t("absen.terlambat")
                   : myTodayLog?.check_in_at
-                    ? "Tepat waktu"
-                    : "Belum absen masuk"}
+                    ? t("absen.tepatWaktu")
+                    : t("beranda.belumMasuk")}
               </span>
               {myTodayLog?.distance_m !== undefined && myTodayLog?.distance_m !== null ? (
                 <span>
                   {myTodayLog.is_geofence_valid
-                    ? `Dalam radius (${myTodayLog.distance_m}m dari pos)`
-                    : `Di luar radius (${myTodayLog.distance_m}m dari pos)`}
+                    ? t("absen.dalamRadius", { jarak: myTodayLog.distance_m })
+                    : t("absen.luarRadius", { jarak: myTodayLog.distance_m })}
                 </span>
               ) : null}
             </div>
@@ -922,15 +928,13 @@ export default function AttendancePage() {
                 <Camera />
               </span>
               <div>
-                <strong>Face ID Absensi</strong>
-                <small>Kamera full screen + deteksi wajah langsung</small>
+                <strong>{t("absen.faceJudul")}</strong>
+                <small>{t("absen.faceSub")}</small>
               </div>
-              <span className="lp-attendance-faceid-badge">AKTIF</span>
+              <span className="lp-attendance-faceid-badge">{t("absen.badgeAktif")}</span>
             </div>
             <p className="lp-attendance-faceid-note">
-              Kamera terbuka penuh satu layar. Posisikan wajah di dalam bingkai oval; tombol
-              absen aktif otomatis setelah wajah terdeteksi. Tombol pembukanya ada di bilah
-              bawah layar.
+              {t("absen.faceCatatan")}
             </p>
           </div>
 
@@ -948,7 +952,7 @@ export default function AttendancePage() {
               >
                 <Camera aria-hidden="true" />
                 <span>
-                  {faceMode === "out" ? "Buka Kamera Absen Keluar" : "Buka Kamera Absen Masuk"}
+                  {faceMode === "out" ? t("absen.bukaKameraKeluar") : t("absen.bukaKameraMasuk")}
                 </span>
               </button>
             </div>
@@ -959,12 +963,12 @@ export default function AttendancePage() {
               className="lp-face-fullscreen"
               role="dialog"
               aria-modal="true"
-              aria-label="Kamera Face ID absensi"
+              aria-label={t("absen.kameraLabel")}
             >
               {frozenPreview ? (
                 <img
                   src={frozenPreview}
-                  alt="Foto absensi terkunci"
+                  alt={t("absen.fotoTerkunciAlt")}
                   className="lp-face-fullscreen-media is-frozen"
                 />
               ) : (
@@ -983,13 +987,13 @@ export default function AttendancePage() {
                     type="button"
                     className="lp-face-close"
                     onClick={closeFaceOverlay}
-                    aria-label="Tutup kamera Face ID"
+                    aria-label={t("absen.tutupKamera")}
                   >
                     <X aria-hidden="true" />
                   </button>
                   <span className={`lp-face-chip is-${faceStatus}`}>
                     <Camera aria-hidden="true" />
-                    {frozenPreview ? "Foto Terkunci" : faceChipLabel}
+                    {frozenPreview ? t("absen.fotoTerkunci") : faceChipLabel}
                   </span>
                   {/* Shift yang akan tercatat ditampilkan di dalam kamera,
                       supaya petugas tahu persis apa yang sedang diabsen. */}
@@ -1009,7 +1013,7 @@ export default function AttendancePage() {
                     </div>
                   )}
                   <p className={`lp-face-hint is-${frozenPreview ? "detected" : faceStatus}`}>
-                    {frozenPreview ? "Foto & GPS terkunci. Absensi berhasil diproses." : faceHint}
+                    {frozenPreview ? t("absen.berhasilDiproses") : faceHint}
                   </p>
                   {frozenPreview && checkInNotice ? (
                     <p className="lp-face-notice">{checkInNotice}</p>
@@ -1020,7 +1024,7 @@ export default function AttendancePage() {
                   <p className="lp-face-location">
                     {deviceLocation
                       ? `${deviceLocation.lat.toFixed(6)}, ${deviceLocation.lng.toFixed(6)} · ±${Math.round(deviceLocation.accuracyM ?? 0)}m`
-                      : "Mengambil lokasi GPS…"}
+                      : t("absen.mengambilGps")}
                   </p>
                   {frozenPreview ? (
                     <div className="lp-face-actions">
@@ -1029,10 +1033,10 @@ export default function AttendancePage() {
                         className="is-secondary"
                         onClick={() => void startCamera()}
                       >
-                        Ulangi
+                        {t("absen.ulangi")}
                       </button>
                       <button type="button" onClick={closeFaceOverlay}>
-                        Selesai
+                        {t("absen.selesai")}
                       </button>
                     </div>
                   ) : (
@@ -1043,24 +1047,24 @@ export default function AttendancePage() {
                       onClick={() => void handleInlineCheckIn(faceMode)}
                     >
                       {inlineBusy
-                        ? "Memproses…"
+                        ? t("absen.memproses")
                         : faceBlocked
                           ? faceMode === "out"
-                            ? "Belum Absen Masuk"
-                            : "Sudah Absen Hari Ini"
-                          : `Ambil & ${faceActionLabel}`}
+                            ? t("absen.belumMasukKapital")
+                            : t("absen.sudahHariIni")
+                          : t("absen.ambilDan", { aksi: faceActionLabel })}
                     </button>
                   )}
                   {!frozenPreview && shiftBelumDipilih && !faceBlocked ? (
                     <p className="lp-face-blocked">
-                      Pilih shift dulu di layar absensi, lalu buka kamera lagi.
+                      {t("absen.pilihShiftKamera")}
                     </p>
                   ) : null}
                   {!frozenPreview && faceBlocked ? (
                     <p className="lp-face-blocked">
                       {faceMode === "out"
-                        ? "Absen keluar tersedia setelah absen masuk."
-                        : "Absensi masuk hari ini sudah tercatat."}
+                        ? t("absen.keluarSetelahMasuk")
+                        : t("absen.masukTercatat")}
                     </p>
                   ) : null}
                 </div>
@@ -1075,31 +1079,31 @@ export default function AttendancePage() {
               checked={locationConsent}
               onChange={(e) => setLocationConsent(e.target.checked)}
             />
-            <span>Saya menyetujui pengambilan foto & lokasi (UU PDP)</span>
+            <span>{t("absen.persetujuan")}</span>
           </label>
 
           {/* Status presensi */}
           <div className="lp-attendance-status-row">
             <span className="lp-attendance-badge">
-              Masuk:{" "}
+              {t("absen.masukLabel")}{" "}
               {myTodayLog?.check_in_at
-                ? new Date(myTodayLog.check_in_at).toLocaleTimeString("id-ID", {
+                ? new Date(myTodayLog.check_in_at).toLocaleTimeString(locale, {
                     hour: "2-digit",
                     minute: "2-digit",
                     timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
-                  }) + " " + timezone + (myTodayLog.status === "terlambat" ? " (Terlambat)" : " (Tepat Waktu)")
+                  }) + " " + timezone + ` (${myTodayLog.status === "terlambat" ? t("absen.terlambat") : t("absen.tepatWaktu")})`
                 : "-"}
             </span>
             <span className="lp-attendance-badge">
               {hasCheckedOutToday
-                ? `Pulang: ${new Date(myTodayLog!.check_out_at as string).toLocaleTimeString("id-ID", {
+                ? `${t("absen.pulangLabel")} ${new Date(myTodayLog!.check_out_at as string).toLocaleTimeString(locale, {
                     hour: "2-digit",
                     minute: "2-digit",
                     timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
                   })} ${timezone}`
                 : hasActiveSession
-                  ? "Status: Sedang Bertugas"
-                  : "Status: Belum Absen"}
+                  ? t("absen.statusBertugas")
+                  : t("absen.statusBelum")}
             </span>
           </div>
 
@@ -1126,14 +1130,14 @@ export default function AttendancePage() {
               aria-describedby="absen-masuk-hint"
             >
               <span className="lp-attendance-dual-title">
-                {inlineBusy && absenIntent === "in" ? "Memproses…" : "Absen Masuk"}
+                {inlineBusy && absenIntent === "in" ? t("absen.memproses") : t("beranda.absenMasuk")}
               </span>
               <span id="absen-masuk-hint" className="lp-attendance-dual-hint">
                 {hasActiveSession || hasCheckedOutToday
-                  ? "Sudah absen masuk hari ini"
+                  ? t("absen.sudahMasukHariIni")
                   : !shiftTerpilih
-                    ? "Pilih shift dulu di atas"
-                    : `${shiftTerpilih.nama} · verifikasi wajah`}
+                    ? t("absen.pilihShiftAtas")
+                    : t("absen.verifikasiWajah", { shift: shiftTerpilih.nama })}
               </span>
             </button>
             <button
@@ -1147,14 +1151,14 @@ export default function AttendancePage() {
               aria-describedby="absen-keluar-hint"
             >
               <span className="lp-attendance-dual-title">
-                {inlineBusy && absenIntent === "out" ? "Memproses…" : "Absen Keluar"}
+                {inlineBusy && absenIntent === "out" ? t("absen.memproses") : t("beranda.absenKeluar")}
               </span>
               <span id="absen-keluar-hint" className="lp-attendance-dual-hint">
                 {hasCheckedOutToday
-                  ? "Absensi hari ini selesai"
+                  ? t("absen.hariIniSelesai")
                   : hasActiveSession
-                    ? "Aktif · bisa di mana saja"
-                    : "Belum absen masuk"}
+                    ? t("absen.aktifDimana")
+                    : t("beranda.belumMasuk")}
               </span>
             </button>
           </div>
@@ -1163,12 +1167,12 @@ export default function AttendancePage() {
             className="lp-attendance-btn-secondary"
             onClick={() => setLeaveOpen(true)}
           >
-            Ajukan Izin / Tukar Shift
+            {t("absen.ajukanIzin")}
           </button>
 
           {/* Jadwal sepekan */}
           <div className="lp-attendance-week">
-            <p className="lp-attendance-week-title">Jadwal Shift Sepekan</p>
+            <p className="lp-attendance-week-title">{t("absen.jadwalSepekan")}</p>
             <div className="lp-attendance-week-strip">
               {weekDays.map((w) => (
                 <div key={w.d} className={`lp-attendance-week-card is-${w.tone}`}>

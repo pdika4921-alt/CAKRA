@@ -524,6 +524,37 @@ export default function LayarBantuan() {
         </p>
       ) : null}
 
+      <div className="lp-bantuan-aksi">
+        {/*
+          Dibuka sebagai tautan biasa, bukan window.open: di APK, Capacitor
+          melepas tautan ke aplikasi WhatsApp lewat Intent, dan di browser
+          wa.me membukakan WhatsApp Web. Nomor tiket serta ringkasan keluhan
+          sudah ikut tertulis di pesan pembukanya.
+        */}
+        {tautanWa ? (
+          <a className="lp-bantuan-wa" href={tautanWa} target="_blank" rel="noreferrer">
+            <MessageCircle aria-hidden="true" />
+            Lanjutkan ke WhatsApp CS
+          </a>
+        ) : null}
+  
+        {bisaTeruskan ? (
+          <button
+            type="button"
+            className="lp-bantuan-kecs"
+            disabled={teruskan.isPending}
+            onClick={() => teruskan.mutate()}
+          >
+            <Headset aria-hidden="true" />
+            {teruskan.isPending
+              ? "Menghubungkan..."
+              : lewatWa
+                ? "Hubungkan ke petugas CS (WhatsApp)"
+                : "Hubungkan ke petugas CS"}
+          </button>
+        ) : null}
+      </div>
+
       {perluRating ? (
         <div className="lp-bantuan-rating">
           <p>Bagaimana layanan ini? Beri penilaian:</p>
@@ -602,35 +633,6 @@ export default function LayarBantuan() {
           ) : null}
         </form>
       )}
-
-      {/*
-        Dibuka sebagai tautan biasa, bukan window.open: di APK, Capacitor
-        melepas tautan ke aplikasi WhatsApp lewat Intent, dan di browser
-        wa.me membukakan WhatsApp Web. Nomor tiket serta ringkasan keluhan
-        sudah ikut tertulis di pesan pembukanya.
-      */}
-      {tautanWa ? (
-        <a className="lp-bantuan-wa" href={tautanWa} target="_blank" rel="noreferrer">
-          <MessageCircle aria-hidden="true" />
-          Lanjutkan ke WhatsApp CS
-        </a>
-      ) : null}
-
-      {bisaTeruskan ? (
-        <button
-          type="button"
-          className="lp-bantuan-kecs"
-          disabled={teruskan.isPending}
-          onClick={() => teruskan.mutate()}
-        >
-          <Headset aria-hidden="true" />
-          {teruskan.isPending
-            ? "Menghubungkan..."
-            : lewatWa
-              ? "Hubungkan ke petugas CS (WhatsApp)"
-              : "Hubungkan ke petugas CS"}
-        </button>
-      ) : null}
     </div>
   );
 }
