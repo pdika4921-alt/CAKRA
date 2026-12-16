@@ -741,7 +741,13 @@ cek("tombol Telegram mengarah ke dashboard yang butuh login", sumberCs.includes(
 cek("  endpoint riwayat memeriksa izin cs.view_all", sumberCs.includes('punyaIzin(req, "cs.view_all")'));
 
 // Unggahan foto dari pengguna: tombolnya ada, dan batasnya sama dengan server.
-cek("pengguna bisa melampirkan foto", sumberLayar.includes('aria-label="Lampirkan foto"'));
+// Label aria kini lewat kamus bahasa; kamus Indonesia tetap memuat teks aslinya.
+const kamusBantuan = bacaBerkas("src/lib/bahasa/modul/bantuan.ts");
+cek(
+  "pengguna bisa melampirkan foto",
+  sumberLayar.includes('aria-label={t("bantuan.lampirkanFoto")}') &&
+    kamusBantuan.includes('"bantuan.lampirkanFoto": "Lampirkan foto"'),
+);
 cek(
   "  hanya jpg/png/webp yang bisa dipilih",
   sumberLayar.includes("image/jpeg,image/png,image/webp"),

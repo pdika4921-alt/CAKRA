@@ -10,6 +10,7 @@ import {
   type IncidentGroupBy,
 } from "@/hooks/use-distribution";
 import { useAuth } from "@/lib/auth-context";
+import { useBahasa } from "@/lib/bahasa";
 
 /*
  * Section "Distribusi Status Absensi & Insiden" — dua donut chart berdampingan:
@@ -33,6 +34,7 @@ function readDateParam(value: string | null, fallback: string): string {
 
 export default function AttendanceIncidentDistribution() {
   const { selectedSiteId } = useAuth();
+  const { t } = useBahasa();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [groupBy, setGroupBy] = React.useState<IncidentGroupBy>("status");
@@ -75,8 +77,8 @@ export default function AttendanceIncidentDistribution() {
   };
 
   const toggleOptions: Array<{ value: IncidentGroupBy; label: string }> = [
-    { value: "status", label: "Per Status" },
-    { value: "severity", label: "Per Keparahan" },
+    { value: "status", label: t("insiden.distPerStatus") },
+    { value: "severity", label: t("insiden.distPerKeparahan") },
   ];
 
   return (
@@ -87,18 +89,18 @@ export default function AttendanceIncidentDistribution() {
             id="distribution-heading"
             className="font-display text-base font-semibold text-[var(--lp-ink)]"
           >
-            Distribusi Status Absensi &amp; Insiden
+            {t("insiden.distJudul")}
           </h2>
           <p className="text-sm text-[var(--lp-ink-soft)]">
-            Periode {filters.from} s/d {filters.to}
-            {filters.siteId ? ` · Site #${filters.siteId}` : " · Semua site"}
+            {t("insiden.distPeriode", { dari: filters.from, sampai: filters.to })}
+            {filters.siteId ? t("insiden.distSite", { id: filters.siteId }) : t("insiden.distSemuaSite")}
           </p>
         </div>
 
         {/* Toggle kelompok data insiden (tanpa Radix) */}
         <div
           role="group"
-          aria-label="Kelompokkan distribusi insiden"
+          aria-label={t("insiden.distKelompokkan")}
           className="inline-flex overflow-hidden rounded-lg border border-[var(--lp-line)]"
         >
           {toggleOptions.map((option) => {
@@ -125,10 +127,10 @@ export default function AttendanceIncidentDistribution() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <DistributionDonut
-          title="Distribusi Status Absensi"
-          description="Kehadiran, keterlambatan, dan ketidakhadiran petugas"
+          title={t("insiden.distAbsenJudul")}
+          description={t("insiden.distAbsenDesk")}
           items={attendanceQuery.data?.items ?? []}
-          totalLabel="Total Catatan"
+          totalLabel={t("insiden.distTotalCatatan")}
           isLoading={attendanceQuery.isLoading}
           onSliceClick={goToAttendance}
         />
@@ -136,16 +138,16 @@ export default function AttendanceIncidentDistribution() {
         <DistributionDonut
           title={
             groupBy === "severity"
-              ? "Distribusi Insiden per Keparahan"
-              : "Distribusi Insiden per Status"
+              ? t("insiden.distPerKeparahanJudul")
+              : t("insiden.distPerStatusJudul")
           }
           description={
             groupBy === "severity"
-              ? "Tingkat keparahan kejadian pada periode terpilih"
-              : "Tahap penanganan kejadian pada periode terpilih"
+              ? t("insiden.distKeparahanDesk")
+              : t("insiden.distStatusDesk")
           }
           items={incidentQuery.data?.items ?? []}
-          totalLabel="Total Insiden"
+          totalLabel={t("insiden.distTotalInsiden")}
           isLoading={incidentQuery.isLoading}
           onSliceClick={goToIncidents}
         />

@@ -15,6 +15,7 @@ import {
   type AppNotification,
 } from "@/lib/patrol-rounds";
 import { IS_NATIVE_APP } from "@/lib/platform";
+import { useBahasa } from "@/lib/bahasa";
 
 /** Bunyi pendek 3x + getar saat ronde dimulai / ada perintah patroli. */
 function playPatrolChime() {
@@ -52,6 +53,7 @@ const ESCALATION_KINDS = new Set(["patrol_escalation", "patrol_reminder", "patro
  */
 export function PatrolRoundCenter() {
   const navigate = useNavigate();
+  const { t } = useBahasa();
   const location = useLocation();
   const qc = useQueryClient();
   const roundsQuery = useMyPatrolRounds();
@@ -108,7 +110,7 @@ export function PatrolRoundCenter() {
   }, [notifications]);
 
   const closeToast = (n: AppNotification, open: boolean) => {
-    setToasts((prev) => prev.filter((t) => t.id !== n.id));
+    setToasts((prev) => prev.filter((item) => item.id !== n.id));
     void markNotificationsRead([n.id]).then(() => qc.invalidateQueries({ queryKey: ["app-notifications"] }));
     if (open && n.link) navigate(n.link);
   };
@@ -123,7 +125,7 @@ export function PatrolRoundCenter() {
         collapsedId === active.id ? (
           <button type="button" className="lp-round-chip" onClick={() => navigate("/dashboard/patrols")}>
             <Footprints aria-hidden="true" />
-            {roundTitle(active)} · batas {hhmm(active.windowEnd)}
+            {t("patroli.rondeChip", { judul: roundTitle(active), jam: hhmm(active.windowEnd) })}
           </button>
         ) : (
           <section className="lp-round-alert" role="alert">
@@ -131,10 +133,16 @@ export function PatrolRoundCenter() {
               <Footprints />
             </span>
             <div className="lp-round-alert-copy">
-              <small>{active.kind === "command" ? "Perintah dari " + (active.createdByName || "atasan") : "Waktunya patroli"}</small>
+              <small>{active.kind === "command"
+                  ? t("patroli.perintahDari", { nama: active.createdByName || t("patroli.atasan") })
+                  : t("patroli.waktunyaPatroli")}</small>
               <strong>{roundTitle(active)}</strong>
               <span>
-                Selesai sebelum {hhmm(active.windowEnd)} · {active.scannedCount}/{active.totalCount} checkpoint
+                {t("patroli.selesaiSebelum", {
+                  jam: hhmm(active.windowEnd),
+                  scan: active.scannedCount,
+                  total: active.totalCount,
+                })}
               </span>
               <span className="lp-round-alert-route">
                 {active.checkpoints.map((c) => (c.scanned ? `✓${c.code}` : c.code)).join(" → ")}
@@ -142,10 +150,10 @@ export function PatrolRoundCenter() {
             </div>
             <div className="lp-round-alert-actions">
               <button type="button" className="lp-round-go" onClick={() => navigate("/dashboard/patrols")}>
-                Mulai <ChevronRight aria-hidden="true" />
+                {t("patroli.mulai")} <ChevronRight aria-hidden="true" />
               </button>
               <button type="button" className="lp-round-later" onClick={() => setCollapsedId(active.id)}>
-                Nanti
+                {t("patroli.nanti")}
               </button>
             </div>
           </section>
@@ -164,11 +172,11 @@ export function PatrolRoundCenter() {
             <span>{n.body}</span>
             {n.link ? (
               <button type="button" onClick={() => closeToast(n, true)}>
-                Lihat detail
+                {t("patroli.lihatDetail")}
               </button>
             ) : null}
           </div>
-          <button type="button" className="lp-round-toast-close" aria-label="Tutup" onClick={() => closeToast(n, false)}>
+          <button type="button" className="lp-round-toast-close" aria-label={t("patroli.tutup")} onClick={() => closeToast(n, false)}>
             <X aria-hidden="true" />
           </button>
         </section>

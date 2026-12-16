@@ -60,6 +60,12 @@ cek("menutup kamera tidak membukanya lagi", bolehBukaKameraOtomatis(sesudahDitut
 
 console.log("--- Modul 3: layar absensi ---");
 const halaman = readFileSync(join("src", "pages", "dashboard", "attendance.tsx"), "utf8");
+/* Teks layar absensi sudah dwibahasa: komponen memanggil t("kunci") dan
+   kalimat Indonesianya tinggal di kamus. Uji teks di bawah memeriksa KEDUANYA:
+   kunci dipakai di komponen DAN kamus berisi kalimat aslinya. */
+const kamusId = readFileSync(join("src", "lib", "bahasa", "id.ts"), "utf8");
+const kunciBerisi = (kunci: string, pola: RegExp) =>
+  new RegExp(`"${kunci.replace(/\./g, "\\.")}":\\s*"[^"]*${pola.source}`).test(kamusId);
 cek("efek memakai aturan yang diuji di atas", /bolehBukaKameraOtomatis\(\{/.test(halaman));
 cek("penanda sekali-per-kunjungan dipakai", /kameraOtomatisRef\.current = true/.test(halaman));
 cek("ada tombol menempel untuk membuka ulang",
@@ -70,7 +76,8 @@ cek("rana dimatikan bila shift belum dipilih",
   /const shiftBelumDipilih = faceMode === "in" && !shiftTerpilih;/.test(halaman) &&
     /!faceBlocked && !shiftBelumDipilih/.test(halaman));
 cek("alasannya dikatakan, bukan tombol mati tanpa penjelasan",
-  /Pilih shift dulu di layar absensi/.test(halaman));
+  /!frozenPreview && shiftBelumDipilih && !faceBlocked \? \([\s\S]{0,120}t\("absen\.pilihShiftKamera"\)/.test(halaman) &&
+    kunciBerisi("absen.pilihShiftKamera", /Pilih shift dulu di layar absensi/));
 cek("shift yang akan tercatat terlihat di dalam kamera",
   /lp-face-chip is-shift/.test(halaman));
 
@@ -108,9 +115,12 @@ cek("tombol pembuka kamera tinggal SATU",
   (halaman.match(/lp-attendance-faceid-btn/g) || []).length === 1,
   `ditemukan ${(halaman.match(/lp-attendance-faceid-btn/g) || []).length}`);
 cek("kartu Face ID menunjuk ke bilah bawah",
-  /Tombol pembukanya ada di bilah/.test(halaman));
+  /lp-attendance-faceid-note[\s\S]{0,80}t\("absen\.faceCatatan"\)/.test(halaman) &&
+    kunciBerisi("absen.faceCatatan", /Tombol pembukanya ada di bilah/));
 cek("label tombol mengikuti mode absen",
-  /faceMode === "out" \? "Buka Kamera Absen Keluar" : "Buka Kamera Absen Masuk"/.test(halaman));
+  /faceMode === "out" \? t\("absen\.bukaKameraKeluar"\) : t\("absen\.bukaKameraMasuk"\)/.test(halaman) &&
+    kunciBerisi("absen.bukaKameraKeluar", /Buka Kamera Absen Keluar/) &&
+    kunciBerisi("absen.bukaKameraMasuk", /Buka Kamera Absen Masuk/));
 
 /*
  * Bilah harus MENEMPEL di dasar layar.

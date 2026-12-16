@@ -14,7 +14,7 @@
 /* Latar gambar di layar login APK. */
 html.is-apk body .lp-login,
 html.is-apk body .lp-login.lp-login-compact {
-  background: #fff3ef url('/gambar/latar_home_flat.webp') center / cover no-repeat fixed !important;
+  background: #f2f2f3 url('/gambar/latar_bg1.jpg') center / cover no-repeat fixed !important;
 }
 
 html.is-apk body .bg-\[var\(--lp-paper\)\],

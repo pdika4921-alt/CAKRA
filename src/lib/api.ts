@@ -184,6 +184,16 @@ export async function apiFetch<T = unknown>(
   // berikutnya bila koneksi gagal atau server membalas HTML (SPA fallback),
   // bukan saat server membalas JSON seperti 401/403.
   const candidates = getApiBaseCandidates();
+  /*
+    Batas waktu per jenis permintaan. 8 detik cukup untuk membaca data, tetapi
+    terlalu pendek untuk mengunggah foto atau mengirim laporan di sinyal
+    seluler — dulu permintaan dibatalkan di tengah jalan dan petugas melihat
+    "Tidak dapat menjangkau server" padahal server sehat.
+  */
+  const metode = String(options.method || "GET").toUpperCase();
+  const batasMs =
+    options.body instanceof FormData ? 90_000 : metode === "GET" || metode === "HEAD" ? 8_000 : 30_000;
+  let waktuHabis = false;
   let res: Response | null = null;
   let text = "";
   let usedBase = "";
@@ -194,7 +204,10 @@ export async function apiFetch<T = unknown>(
     const controller = new AbortController();
     const timeout = options.signal
       ? null
-      : setTimeout(() => controller.abort(), 8000);
+      : setTimeout(() => {
+          waktuHabis = true;
+          controller.abort();
+        }, batasMs);
     try {
       const attempt = await fetch(apiUrl(url, base), {
         ...options,
@@ -223,6 +236,13 @@ export async function apiFetch<T = unknown>(
   if (!res) {
     if (htmlError) throw htmlError;
     void networkError;
+    if (waktuHabis) {
+      throw new Error(
+        options.body instanceof FormData
+          ? "Unggahan terlalu lama karena sinyal lemah. Coba lagi di tempat dengan sinyal lebih baik."
+          : "Server terlalu lama merespons karena sinyal lemah. Coba lagi.",
+      );
+    }
     throw new Error(
       API_BASE_URL
         ? `Tidak dapat menjangkau server di ${API_BASE_URL}. Pastikan server menyala dan HP terhubung Wi-Fi yang sama.`

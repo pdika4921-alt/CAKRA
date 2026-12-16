@@ -15,6 +15,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { SosHoldButton } from "@/components/sos/SosHoldButton";
 import { IS_NATIVE_APP } from "@/lib/platform";
+import { useBahasa } from "@/lib/bahasa";
 
 const PANJANG_PIN = 6;
 
@@ -24,6 +25,7 @@ export default function LayarKunciPin({
   onTerbuka: () => void;
 }) {
   const { user, selectedCompanyId, selectedSiteId, logout } = useAuth();
+  const { t } = useBahasa();
   const [pin, setPin] = useState("");
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
@@ -62,7 +64,7 @@ export default function LayarKunciPin({
     } catch (err) {
       setPin("");
       setGalat(
-        err instanceof Error ? err.message : "PIN salah. Coba lagi.",
+        err instanceof Error ? err.message : t("akun.pinSalah"),
       );
     } finally {
       setSibuk(false);
@@ -74,9 +76,9 @@ export default function LayarKunciPin({
     setGalat(null);
     try {
       await BiometricAuth.authenticate({
-        reason: "Verifikasi untuk membuka Cakra Guard",
-        androidTitle: "Buka Cakra Guard",
-        androidSubtitle: "Gunakan sidik jari atau face unlock",
+        reason: t("akun.pinBioAlasan"),
+        androidTitle: t("akun.pinBioJudul"),
+        androidSubtitle: t("akun.pinBioSub"),
         allowDeviceCredential: true,
         androidConfirmationRequired: false,
       });
@@ -84,7 +86,7 @@ export default function LayarKunciPin({
       // sehingga tidak perlu memanggil server.
       onTerbuka();
     } catch {
-      setGalat("Verifikasi biometrik gagal. Masukkan PIN Anda.");
+      setGalat(t("akun.pinBioGagal"));
     }
   };
 
@@ -122,15 +124,15 @@ export default function LayarKunciPin({
     <div className="lp-pinlock" role="dialog" aria-modal="true" aria-labelledby="lp-pinlock-judul">
       <div className="lp-pinlock-inner">
         <header className="lp-pinlock-head">
-          <h1 id="lp-pinlock-judul">Aplikasi Terkunci</h1>
+          <h1 id="lp-pinlock-judul">{t("akun.pinTerkunci")}</h1>
           <p>
             {user?.full_name
-              ? `Masukkan PIN untuk melanjutkan, ${user.full_name}.`
-              : "Masukkan PIN 6 digit untuk melanjutkan."}
+              ? t("akun.pinMasukkanNama", { nama: user.full_name })
+              : t("akun.pinMasukkan")}
           </p>
         </header>
 
-        <div className="lp-pinlock-dots" aria-label={`${pin.length} dari ${PANJANG_PIN} digit terisi`}>
+        <div className="lp-pinlock-dots" aria-label={t("akun.pinTerisi", { n: pin.length, total: PANJANG_PIN })}>
           {Array.from({ length: PANJANG_PIN }, (_, i) => (
             <span key={i} className={i < pin.length ? "is-filled" : ""} aria-hidden="true" />
           ))}
@@ -142,7 +144,7 @@ export default function LayarKunciPin({
           </p>
         )}
 
-        <div className="lp-pinlock-pad" role="group" aria-label="Papan angka PIN">
+        <div className="lp-pinlock-pad" role="group" aria-label={t("akun.pinPapan")}>
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => (
             <button key={n} type="button" onClick={() => tekanAngka(n)} disabled={sibuk}>
               {n}
@@ -152,7 +154,7 @@ export default function LayarKunciPin({
             <button
               type="button"
               onClick={() => void bukaDenganBiometrik()}
-              aria-label="Buka dengan sidik jari atau face unlock"
+              aria-label={t("akun.pinBukaBio")}
               disabled={sibuk}
             >
               <Fingerprint aria-hidden="true" />
@@ -163,7 +165,7 @@ export default function LayarKunciPin({
           <button type="button" onClick={() => tekanAngka("0")} disabled={sibuk}>
             0
           </button>
-          <button type="button" onClick={hapusAngka} aria-label="Hapus satu digit" disabled={sibuk}>
+          <button type="button" onClick={hapusAngka} aria-label={t("akun.pinHapusDigit")} disabled={sibuk}>
             <Delete aria-hidden="true" />
           </button>
         </div>
@@ -179,7 +181,7 @@ export default function LayarKunciPin({
           disabled={sosSibuk}
         >
           <Siren aria-hidden="true" />
-          <span>{sosSibuk ? "Mengirim SOS…" : "SOS — Darurat"}</span>
+          <span>{sosSibuk ? t("akun.pinMengirimSos") : t("akun.pinSosDarurat")}</span>
         </button>
         {statusSos && (
           <p className="lp-pinlock-sos-status" role="status">
@@ -189,7 +191,7 @@ export default function LayarKunciPin({
 
         <button type="button" className="lp-pinlock-logout" onClick={() => void logout()}>
           <LogOut aria-hidden="true" />
-          <span>Keluar & login dengan akun lain</span>
+          <span>{t("akun.pinKeluarAkunLain")}</span>
         </button>
       </div>
     </div>

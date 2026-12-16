@@ -17,6 +17,7 @@ import {
   type ShiftCode,
 } from "@/lib/shift-patterns";
 import { HARI_SINGKAT, labelTanggalSingkat } from "@/lib/tanggal-id";
+import { localeAktif, useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 interface Personnel {
   id: number;
@@ -47,14 +48,39 @@ export interface BulkResult {
  */
 const MAKS_SIKLUS_KUSTOM = 31;
 
-const CUSTOM_CHOICES: Array<{ slot: PatternSlot; label: string }> = [
-  { slot: "PAGI", label: "Pagi 8j" },
-  { slot: "SIANG", label: "Siang 8j" },
-  { slot: "MALAM", label: "Malam 8j" },
-  { slot: "P12", label: "Pagi 12j" },
-  { slot: "M12", label: "Malam 12j" },
-  { slot: null, label: "Libur" },
+/** Label diterjemahkan saat render (kunci kamus, bukan teks). */
+const CUSTOM_CHOICES: Array<{ slot: PatternSlot; label: KunciTeks }> = [
+  { slot: "PAGI", label: "shift.pagi8" },
+  { slot: "SIANG", label: "shift.siang8" },
+  { slot: "MALAM", label: "shift.malam8" },
+  { slot: "P12", label: "shift.pagi12" },
+  { slot: "M12", label: "shift.malam12" },
+  { slot: null, label: "shift.libur" },
 ];
+
+/**
+ * Teks pola bawaan (nama, keterangan, rekomendasi) yang tampil ke admin.
+ * SHIFT_PATTERNS di lib tetap berbahasa Indonesia karena namanya juga
+ * dikirim ke server sebagai patternName; di sini hanya terjemahan tampilan.
+ */
+const TEKS_POLA: Record<string, { nama: KunciTeks; desk: KunciTeks; rekom?: KunciTeks }> = {
+  "8j-ppssmmll": { nama: "shift.pola8jRotasiNama", desk: "shift.pola8jRotasiDesk", rekom: "shift.pola8jRotasiRekom" },
+  "12j-ppmmll": { nama: "shift.pola12j222Nama", desk: "shift.pola12j222Desk", rekom: "shift.pola12j222Rekom" },
+  "12j-221": { nama: "shift.pola12j221Nama", desk: "shift.pola12j221Desk" },
+  "8j-mingguan": { nama: "shift.pola8jMingguanNama", desk: "shift.pola8jMingguanDesk" },
+  "reg-5-2": { nama: "shift.polaReg52Nama", desk: "shift.polaReg52Desk" },
+  "reg-6-1": { nama: "shift.polaReg61Nama", desk: "shift.polaReg61Desk" },
+};
+
+/** Nama shift bawaan di legenda pratinjau. */
+const TEKS_SHIFT_DEF: Record<ShiftCode, KunciTeks> = {
+  PAGI: "shift.defPagi",
+  SIANG: "shift.defSiang",
+  MALAM: "shift.defMalam",
+  P12: "shift.defPagi12",
+  M12: "shift.defMalam12",
+  REG: "shift.defReguler",
+};
 
 /** Urutan contoh untuk kartu pola; pola reguler ditampilkan Senin–Minggu. */
 function previewSlots(p: { cycle?: PatternSlot[]; weekday?: PatternSlot[] }): PatternSlot[] {
@@ -68,7 +94,21 @@ function previewSlots(p: { cycle?: PatternSlot[]; weekday?: PatternSlot[] }): Pa
  * nama bulan di satu tempat tidak ikut ke sini.
  */
 function dateLabel(iso: string) {
-  return labelTanggalSingkat(iso);
+  const locale = localeAktif();
+  if (locale === "id-ID") return labelTanggalSingkat(iso);
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${iso}T00:00:00Z`));
+}
+
+/** Nama hari singkat untuk bahasa selain Indonesia (Indonesia tetap HARI_SINGKAT). */
+function hariSingkatIntl(iso: string, locale: string) {
+  return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
+    new Date(`${iso}T00:00:00Z`),
+  );
 }
 
 export function ShiftPatternPlanner({
@@ -88,6 +128,7 @@ export function ShiftPatternPlanner({
   defaultSiteId: number | null;
   onApplied: (result: BulkResult) => void;
 }) {
+  const { t, locale } = useBahasa();
   const today = jakartaDateIso();
   const [mode, setMode] = useState<"week" | "month">("month");
   const [weekAnchor, setWeekAnchor] = useState(() => addDaysIso(mondayOf(today), 7));
@@ -186,8 +227,8 @@ export function ShiftPatternPlanner({
     setBusy(true);
     setError(null);
     try {
-      if (!crew.length) throw new Error("Pilih minimal satu personel.");
-      if (!cycle?.length && !weekday) throw new Error("Pola belum diisi.");
+      if (!crew.length) throw new Error(t("shift.pilihMinimalSatu"));
+      if (!cycle?.length && !weekday) throw new Error(t("shift.polaBelumDiisi"));
       const entries = crew.flatMap((person, p) =>
         dates
           .map((date, d) => ({ userId: person.id, date, code: plan.grid[p][d] }))
@@ -209,7 +250,7 @@ export function ShiftPatternPlanner({
       });
       onApplied(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menyimpan jadwal.");
+      setError(err instanceof Error ? err.message : t("shift.gagalSimpanJadwal"));
     } finally {
       setBusy(false);
     }
@@ -222,48 +263,51 @@ export function ShiftPatternPlanner({
   return (
     <div className="lp-planner" role="dialog" aria-modal="true" aria-labelledby="lp-planner-title">
       <header className="lp-planner-top">
-        <button type="button" className="lp-topbar-back" aria-label="Tutup" onClick={onClose}>
+        <button type="button" className="lp-topbar-back" aria-label={t("shift.tutup")} onClick={onClose}>
           <X aria-hidden="true" />
         </button>
         <div className="lp-topbar-titlewrap">
-          <h1 id="lp-planner-title" className="lp-topbar-title">Buat Jadwal Berpola</h1>
-          <p className="lp-topbar-subtitle">Mingguan atau bulanan, sekali simpan</p>
+          <h1 id="lp-planner-title" className="lp-topbar-title">{t("shift.buatJadwalBerpola")}</h1>
+          <p className="lp-topbar-subtitle">{t("shift.buatJadwalSub")}</p>
         </div>
       </header>
 
       <div className="lp-planner-body">
         {/* 1. Periode */}
         <section className="lp-planner-section">
-          <h2><span>1</span> Periode</h2>
-          <div className="lp-planner-seg" role="radiogroup" aria-label="Periode jadwal">
+          <h2><span>1</span> {t("shift.periode")}</h2>
+          <div className="lp-planner-seg" role="radiogroup" aria-label={t("shift.periodeJadwal")}>
             <button type="button" role="radio" aria-checked={mode === "week"} className={mode === "week" ? "is-active" : ""} onClick={() => setMode("week")}>
-              <CalendarDays aria-hidden="true" /> Mingguan
+              <CalendarDays aria-hidden="true" /> {t("shift.mingguan")}
             </button>
             <button type="button" role="radio" aria-checked={mode === "month"} className={mode === "month" ? "is-active" : ""} onClick={() => setMode("month")}>
-              <CalendarRange aria-hidden="true" /> Bulanan
+              <CalendarRange aria-hidden="true" /> {t("shift.bulanan")}
             </button>
           </div>
           {mode === "week" ? (
             <label className="lp-planner-field">
-              <span>Minggu mulai (Senin)</span>
+              <span>{t("shift.mingguMulai")}</span>
               <input type="date" value={weekAnchor} onChange={(e) => e.target.value && setWeekAnchor(mondayOf(e.target.value))} />
             </label>
           ) : (
             <label className="lp-planner-field">
-              <span>Bulan</span>
+              <span>{t("shift.bulan")}</span>
               <input type="month" value={monthAnchor} onChange={(e) => e.target.value && setMonthAnchor(e.target.value)} />
             </label>
           )}
           <p className="lp-planner-hint">
-            {dateLabel(dates[0])} – {dateLabel(dates[dates.length - 1])} · {dates.length} hari
+            {dateLabel(dates[0])} – {dateLabel(dates[dates.length - 1])} ·{" "}
+            {t("shift.nHari", { jumlah: dates.length })}
           </p>
         </section>
 
         {/* 2. Pola */}
         <section className="lp-planner-section">
-          <h2><span>2</span> Pola Shift</h2>
-          <div className="lp-planner-patterns" role="radiogroup" aria-label="Pola shift">
-            {SHIFT_PATTERNS.map((p) => (
+          <h2><span>2</span> {t("shift.polaShift")}</h2>
+          <div className="lp-planner-patterns" role="radiogroup" aria-label={t("shift.polaShiftAria")}>
+            {SHIFT_PATTERNS.map((p) => {
+              const teks = TEKS_POLA[p.id];
+              return (
               <button
                 key={p.id}
                 type="button"
@@ -273,22 +317,23 @@ export function ShiftPatternPlanner({
                 onClick={() => setPatternId(p.id)}
               >
                 <span className="lp-planner-pattern-head">
-                  <strong>{p.name}</strong>
+                  <strong>{teks ? t(teks.nama) : p.name}</strong>
                   {p.recommended ? (
-                    <em><Sparkles aria-hidden="true" /> {p.recommended}</em>
+                    <em><Sparkles aria-hidden="true" /> {teks?.rekom ? t(teks.rekom) : p.recommended}</em>
                   ) : null}
                 </span>
-                <span className="lp-planner-cycle" aria-label={`Urutan ${p.tagline}`}>
+                <span className="lp-planner-cycle" aria-label={t("shift.urutan", { pola: p.tagline })}>
                   {previewSlots(p).map((slot, i) => (
                     <i key={i} className={`is-${slotTone(slot)}`}>{slotLabel(slot)}</i>
                   ))}
                 </span>
-                <span className="lp-planner-pattern-desc">{p.description}</span>
+                <span className="lp-planner-pattern-desc">{teks ? t(teks.desk) : p.description}</span>
                 <span className="lp-planner-pattern-meta">
-                  ±{patternWeeklyHours(p)} jam/minggu · ideal {p.idealCrew} orang/pos
+                  {t("shift.polaMeta", { jam: patternWeeklyHours(p), ideal: p.idealCrew })}
                 </span>
               </button>
-            ))}
+              );
+            })}
             <button
               type="button"
               role="radio"
@@ -297,29 +342,29 @@ export function ShiftPatternPlanner({
               onClick={() => setPatternId(CUSTOM_PATTERN_ID)}
             >
               <span className="lp-planner-pattern-head">
-                <strong>Pola Kustom</strong>
+                <strong>{t("shift.polaKustom")}</strong>
               </span>
-              <span className="lp-planner-pattern-desc">Susun sendiri urutan shift dan libur sesuai kebutuhan pos.</span>
+              <span className="lp-planner-pattern-desc">{t("shift.polaKustomSub")}</span>
             </button>
           </div>
 
           {patternId === CUSTOM_PATTERN_ID ? (
             <div className="lp-planner-custom">
-              <div className="lp-planner-cycle lp-planner-cycle--lg" aria-label="Urutan pola kustom">
+              <div className="lp-planner-cycle lp-planner-cycle--lg" aria-label={t("shift.urutanKustom")}>
                 {customCycle.length ? (
                   customCycle.map((slot, i) => (
                     <button
                       key={i}
                       type="button"
                       className={`is-${slotTone(slot)}`}
-                      aria-label={`Hapus urutan ke-${i + 1}`}
+                      aria-label={t("shift.hapusUrutan", { ke: i + 1 })}
                       onClick={() => setCustomCycle((prev) => prev.filter((_, idx) => idx !== i))}
                     >
                       {slotLabel(slot)}
                     </button>
                   ))
                 ) : (
-                  <small>Ketuk tombol di bawah untuk menyusun pola.</small>
+                  <small>{t("shift.ketukUntukMenyusun")}</small>
                 )}
               </div>
               <div className="lp-planner-chips">
@@ -335,11 +380,11 @@ export function ShiftPatternPlanner({
                       )
                     }
                   >
-                    <Plus aria-hidden="true" /> {choice.label}
+                    <Plus aria-hidden="true" /> {t(choice.label)}
                   </button>
                 ))}
                 <button type="button" className="is-reset" onClick={() => setCustomCycle([])}>
-                  <RotateCcw aria-hidden="true" /> Ulang
+                  <RotateCcw aria-hidden="true" /> {t("shift.ulang")}
                 </button>
               </div>
               {/*
@@ -352,24 +397,24 @@ export function ShiftPatternPlanner({
                 tombol dimatikan saat penuh, dan panjang siklus selalu terlihat.
               */}
               <p className="lp-planner-hint">
-                Panjang siklus: <strong>{customCycle.length}</strong> hari (maksimal{" "}
-                {MAKS_SIKLUS_KUSTOM} hari = bulan terpanjang).
+                {t("shift.panjangSiklus")} <strong>{customCycle.length}</strong>{" "}
+                {t("shift.panjangSiklusMaks", { maks: MAKS_SIKLUS_KUSTOM })}
                 {customCycle.length >= MAKS_SIKLUS_KUSTOM
-                  ? " Batas tercapai — hapus satu slot dulu bila ingin menggantinya."
+                  ? ` ${t("shift.batasTercapai")}`
                   : customCycle.length > 0 && customCycle.length < dates.length
-                    ? ` Siklus ini akan diulang dari awal pada hari ke-${customCycle.length + 1}.`
+                    ? ` ${t("shift.siklusDiulang", { ke: customCycle.length + 1 })}`
                     : ""}
               </p>
-              <p className="lp-planner-hint">Ketuk kotak urutan untuk menghapusnya. Siklus {customCycle.length} hari.</p>
+              <p className="lp-planner-hint">{t("shift.ketukKotakHapus", { jumlah: customCycle.length })}</p>
             </div>
           ) : null}
         </section>
 
         {/* 3. Site & personel */}
         <section className="lp-planner-section">
-          <h2><span>3</span> Site &amp; Personel</h2>
+          <h2><span>3</span> {t("shift.sitePersonel")}</h2>
           <label className="lp-planner-field">
-            <span>Site / pos</span>
+            <span>{t("shift.sitePos")}</span>
             <select value={siteId} onChange={(e) => setSiteId(Number(e.target.value))}>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
@@ -377,9 +422,9 @@ export function ShiftPatternPlanner({
             </select>
           </label>
           <div className="lp-planner-crew-head">
-            <span><Users aria-hidden="true" /> {crew.length} dipilih · ideal {idealCrew} orang</span>
+            <span><Users aria-hidden="true" /> {t("shift.dipilihIdeal", { jumlah: crew.length, ideal: idealCrew })}</span>
             <button type="button" onClick={() => setShowAllPersonnel((v) => !v)}>
-              {showAllPersonnel ? "Hanya site ini" : "Semua site"}
+              {showAllPersonnel ? t("shift.hanyaSiteIni") : t("shift.semuaSite")}
             </button>
           </div>
           {sitePersonnel.length ? (
@@ -391,30 +436,32 @@ export function ShiftPatternPlanner({
                     <button type="button" className={on ? "is-on" : ""} aria-pressed={on} onClick={() => toggle(p.id)}>
                       <span className="lp-planner-check" aria-hidden="true">{on ? <Check /> : null}</span>
                       <span className="lp-planner-crew-name">{p.full_name}</span>
-                      <small>{p.role === "supervisor" ? "Danru" : "Anggota"}</small>
+                      <small>{p.role === "supervisor" ? t("shift.danru") : t("shift.anggota")}</small>
                     </button>
                   </li>
                 );
               })}
             </ul>
           ) : (
-            <p className="lp-planner-hint">Belum ada personel di site ini. Ketuk “Semua site”.</p>
+            <p className="lp-planner-hint">{t("shift.belumAdaPersonel")}</p>
           )}
           <label className="lp-planner-switch">
             <input type="checkbox" checked={stagger} onChange={(e) => setStagger(e.target.checked)} disabled={!isRotation} />
             <span>
-              <strong>Geser rotasi antar personel</strong>
-              <small>Tiap orang mulai di titik siklus berbeda agar semua shift terisi setiap hari.</small>
+              <strong>{t("shift.geserRotasi")}</strong>
+              <small>{t("shift.geserRotasiSub")}</small>
             </span>
           </label>
           <label className="lp-planner-switch">
             <input type="checkbox" checked={replaceExisting} onChange={(e) => setReplaceExisting(e.target.checked)} />
             <span>
-              <strong>Timpa jadwal yang sudah ada</strong>
+              <strong>{t("shift.timpaJadwal")}</strong>
               <small>
                 {conflictCount
-                  ? `${conflictCount} jadwal lama di periode ini akan ${replaceExisting ? "diganti" : "dilewati"}.`
-                  : "Tidak ada jadwal lama yang bentrok."}
+                  ? replaceExisting
+                    ? t("shift.jadwalLamaDiganti", { jumlah: conflictCount })
+                    : t("shift.jadwalLamaDilewati", { jumlah: conflictCount })
+                  : t("shift.tidakAdaBentrok")}
               </small>
             </span>
           </label>
@@ -422,28 +469,28 @@ export function ShiftPatternPlanner({
 
         {/* 4. Pratinjau */}
         <section className="lp-planner-section">
-          <h2><span>4</span> Pratinjau</h2>
+          <h2><span>4</span> {t("shift.pratinjau")}</h2>
           <div className="lp-planner-stats">
-            <div><strong>{weeklyHours}</strong><small>jam/minggu (pola)</small></div>
+            <div><strong>{weeklyHours}</strong><small>{t("shift.jamMingguPola")}</small></div>
             <div className={plan.gapDays.length ? "is-warn" : "is-ok"}>
               <strong>{isRotation ? plan.gapDays.length : "–"}</strong>
-              <small>hari shift kosong</small>
+              <small>{t("shift.hariShiftKosong")}</small>
             </div>
             <div className={maxPersonHours > 56 ? "is-danger" : maxPersonHours > 40 ? "is-warn" : "is-ok"}>
               <strong>{maxPersonHours}</strong>
-              <small>jam/mgg tertinggi</small>
+              <small>{t("shift.jamMggTertinggi")}</small>
             </div>
           </div>
           {isRotation && crew.length && plan.gapDays.length ? (
             <p className="lp-planner-alert">
               <AlertTriangle aria-hidden="true" />
-              Ada {plan.gapDays.length} hari dengan shift tanpa penjaga. Tambah personel sampai {idealCrew} orang atau aktifkan geser rotasi.
+              {t("shift.adaHariTanpaPenjaga", { jumlah: plan.gapDays.length, ideal: idealCrew })}
             </p>
           ) : null}
           {maxPersonHours > 40 ? (
             <p className="lp-planner-alert is-soft">
               <AlertTriangle aria-hidden="true" />
-              Melebihi 40 jam/minggu: kelebihan jam dihitung lembur (UU Ketenagakerjaan, maks. lembur 18 jam/minggu).
+              {t("shift.melebihi40")}
             </p>
           ) : null}
           {/*
@@ -454,11 +501,16 @@ export function ShiftPatternPlanner({
             <p className={`lp-planner-alert ${sisaKosong.length ? "" : "is-soft"}`}>
               <AlertTriangle aria-hidden="true" />
               {sisaKosong.length === 0
-                ? `${hariBelumDijadwalkan.length} hari masih "Belum dijadwalkan", dan pola ini mengisi semuanya.`
-                : `${sisaKosong.length} dari ${dates.length} hari tetap "Belum dijadwalkan" setelah pola ini: ` +
-                  `${sisaKosong.slice(0, 8).map((iso) => Number(iso.slice(8))).join(", ")}` +
-                  `${sisaKosong.length > 8 ? `, dan ${sisaKosong.length - 8} hari lain` : ""}. ` +
-                  "Tambah personel atau buat jadwal terpisah untuk hari itu."}
+                ? t("shift.polaMengisiSemua", { jumlah: hariBelumDijadwalkan.length })
+                : t("shift.sisaBelumDijadwalkan", {
+                    sisa: sisaKosong.length,
+                    total: dates.length,
+                    tanggal:
+                      sisaKosong.slice(0, 8).map((iso) => Number(iso.slice(8))).join(", ") +
+                      (sisaKosong.length > 8
+                        ? t("shift.danHariLain", { jumlah: sisaKosong.length - 8 })
+                        : ""),
+                  })}
             </p>
           ) : null}
 
@@ -467,17 +519,20 @@ export function ShiftPatternPlanner({
               <div className="lp-planner-grid-wrap">
                 <table className="lp-planner-grid">
                   <caption className="lp-planner-grid-cap">
-                    Jadwal {dates.length} hari · {dateLabel(dates[0])} – {dateLabel(dates[dates.length - 1])}.
-                    Geser ke samping untuk melihat seluruh tanggal.
+                    {t("shift.captionJadwal", {
+                      jumlah: dates.length,
+                      dari: dateLabel(dates[0]),
+                      sampai: dateLabel(dates[dates.length - 1]),
+                    })}
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col">Personel</th>
+                      <th scope="col">{t("shift.personel")}</th>
                       {dates.map((iso) => {
                         const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
                         return (
                           <th key={iso} scope="col" className={dow === 0 ? "is-sun" : ""}>
-                            <small>{HARI_SINGKAT[dow]}</small>
+                            <small>{locale === "id-ID" ? HARI_SINGKAT[dow] : hariSingkatIntl(iso, locale)}</small>
                             {Number(iso.slice(8))}
                           </th>
                         );
@@ -490,7 +545,7 @@ export function ShiftPatternPlanner({
                         <th scope="row">
                           <span>{person.full_name}</span>
                           <small className={plan.hours[p].perWeek > 56 ? "is-danger" : plan.hours[p].perWeek > 40 ? "is-warn" : ""}>
-                            ±{plan.hours[p].perWeek} j/mgg
+                            {t("shift.jamPerMgg", { jam: plan.hours[p].perWeek })}
                           </small>
                         </th>
                         {plan.grid[p].map((slot, d) => (
@@ -502,7 +557,7 @@ export function ShiftPatternPlanner({
                     ))}
                     {isRotation ? (
                       <tr className="lp-planner-coverage">
-                        <th scope="row"><span>Terisi</span></th>
+                        <th scope="row"><span>{t("shift.terisi")}</span></th>
                         {plan.coverage.map((c, d) => (
                           <td key={dates[d]} className={plan.gapDays.includes(d) ? "is-gap" : ""}>
                             {Object.values(c).reduce((a, b) => a + (b ?? 0), 0)}
@@ -514,12 +569,15 @@ export function ShiftPatternPlanner({
                 </table>
               </div>
               <p className="lp-planner-hint">
-                Pratinjau {dates.length} kolom tanggal, dari {dateLabel(dates[0])} sampai{" "}
-                {dateLabel(dates[dates.length - 1])}.
+                {t("shift.pratinjauKolom", {
+                  jumlah: dates.length,
+                  dari: dateLabel(dates[0]),
+                  sampai: dateLabel(dates[dates.length - 1]),
+                })}
               </p>
             </>
           ) : (
-            <p className="lp-planner-hint">Pilih personel untuk melihat pratinjau.</p>
+            <p className="lp-planner-hint">{t("shift.pilihPersonelPratinjau")}</p>
           )}
           <div className="lp-planner-legend">
             {(Object.keys(SHIFT_DEFS) as ShiftCode[])
@@ -527,10 +585,10 @@ export function ShiftPatternPlanner({
               .map((code) => (
                 <span key={code}>
                   <i className={`is-${slotTone(code)}`}>{slotLabel(code)}</i>
-                  {SHIFT_DEFS[code].name} {SHIFT_DEFS[code].start}–{SHIFT_DEFS[code].end}
+                  {t(TEKS_SHIFT_DEF[code])} {SHIFT_DEFS[code].start}–{SHIFT_DEFS[code].end}
                 </span>
               ))}
-            <span><i className="is-libur">L</i>Libur</span>
+            <span><i className="is-libur">L</i>{t("shift.libur")}</span>
           </div>
         </section>
 
@@ -538,9 +596,9 @@ export function ShiftPatternPlanner({
       </div>
 
       <footer className="lp-planner-foot">
-        <button type="button" className="lp-planner-cancel" onClick={onClose}>Batal</button>
+        <button type="button" className="lp-planner-cancel" onClick={onClose}>{t("shift.batal")}</button>
         <button type="button" className="lp-planner-apply" onClick={() => void apply()} disabled={busy || !crew.length}>
-          {busy ? "Menyimpan…" : `Terapkan ke ${crew.length} personel`}
+          {busy ? t("shift.menyimpan") : t("shift.terapkanKe", { jumlah: crew.length })}
         </button>
       </footer>
     </div>

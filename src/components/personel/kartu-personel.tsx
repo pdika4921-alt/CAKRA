@@ -10,16 +10,23 @@
 import React from "react";
 import { Clock3, LogIn, LogOut, MapPin } from "lucide-react";
 import { mediaUrl } from "@/lib/api-base";
+import { localeAktif, t, useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 export type StatusPersonel = "hadir" | "terlambat" | "selesai" | "izin" | "belum";
 
-export const LABEL_STATUS_PERSONEL: Record<StatusPersonel, string> = {
-  hadir: "Tepat Waktu",
-  terlambat: "Terlambat",
-  selesai: "Selesai",
-  izin: "Izin",
-  belum: "Belum Absen",
+/** Kunci kamus label status; diterjemahkan saat render lewat labelStatusPersonel(). */
+export const KUNCI_STATUS_PERSONEL: Record<StatusPersonel, KunciTeks> = {
+  hadir: "peta.tepatWaktu",
+  terlambat: "peta.terlambat",
+  selesai: "peta.selesai",
+  izin: "peta.izin",
+  belum: "peta.belumAbsen",
 };
+
+/** Label status sesuai bahasa aktif (panggil saat render, bukan di level modul). */
+export function labelStatusPersonel(status: StatusPersonel): string {
+  return t(KUNCI_STATUS_PERSONEL[status]);
+}
 
 /** Satu baris di kotak rincian kartu (dua kolom per baris). */
 export interface RincianPersonel {
@@ -54,7 +61,7 @@ const IKON: Record<RincianPersonel["ikon"], React.ReactNode> = {
 export function labelTanggalSingkat(tanggal: string): string {
   const d = new Date(`${tanggal}T00:00:00`);
   if (Number.isNaN(d.getTime())) return tanggal;
-  const bagian = new Intl.DateTimeFormat("id-ID", {
+  const bagian = new Intl.DateTimeFormat(localeAktif(), {
     weekday: "short",
     day: "2-digit",
     month: "short",
@@ -83,7 +90,7 @@ export function labelWaktuAbsen(iso: string | null): string {
   const teks = iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`;
   const d = new Date(teks);
   if (Number.isNaN(d.getTime())) return "-";
-  const jam = new Intl.DateTimeFormat("id-ID", {
+  const jam = new Intl.DateTimeFormat(localeAktif(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -106,6 +113,7 @@ export function KartuPersonel({
   lencana,
   catatan,
 }: KartuPersonelProps) {
+  const { t } = useBahasa();
   const inisial = nama.trim().slice(0, 1).toUpperCase() || "?";
   return (
     <article className={`lp-personel-kartu is-${status}`}>
@@ -115,7 +123,7 @@ export function KartuPersonel({
           <i className={`lp-personel-titik is-${status}`} />
         </span>
         <span className="lp-personel-identitas">
-          <small className="lp-personel-id">ID: {idPegawai || "belum diisi"}</small>
+          <small className="lp-personel-id">ID: {idPegawai || t("peta.belumDiisi")}</small>
           <strong className="lp-personel-nama">{nama.toUpperCase()}</strong>
         </span>
       </header>
@@ -124,7 +132,7 @@ export function KartuPersonel({
         <MapPin aria-hidden="true" />
         <span>
           <small>SITE LOCATION</small>
-          {site || "Belum ditempatkan"}
+          {site || t("peta.belumDitempatkan")}
         </span>
       </p>
 
@@ -150,12 +158,13 @@ export function KartuPersonel({
 
 /** Legenda warna titik status; dipakai di atas daftar pada kedua layar. */
 export function LegendaPersonel({ status }: { status: StatusPersonel[] }) {
+  useBahasa();
   return (
     <p className="lp-personel-legenda">
       {status.map((s) => (
         <span key={s}>
           <i className={`lp-personel-titik is-${s}`} />
-          {LABEL_STATUS_PERSONEL[s]}
+          {labelStatusPersonel(s)}
         </span>
       ))}
     </p>

@@ -35,6 +35,7 @@ import { useApprovalSummary } from "@/lib/use-approval-summary";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import AttendanceIncidentDistribution from "@/components/dashboard/attendance-incident-distribution";
+import { useBahasa } from "@/lib/bahasa";
 
 interface OverviewResponse {
   kpis: {
@@ -61,6 +62,7 @@ interface OverviewResponse {
 
 function AndroidOverview({ data }: { data?: OverviewResponse }) {
   const navigate = useNavigate();
+  const { t } = useBahasa();
   const { user } = useAuth();
   const approval = useApprovalSummary();
   const online = data ? `${data.kpis.onlineGuards}/${data.kpis.guardCount}` : "–/–";
@@ -75,10 +77,10 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
       roles: ["super_admin", "owner", "company_admin", "supervisor"],
     },
     { to: "/dashboard/chat", label: "Chat", icon: MessageSquareWarning, iconImage: "/gambar/ICONMENU/ikon_chat.png", roles: ALL_ROLES },
-    { to: "/dashboard/incidents", label: "Laporan Insiden", icon: ClipboardList, iconImage: "/gambar/ICONMENU/ikon_laporan_insiden.png", roles: ALL_ROLES },
+    { to: "/dashboard/incidents", label: t("dasbor.laporanInsiden"), icon: ClipboardList, iconImage: "/gambar/ICONMENU/ikon_laporan_insiden.png", roles: ALL_ROLES },
     {
       to: "/dashboard/shifts",
-      label: "Jadwal Shift",
+      label: t("dasbor.jadwalShift"),
       icon: CalendarDays,
       iconImage: "/gambar/ICONMENU/ikon_jadwal_shift.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor", "client"],
@@ -99,7 +101,7 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
     },
     {
       to: "/dashboard/settings",
-      label: "Pengaturan",
+      label: t("dasbor.pengaturan"),
       icon: Settings,
       iconImage: "/gambar/ICONMENU/ikon_pengaturan.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor"],
@@ -109,7 +111,7 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
   return (
     <div
       className="lp-android-overview lp-home-cheerful"
-      style={{ backgroundImage: 'url("/gambar/latar_home_flat.webp")' }}
+      style={{ backgroundImage: 'url("/gambar/latar_bg1.jpg")' }}
     >
       {/* Header tunggal beserta tanggal dan jam ada di DashboardLayout. */}
 
@@ -117,11 +119,11 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
       <section className="lp-android-notice lp-home-apel" aria-labelledby="lp-android-apel-title">
         <span className="lp-home-apel-icon" aria-hidden="true"><Bell /></span>
         <div className="lp-home-apel-body">
-          <h1 id="lp-android-apel-title">Apel Sore</h1>
-          <p>Apel sore pukul 16.00 WIB</p>
+          <h1 id="lp-android-apel-title">{t("dasbor.apelSore")}</h1>
+          <p>{t("dasbor.apelSorePukul")}</p>
           <div className="lp-android-pills">
-            <span className="lp-android-pill lp-android-pill--safe">Online: <strong>{online}</strong></span>
-            <span className="lp-android-pill lp-android-pill--amber">Patroli: <strong>{compliance}</strong></span>
+            <span className="lp-android-pill lp-android-pill--safe">{t("dasbor.pilOnline")} <strong>{online}</strong></span>
+            <span className="lp-android-pill lp-android-pill--amber">{t("dasbor.pilPatroli")} <strong>{compliance}</strong></span>
           </div>
         </div>
       </section>
@@ -131,14 +133,14 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
         type="button"
         className="lp-home-absensi"
         onClick={() => navigate("/dashboard/attendance")}
-        aria-label="Absensi dengan wajah"
+        aria-label={t("dasbor.absensiWajahAria")}
       >
         <span className="lp-home-absensi-icon" aria-hidden="true">
           <img src="/gambar/ICONMENU/ikon_absensi.png" alt="" />
         </span>
         <span className="lp-home-absensi-copy">
-          <strong className="lp-home-absensi-title">Absensi</strong>
-          <span className="lp-home-absensi-sub">Absen dengan wajah</span>
+          <strong className="lp-home-absensi-title">{t("dasbor.absensi")}</strong>
+          <span className="lp-home-absensi-sub">{t("dasbor.absenWajah")}</span>
         </span>
         <ChevronRight className="lp-home-absensi-chevron" aria-hidden="true" />
       </button>
@@ -149,11 +151,11 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
           type="button"
           className="lp-home-sos"
           onClick={() => navigate("/dashboard/monitoring")}
-          aria-label="SOS - Buka peta"
+          aria-label={t("dasbor.sosBukaPetaAria")}
         >
           <span className="lp-home-sos-copy">
             <strong className="lp-home-sos-title">SOS</strong>
-            <span className="lp-home-sos-sub">Buka peta</span>
+            <span className="lp-home-sos-sub">{t("dasbor.bukaPeta")}</span>
           </span>
           <span className="lp-home-sos-icon" aria-hidden="true">
             <img src="/gambar/ICONMENU/ikon_sos.png" alt="" />
@@ -163,9 +165,9 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
           type="button"
           className="lp-home-patrol"
           onClick={() => navigate("/dashboard/patrols")}
-          aria-label="Buat Laporan Patroli"
+          aria-label={t("dasbor.buatLaporanPatroli")}
         >
-          <strong className="lp-home-patrol-title">Buat Laporan Patroli</strong>
+          <strong className="lp-home-patrol-title">{t("dasbor.buatLaporanPatroli")}</strong>
           <span className="lp-home-patrol-icon" aria-hidden="true">
             <img src="/gambar/ICONMENU/ikon_laporan_patroli.png" alt="" />
           </span>
@@ -173,7 +175,7 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
       </div>
 
       {/* Grid Menu Sekunder (3 Kolom seragam) */}
-      <nav className="lp-android-menu-list" aria-label="Aksi cepat dashboard">
+      <nav className="lp-android-menu-list" aria-label={t("dasbor.aksiCepat")}>
         <div className="lp-home-menu-grid">
           {secondaryActions.map((action) => {
             const Icon = action.icon;
@@ -193,7 +195,7 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
                 {pending > 0 ? (
                   <span
                     className="lp-home-menu-badge"
-                    aria-label={`${pending} approval menunggu`}
+                    aria-label={t("dasbor.approvalMenunggu", { jumlah: pending })}
                   >
                     {pending}
                   </span>
@@ -208,6 +210,7 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
 }
 
 export default function OverviewPage() {
+  const { t } = useBahasa();
   const { selectedCompanyId, selectedSiteId, timezone } = useAuth();
   const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState<{
@@ -258,14 +261,14 @@ export default function OverviewPage() {
       });
       setExportNotice({
         tone: "success",
-        message: `${saved.filename} berhasil dibuat (${saved.location}).`,
+        message: t("dasbor.eksporBerhasil", { berkas: saved.filename, lokasi: saved.location }),
       });
     } catch (exportError) {
       setExportNotice({
         tone: "error",
-        message: `Gagal mengunduh rekap: ${
-          exportError instanceof Error ? exportError.message : "terjadi kesalahan"
-        }`,
+        message: t("dasbor.eksporGagal", {
+          pesan: exportError instanceof Error ? exportError.message : t("dasbor.terjadiKesalahan"),
+        }),
       });
     } finally {
       setExporting(false);
@@ -293,7 +296,7 @@ export default function OverviewPage() {
     return (
       <Card>
         <CardContent className="p-6 text-sm text-[var(--lp-alert-ink)]">
-          Gagal memuat statistik operasional.
+          {t("dasbor.gagalMemuatStatistik")}
         </CardContent>
       </Card>
     );
@@ -307,10 +310,10 @@ export default function OverviewPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-lg font-bold text-[var(--lp-ink)]">
-            Dashboard Operasional Pengamanan
+            {t("dasbor.judulOperasional")}
           </h1>
           <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
-            Statistik kepatuhan patroli, kehadiran, insiden, dan saldo kasbon aktif.
+            {t("dasbor.subOperasional")}
           </p>
         </div>
         <div className="no-print flex items-center gap-2">
@@ -321,11 +324,11 @@ export default function OverviewPage() {
             disabled={exporting}
           >
             <Download className="h-4 w-4" />
-            <span>{exporting ? "Menyiapkan..." : "Ekspor Excel/CSV"}</span>
+            <span>{exporting ? t("dasbor.menyiapkan") : t("dasbor.eksporExcel")}</span>
           </Button>
           <Button variant="secondary" size="sm" onClick={() => window.print()}>
             <Printer className="h-4 w-4" />
-            <span>Cetak PDF</span>
+            <span>{t("dasbor.cetakPdf")}</span>
           </Button>
         </div>
       </div>
@@ -340,49 +343,49 @@ export default function OverviewPage() {
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <Card className="min-w-0">
           <CardHeader className="gap-0.5 p-3 pb-1.5">
-            <CardDescription>Personel Online</CardDescription>
+            <CardDescription>{t("dasbor.personelOnline")}</CardDescription>
             <CardTitle className="font-mono text-base leading-tight tabular-nums sm:text-lg">
               {data.kpis.onlineGuards} / {data.kpis.guardCount}
             </CardTitle>
           </CardHeader>
           <CardContent className="px-3 pb-3 pt-0 text-sm text-[var(--lp-safe-ink)]">
-            GPS aktif & siap tugas
+            {t("dasbor.gpsAktifSiap")}
           </CardContent>
         </Card>
 
         <Card className="min-w-0">
           <CardHeader className="gap-0.5 p-3 pb-1.5">
-            <CardDescription>Kepatuhan Patroli</CardDescription>
+            <CardDescription>{t("dasbor.kepatuhanPatroli")}</CardDescription>
             <CardTitle className="font-mono text-base leading-tight tabular-nums text-[var(--lp-safe-ink)] sm:text-lg">
               {data.kpis.patrolCompliancePct}%
             </CardTitle>
           </CardHeader>
           <CardContent className="px-3 pb-3 pt-0 text-sm text-[var(--lp-ink-soft)]">
-            {data.kpis.patrolTotal} checkpoint tercatat
+            {t("dasbor.checkpointTercatat", { jumlah: data.kpis.patrolTotal })}
           </CardContent>
         </Card>
 
         <Card className="min-w-0">
           <CardHeader className="gap-0.5 p-3 pb-1.5">
-            <CardDescription>Insiden & SOS</CardDescription>
+            <CardDescription>{t("dasbor.insidenSos")}</CardDescription>
             <CardTitle className="font-mono text-base leading-tight tabular-nums text-[var(--lp-amber-ink)] sm:text-lg">
-              {data.kpis.openIncidents} Insiden · {data.kpis.activeSos} SOS
+              {t("dasbor.insidenDanSos", { insiden: data.kpis.openIncidents, sos: data.kpis.activeSos })}
             </CardTitle>
           </CardHeader>
           <CardContent className="px-3 pb-3 pt-0 text-sm text-[var(--lp-ink-soft)]">
-            Perlu tindak lanjut
+            {t("dasbor.perluTindakLanjut")}
           </CardContent>
         </Card>
 
         <Card className="min-w-0">
           <CardHeader className="gap-0.5 p-3 pb-1.5">
-            <CardDescription>Kasbon Berjalan</CardDescription>
+            <CardDescription>{t("dasbor.kasbonBerjalan")}</CardDescription>
             <CardTitle className="break-words font-mono text-base leading-tight tabular-nums sm:text-lg">
               {formatRupiah(data.kpis.kasbonTotal)}
             </CardTitle>
           </CardHeader>
           <CardContent className="px-3 pb-3 pt-0 text-sm text-[var(--lp-ink-soft)]">
-            Potongan payroll berjalan
+            {t("dasbor.potonganPayroll")}
           </CardContent>
         </Card>
       </div>
@@ -394,8 +397,8 @@ export default function OverviewPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-12">
           <CardHeader>
-            <CardTitle>Tren Kepatuhan Patroli & Kehadiran (7 Hari)</CardTitle>
-            <CardDescription>Persentase pemindaian tepat waktu dan absensi valid</CardDescription>
+            <CardTitle>{t("dasbor.trenJudulWeb")}</CardTitle>
+            <CardDescription>{t("dasbor.trenSub")}</CardDescription>
           </CardHeader>
           <CardContent className="h-72">
             <ResponsiveContainer width="100%" height="100%">
@@ -413,7 +416,7 @@ export default function OverviewPage() {
                 <Area
                   type="monotone"
                   dataKey="kepatuhan"
-                  name="Kepatuhan (%)"
+                  name={t("dasbor.kepatuhanPersen")}
                   stroke="var(--lp-safe-ink)"
                   fill="var(--lp-safe-ink)"
                   fillOpacity={0.18}
@@ -422,7 +425,7 @@ export default function OverviewPage() {
                 <Area
                   type="monotone"
                   dataKey="kehadiran"
-                  name="Kehadiran (%)"
+                  name={t("dasbor.kehadiranPersen")}
                   stroke="var(--lp-amber)"
                   fill="var(--lp-amber)"
                   fillOpacity={0.1}
@@ -437,10 +440,8 @@ export default function OverviewPage() {
       {/* Audit Log Snapshot */}
       <Card>
         <CardHeader>
-          <CardTitle>Aktivitas Audit Terbaru</CardTitle>
-          <CardDescription>
-            Catatan kronologis perubahan sensitif dalam zona waktu {timezone}
-          </CardDescription>
+          <CardTitle>{t("dasbor.auditTerbaru")}</CardTitle>
+          <CardDescription>{t("dasbor.auditSub", { zona: timezone })}</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="divide-y divide-[var(--lp-line)]">

@@ -27,9 +27,11 @@ import {
 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { apiFetch } from "@/lib/api";
+import { kompresFoto, namaFotoJpg } from "@/lib/kompres-foto";
 import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import { useWs } from "@/lib/ws-context";
+import { localeAktif, useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 interface PesanCs {
   id: number;
@@ -86,19 +88,24 @@ interface RiwayatTiket {
   pesan: PesanCs[];
 }
 
-const LABEL_STATUS: Record<string, string> = {
-  ai: "Dijawab asisten AI",
-  antrean: "Menunggu petugas CS",
-  ditangani: "Sedang ditangani CS",
-  selesai: "Selesai",
-  ditutup: "Ditutup",
+const LABEL_STATUS: Record<string, KunciTeks> = {
+  ai: "bantuan.statusDijawabAsisten",
+  antrean: "bantuan.statusMenungguPetugas",
+  ditangani: "bantuan.statusSedangDitangani",
+  selesai: "bantuan.statusSelesai",
+  ditutup: "bantuan.statusDitutup",
 };
 
-const LABEL_PRIORITAS: Record<string, string> = {
-  rendah: "Prioritas rendah",
-  normal: "Prioritas normal",
-  tinggi: "Prioritas tinggi",
+const LABEL_PRIORITAS: Record<string, KunciTeks> = {
+  rendah: "bantuan.prioritasRendah",
+  normal: "bantuan.prioritasNormal",
+  tinggi: "bantuan.prioritasTinggi",
 };
+
+/** Label status/prioritas diterjemahkan saat render; nilai asing ditampilkan apa adanya. */
+function labelDari(peta: Record<string, KunciTeks>, nilai: string, t: (k: KunciTeks) => string): string {
+  return peta[nilai] ? t(peta[nilai]) : nilai;
+}
 
 /** Batas unggah sama dengan batas server (multer 5 MB) agar pesan galatnya jujur. */
 const MAKS_BYTE_FOTO = 5 * 1024 * 1024;
@@ -109,7 +116,7 @@ function jamDari(iso: string): string {
   // keterbacaan jam-menit, bukan untuk perhitungan apa pun.
   const d = new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString(localeAktif(), { hour: "2-digit", minute: "2-digit" });
 }
 
 function AsalPesan({ p }: { p: PesanCs }) {
@@ -128,13 +135,14 @@ function AsalPesan({ p }: { p: PesanCs }) {
 }
 
 function Gelembung({ p }: { p: PesanCs }) {
+  const { t } = useBahasa();
   return (
     <div className={`lp-bantuan-gelembung is-${p.sender_type}`}>
       <AsalPesan p={p} />
       <p>{p.body}</p>
       {p.attachment_url ? (
         <a href={mediaUrl(p.attachment_url)} target="_blank" rel="noreferrer">
-          <img src={mediaUrl(p.attachment_url)} alt="Lampiran foto" loading="lazy" />
+          <img src={mediaUrl(p.attachment_url)} alt={t("bantuan.lampiranFoto")} loading="lazy" />
         </a>
       ) : null}
     </div>
@@ -154,6 +162,7 @@ function RiwayatSatuTiket({ id, tutup }: { id: number; tutup: () => void }) {
     queryFn: () => apiFetch<RiwayatTiket>(`/api/cs/tiket/${id}`),
     retry: false,
   });
+  const { t } = useBahasa();
 
   return (
     <div className="lp-bantuan">
@@ -162,17 +171,17 @@ function RiwayatSatuTiket({ id, tutup }: { id: number; tutup: () => void }) {
           <button
             type="button"
             className="lp-bantuan-kembali"
-            aria-label="Kembali ke percakapan saya"
+            aria-label={t("bantuan.kembaliPercakapan")}
             onClick={tutup}
           >
             <ArrowLeft aria-hidden="true" />
           </button>
           <div>
-            <h2>Riwayat tiket</h2>
+            <h2>{t("bantuan.riwayatTiket")}</h2>
             <p>
               {data
-                ? `${data.tiket.ticket_no} - ${LABEL_STATUS[data.tiket.status] ?? data.tiket.status}`
-                : "Memuat..."}
+                ? `${data.tiket.ticket_no} - ${labelDari(LABEL_STATUS, data.tiket.status, t)}`
+                : t("bantuan.memuat")}
             </p>
           </div>
         </div>
@@ -180,37 +189,37 @@ function RiwayatSatuTiket({ id, tutup }: { id: number; tutup: () => void }) {
 
       {error ? (
         <p className="lp-bantuan-galat" role="alert">
-          {error instanceof Error ? error.message : "Riwayat tiket tidak dapat dibuka."}
+          {error instanceof Error ? error.message : t("bantuan.riwayatGagal")}
         </p>
       ) : null}
 
       {data ? (
         <dl className="lp-bantuan-rincian">
           <div>
-            <dt>Pengguna</dt>
+            <dt>{t("bantuan.pengguna")}</dt>
             <dd>{data.tiket.user_name}</dd>
           </div>
           <div>
-            <dt>Lokasi</dt>
-            <dd>{data.tiket.site_name || "Tidak disebutkan"}</dd>
+            <dt>{t("bantuan.lokasi")}</dt>
+            <dd>{data.tiket.site_name || t("bantuan.tidakDisebutkan")}</dd>
           </div>
           <div>
-            <dt>Kategori</dt>
+            <dt>{t("bantuan.kategori")}</dt>
             <dd>{data.tiket.kategoriLabel}</dd>
           </div>
           <div>
-            <dt>Prioritas</dt>
-            <dd>{LABEL_PRIORITAS[data.tiket.priority] ?? data.tiket.priority}</dd>
+            <dt>{t("bantuan.prioritas")}</dt>
+            <dd>{labelDari(LABEL_PRIORITAS, data.tiket.priority, t)}</dd>
           </div>
           <div>
-            <dt>Ditangani</dt>
-            <dd>{data.tiket.claimed_by_name || "Belum diambil"}</dd>
+            <dt>{t("bantuan.ditangani")}</dt>
+            <dd>{data.tiket.claimed_by_name || t("bantuan.belumDiambil")}</dd>
           </div>
         </dl>
       ) : null}
 
       <div className="lp-bantuan-pesan" role="log">
-        {isLoading ? <p className="lp-bantuan-kosong">Memuat riwayat...</p> : null}
+        {isLoading ? <p className="lp-bantuan-kosong">{t("bantuan.memuatRiwayat")}</p> : null}
         {(data?.pesan ?? []).map((p) => (
           <Gelembung key={p.id} p={p} />
         ))}
@@ -223,6 +232,7 @@ export default function LayarBantuan() {
   const qc = useQueryClient();
   const { user } = useAuth();
   const { lastEvent } = useWs();
+  const { t } = useBahasa();
   const [teks, setTeks] = useState("");
   const [galat, setGalat] = useState<string | null>(null);
   const [foto, setFoto] = useState<File | null>(null);
@@ -297,12 +307,12 @@ export default function LayarBantuan() {
   function pilihFoto(berkas: File | null) {
     if (!berkas) return bersihkanFoto();
     if (!JENIS_FOTO.includes(berkas.type)) {
-      setGalat("Foto harus berformat JPG, PNG, atau WebP.");
+      setGalat(t("bantuan.fotoFormat"));
       bersihkanFoto();
       return;
     }
     if (berkas.size > MAKS_BYTE_FOTO) {
-      setGalat("Foto terlalu besar (maksimal 5 MB).");
+      setGalat(t("bantuan.fotoBesar"));
       bersihkanFoto();
       return;
     }
@@ -323,13 +333,13 @@ export default function LayarBantuan() {
         setMengunggah(true);
         try {
           const form = new FormData();
-          form.append("photos", foto);
+          form.append("photos", await kompresFoto(foto), namaFotoJpg(foto, "lampiran.jpg"));
           const up = await apiFetch<{ urls: string[] }>("/api/uploads", {
             method: "POST",
             body: form,
           });
           lampiranUrl = up.urls?.[0] ?? null;
-          if (!lampiranUrl) throw new Error("Foto gagal diunggah. Coba lagi.");
+          if (!lampiranUrl) throw new Error(t("bantuan.fotoGagalUnggah"));
         } finally {
           setMengunggah(false);
         }
@@ -343,7 +353,7 @@ export default function LayarBantuan() {
       const sementara: PesanCs = {
         id: idSementara,
         sender_type: "pengguna",
-        sender_name: user?.full_name ?? "Saya",
+        sender_name: user?.full_name ?? t("bantuan.saya"),
         body: isi,
         attachment_url: pratinjau,
         created_at: new Date().toISOString(),
@@ -360,7 +370,7 @@ export default function LayarBantuan() {
     },
     onError: (e: unknown, { idSementara }) => {
       setPesanTertunda((prev) => prev.filter((p) => p.id !== idSementara));
-      setGalat(e instanceof Error ? e.message : "Pesan gagal dikirim. Coba lagi.");
+      setGalat(e instanceof Error ? e.message : t("bantuan.pesanGagal"));
     },
   });
 
@@ -378,7 +388,7 @@ export default function LayarBantuan() {
       void qc.invalidateQueries({ queryKey: ["cs-percakapan"] });
     },
     onError: (e: unknown) =>
-      setGalat(e instanceof Error ? e.message : "Gagal menghubungkan ke CS."),
+      setGalat(e instanceof Error ? e.message : t("bantuan.gagalHubungkan")),
   });
 
   const beriRating = useMutation({
@@ -392,7 +402,7 @@ export default function LayarBantuan() {
       void qc.invalidateQueries({ queryKey: ["cs-percakapan"] });
     },
     onError: (e: unknown) =>
-      setGalat(e instanceof Error ? e.message : "Gagal mengirim penilaian."),
+      setGalat(e instanceof Error ? e.message : t("bantuan.gagalRating")),
   });
 
   if (idRiwayat !== null) {
@@ -435,19 +445,19 @@ export default function LayarBantuan() {
         <div className="lp-bantuan-judul">
           <Headset aria-hidden="true" />
           <div>
-            <h2>Bantuan</h2>
+            <h2>{t("bantuan.judul")}</h2>
             <p>
               {data?.tiket
-                ? `Tiket ${data.tiket.nomor} - ${LABEL_STATUS[data.tiket.status] ?? data.tiket.status}`
+                ? t("bantuan.tiketStatus", { nomor: data.tiket.nomor, status: labelDari(LABEL_STATUS, data.tiket.status, t) })
                 : data?.aiAktif
-                  ? `Dijawab ${data?.namaAi ?? "asisten"}`
-                  : "Terhubung ke petugas CS"}
+                  ? t("bantuan.dijawabOleh", { nama: data?.namaAi ?? t("bantuan.asisten") })
+                  : t("bantuan.terhubungCs")}
             </p>
             {data?.tiket ? (
               <p className="lp-bantuan-kategori">
                 {data.tiket.kategoriLabel}
                 {" · "}
-                {LABEL_PRIORITAS[data.tiket.prioritas] ?? data.tiket.prioritas}
+                {labelDari(LABEL_PRIORITAS, data.tiket.prioritas, t)}
               </p>
             ) : null}
           </div>
@@ -456,9 +466,9 @@ export default function LayarBantuan() {
           <Clock aria-hidden="true" />
           {data
             ? data.jamOperasional.sedangBuka
-              ? `CS buka ${data.jamOperasional.mulai}-${data.jamOperasional.selesai}`
-              : `Di luar jam CS (${data.jamOperasional.mulai}-${data.jamOperasional.selesai})`
-            : "Memuat..."}
+              ? t("bantuan.csBuka", { mulai: data.jamOperasional.mulai, selesai: data.jamOperasional.selesai })
+              : t("bantuan.luarJamCs", { mulai: data.jamOperasional.mulai, selesai: data.jamOperasional.selesai })
+            : t("bantuan.memuat")}
         </p>
       </header>
 
@@ -466,32 +476,32 @@ export default function LayarBantuan() {
       {status === "antrean" ? (
         <p className="lp-bantuan-catatan">
           {lewatWa
-            ? "Permintaan Anda sudah tercatat. Tekan tombol WhatsApp di bawah agar petugas CS langsung menerima keluhan Anda — balasan petugas akan Anda terima di WhatsApp."
-            : `Permintaan Anda sudah masuk antrean petugas CS. Batas waktu respon ${data?.slaMenit} menit.`}
+            ? t("bantuan.antreanWa")
+            : t("bantuan.antreanSla", { menit: data?.slaMenit ?? "" })}
         </p>
       ) : null}
       {status === "ditangani" && data?.tiket?.ditanganiOleh ? (
         <p className="lp-bantuan-catatan is-ok">
-          Anda sekarang terhubung dengan {data.tiket.ditanganiOleh}.
+          {t("bantuan.terhubungDengan", { nama: data.tiket.ditanganiOleh })}
         </p>
       ) : null}
 
       <div className="lp-bantuan-pesan" role="log" aria-live="polite">
-        {isLoading ? <p className="lp-bantuan-kosong">Memuat percakapan...</p> : null}
+        {isLoading ? <p className="lp-bantuan-kosong">{t("bantuan.memuatPercakapan")}</p> : null}
         {!isLoading && !data?.pesan.length ? (
           <div className="lp-bantuan-gelembung is-ai">
             <span className="lp-bantuan-asal">
-              <Bot aria-hidden="true" /> {data?.namaAi ?? "Asisten"}
+              <Bot aria-hidden="true" /> {data?.namaAi ?? t("bantuan.asistenKapital")}
             </span>
-            <p>{data?.sapaan ?? "Ada yang bisa saya bantu?"}</p>
+            <p>{data?.sapaan ?? t("bantuan.sapaanBawaan")}</p>
             <div className="lp-bantuan-cepat">
-              <p>Tanyakan cara memakai aplikasi:</p>
+              <p>{t("bantuan.tanyakanCara")}</p>
               <div className="lp-bantuan-cepat-daftar">
                 {[
-                  "Cara absen masuk",
-                  "Cara patroli & scan checkpoint",
-                  "Cara kirim SOS",
-                  "Cara ajukan kasbon",
+                  t("bantuan.contohAbsen"),
+                  t("bantuan.contohPatroli"),
+                  t("bantuan.contohSos"),
+                  t("bantuan.contohKasbon"),
                 ].map((contoh) => (
                   <button
                     key={contoh}
@@ -512,7 +522,7 @@ export default function LayarBantuan() {
         {pesanTertunda.map((p) => (
           <div key={p.id} className="lp-bantuan-tertunda" aria-live="polite">
             <Gelembung p={p} />
-            <span className="lp-bantuan-status-kirim">Mengirim…</span>
+            <span className="lp-bantuan-status-kirim">{t("bantuan.mengirim")}</span>
           </div>
         ))}
         <div ref={ujungRef} />
@@ -534,7 +544,7 @@ export default function LayarBantuan() {
         {tautanWa ? (
           <a className="lp-bantuan-wa" href={tautanWa} target="_blank" rel="noreferrer">
             <MessageCircle aria-hidden="true" />
-            Lanjutkan ke WhatsApp CS
+            {t("bantuan.lanjutWa")}
           </a>
         ) : null}
   
@@ -547,23 +557,23 @@ export default function LayarBantuan() {
           >
             <Headset aria-hidden="true" />
             {teruskan.isPending
-              ? "Menghubungkan..."
+              ? t("bantuan.menghubungkan")
               : lewatWa
-                ? "Hubungkan ke petugas CS (WhatsApp)"
-                : "Hubungkan ke petugas CS"}
+                ? t("bantuan.hubungkanWa")
+                : t("bantuan.hubungkan")}
           </button>
         ) : null}
       </div>
 
       {perluRating ? (
         <div className="lp-bantuan-rating">
-          <p>Bagaimana layanan ini? Beri penilaian:</p>
+          <p>{t("bantuan.ratingTanya")}</p>
           <div className="lp-bantuan-bintang">
             {[1, 2, 3, 4, 5].map((n) => (
               <button
                 key={n}
                 type="button"
-                aria-label={`Beri ${n} bintang`}
+                aria-label={t("bantuan.beriBintang", { n })}
                 disabled={beriRating.isPending}
                 onClick={() => beriRating.mutate(n)}
               >
@@ -583,8 +593,8 @@ export default function LayarBantuan() {
         >
           {pratinjau ? (
             <div className="lp-bantuan-pratinjau">
-              <img src={pratinjau} alt="Pratinjau foto yang akan dikirim" />
-              <button type="button" aria-label="Hapus foto" onClick={bersihkanFoto}>
+              <img src={pratinjau} alt={t("bantuan.pratinjauFoto")} />
+              <button type="button" aria-label={t("bantuan.hapusFoto")} onClick={bersihkanFoto}>
                 <X aria-hidden="true" />
               </button>
               <span>{foto?.name}</span>
@@ -592,7 +602,7 @@ export default function LayarBantuan() {
           ) : null}
           <div className="lp-bantuan-baris-kirim">
             <label className="sr-only" htmlFor="lp-bantuan-input">
-              Tulis pertanyaan Anda
+              {t("bantuan.tulisPertanyaan")}
             </label>
             <input
               ref={berkasRef}
@@ -605,7 +615,7 @@ export default function LayarBantuan() {
             <button
               type="button"
               className="lp-bantuan-lampir"
-              aria-label="Lampirkan foto"
+              aria-label={t("bantuan.lampirkanFoto")}
               disabled={sedangKirim}
               onClick={() => berkasRef.current?.click()}
             >
@@ -615,20 +625,20 @@ export default function LayarBantuan() {
               id="lp-bantuan-input"
               value={teks}
               maxLength={2000}
-              placeholder="Tulis pertanyaan Anda..."
+              placeholder={t("bantuan.tulisPertanyaanPh")}
               onChange={(e) => setTeks(e.target.value)}
             />
             <button
               type="submit"
               disabled={!teks.trim() || sedangKirim}
-              aria-label={mengunggah ? "Mengunggah foto" : "Kirim pesan"}
+              aria-label={mengunggah ? t("bantuan.mengunggahFoto") : t("bantuan.kirimPesan")}
             >
               <Send aria-hidden="true" />
             </button>
           </div>
           {foto ? (
             <p className="lp-bantuan-petunjuk">
-              Foto dikirim bersama pesan. Tulis dulu keterangan singkatnya.
+              {t("bantuan.petunjukFoto")}
             </p>
           ) : null}
         </form>

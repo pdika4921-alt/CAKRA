@@ -24,6 +24,7 @@ import { useWs } from "@/lib/ws-context";
 import { Capacitor } from "@capacitor/core";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { AttentionPanel } from "@/components/chat/attention-panel";
+import { useBahasa } from "@/lib/bahasa";
 import "@/chat-attention.css";
 
 const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "supervisor"];
@@ -59,6 +60,7 @@ export default function ChatPage() {
   const { lastEvent } = useWs();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const { t } = useBahasa();
 
   const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
   const [threadRoomId, setThreadRoomId] = useState<number | null>(null);
@@ -119,7 +121,7 @@ export default function ChatPage() {
       setGrupError("");
     },
     onError: (e: unknown) =>
-      setGrupError(e instanceof Error ? e.message : "Grup gagal dibuat."),
+      setGrupError(e instanceof Error ? e.message : t("chat.grupGagalDibuat")),
   });
 
   const { data: roomsData } = useQuery({
@@ -181,7 +183,7 @@ export default function ChatPage() {
         lng: location.lng,
       });
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : "Gagal membagikan lokasi.");
+      setLocationError(error instanceof Error ? error.message : t("chat.gagalBagikanLokasi"));
     }
   };
 
@@ -269,29 +271,26 @@ export default function ChatPage() {
       className="lp-grup-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Buat grup chat baru"
+      aria-label={t("chat.buatGrupAria")}
     >
       <div className="lp-grup-sheet">
-        <h2 className="lp-grup-judul">Buat Grup Chat</h2>
-        <p className="lp-grup-catatan">
-          Grup berlaku untuk PT yang sedang dibuka. Hanya anggota terpilih
-          yang melihat grup ini.
-        </p>
+        <h2 className="lp-grup-judul">{t("chat.buatGrupJudul")}</h2>
+        <p className="lp-grup-catatan">{t("chat.buatGrupCatatan")}</p>
 
         <label className="lp-grup-label" htmlFor="nama-grup">
-          Nama grup
+          {t("chat.namaGrup")}
         </label>
         <input
           id="nama-grup"
           className="lp-grup-input"
           value={grupNama}
           onChange={(e) => setGrupNama(e.target.value)}
-          placeholder="Misal: Komandan Shift Malam"
+          placeholder={t("chat.namaGrupPlaceholder")}
           maxLength={60}
         />
 
         <p className="lp-grup-label">
-          Anggota ({grupAnggota.length} dipilih)
+          {t("chat.anggotaDipilih", { n: grupAnggota.length })}
         </p>
         <div className="lp-grup-daftar">
           {(calonAnggota?.users ?? [])
@@ -315,7 +314,7 @@ export default function ChatPage() {
               );
             })}
           {calonAnggota && calonAnggota.users.length <= 1 ? (
-            <p className="lp-grup-kosong">Belum ada personel lain di PT ini.</p>
+            <p className="lp-grup-kosong">{t("chat.belumAdaPersonelLain")}</p>
           ) : null}
         </div>
 
@@ -331,7 +330,7 @@ export default function ChatPage() {
             className="lp-grup-batal"
             onClick={() => setGrupOpen(false)}
           >
-            Batal
+            {t("chat.batal")}
           </button>
           <button
             type="button"
@@ -346,7 +345,7 @@ export default function ChatPage() {
               buatGrupMutation.mutate();
             }}
           >
-            {buatGrupMutation.isPending ? "Menyimpan..." : "Buat Grup"}
+            {buatGrupMutation.isPending ? t("chat.menyimpan") : t("chat.buatGrup")}
           </button>
         </div>
       </div>
@@ -361,7 +360,7 @@ export default function ChatPage() {
             <button
               type="button"
               className="lp-chat-back"
-              aria-label="Kembali ke daftar chat"
+              aria-label={t("chat.kembaliDaftar")}
               onClick={() => setThreadRoomId(null)}
             >
               <ArrowLeft aria-hidden="true" />
@@ -371,7 +370,7 @@ export default function ChatPage() {
             </h1>
             <span className="lp-chat-siaga">
               <span className="lp-chat-siaga-dot" aria-hidden="true" />
-              {siagaCount} Personel Siaga
+              {t("chat.personelSiagaKapital", { n: siagaCount })}
             </span>
           </header>
 
@@ -395,7 +394,7 @@ export default function ChatPage() {
                             type="button"
                             onClick={() => moderateMutation.mutate(m.id)}
                             className="lp-chat-moderate"
-                            aria-label={`Moderasi pesan ${m.sender_name}`}
+                            aria-label={t("chat.moderasiPesanNama", { nama: m.sender_name })}
                           >
                             <ShieldBan className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -403,11 +402,11 @@ export default function ChatPage() {
                       </div>
                       <p className="lp-chat-bubble-body">{m.body}</p>
                       {m.attachment_url ? (
-                        <p className="lp-chat-bubble-attach">Foto lampiran</p>
+                        <p className="lp-chat-bubble-attach">{t("chat.fotoLampiran")}</p>
                       ) : null}
                       {m.message_type === "location" && m.lat ? (
                         <p className="lp-chat-bubble-loc">
-                          Lokasi - {m.lat.toFixed(5)}, {m.lng?.toFixed(5)}
+                          {t("chat.lokasiKoordinat", { lat: m.lat.toFixed(5), lng: m.lng?.toFixed(5) ?? "" })}
                         </p>
                       ) : null}
                       {isMine ? (
@@ -434,7 +433,7 @@ export default function ChatPage() {
               <button
                 type="button"
                 className="lp-chat-loc-btn"
-                aria-label="Bagikan lokasi GPS perangkat"
+                aria-label={t("chat.bagikanLokasi")}
                 onClick={() => void shareLocation()}
                 disabled={sendMutation.isPending}
               >
@@ -443,7 +442,7 @@ export default function ChatPage() {
               <input
                 ref={messageInputRef}
                 className="lp-chat-text-input"
-                placeholder="Tulis pesan..."
+                placeholder={t("chat.tulisPesan")}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
               />
@@ -468,14 +467,14 @@ export default function ChatPage() {
     return (
       <div className="lp-chat-listview">
         <AndroidTopBar
-          title="Chat Regu"
+          title={t("chat.chatRegu")}
           subtitle={
             <>
               <span
                 className={`lp-chat-siaga-dot ${siagaCount > 0 ? "is-aktif" : ""}`}
                 aria-hidden="true"
               />
-              {siagaCount} personel siaga
+              {t("chat.personelSiaga", { n: siagaCount })}
             </>
           }
           onBack={() => navigate(MENU_HOME_PATH)}
@@ -485,7 +484,7 @@ export default function ChatPage() {
                 <button
                   type="button"
                   className="lp-topbar-iconbtn"
-                  aria-label="Buat grup chat baru"
+                  aria-label={t("chat.buatGrupAria")}
                   onClick={() => {
                     setGrupError("");
                     setGrupOpen(true);
@@ -497,7 +496,7 @@ export default function ChatPage() {
               <button
                 type="button"
                 className="lp-topbar-iconbtn"
-                aria-label="Cari chat"
+                aria-label={t("chat.cariChat")}
                 onClick={() => setChatSearch((v) => (v ? "" : " "))}
               >
                 <Search aria-hidden="true" />
@@ -512,7 +511,7 @@ export default function ChatPage() {
             <input
               autoFocus
               className="lp-chat-search-input"
-              placeholder="Cari nama atau pesan..."
+              placeholder={t("chat.cariNamaPesan")}
               value=""
               onChange={(e) => setChatSearch(e.target.value)}
             />
@@ -523,7 +522,7 @@ export default function ChatPage() {
             <input
               autoFocus
               className="lp-chat-search-input"
-              placeholder="Cari nama atau pesan..."
+              placeholder={t("chat.cariNamaPesan")}
               value={chatSearch}
               onChange={(e) => setChatSearch(e.target.value)}
             />
@@ -532,9 +531,9 @@ export default function ChatPage() {
 
         <div className="lp-chat-filters">
           {[
-            { id: "all", label: "Semua" },
-            { id: "group", label: "Grup Regu" },
-            { id: "danru", label: "Danru / Posko" },
+            { id: "all", label: t("chat.filterSemua") },
+            { id: "group", label: t("chat.filterGrupRegu") },
+            { id: "danru", label: t("chat.filterDanruPosko") },
           ].map((f) => (
             <button
               key={f.id}
@@ -558,8 +557,8 @@ export default function ChatPage() {
           {filteredRooms.map((r) => {
             const unread = r.unread_count ?? 0;
             const preview = r.last_attachment_url
-              ? "Foto"
-              : r.last_message || "Belum ada pesan";
+              ? t("chat.foto")
+              : r.last_message || t("chat.belumAdaPesan");
             const time = r.last_at ? formatTimestampRingkasTz(r.last_at, timezone) : "";
             const isDanru = /danru/i.test(r.name);
             return (
@@ -578,7 +577,7 @@ export default function ChatPage() {
                     </span>
                     <span className="lp-chat-online-dot" aria-hidden="true" />
                     {isDanru ? (
-                      <span className="lp-chat-role-badge">Danru</span>
+                      <span className="lp-chat-role-badge">{t("chat.badgeDanru")}</span>
                     ) : null}
                   </div>
                   <div className="lp-chat-item-body">
@@ -601,7 +600,7 @@ export default function ChatPage() {
             );
           })}
             {filteredRooms.length === 0 ? (
-              <li className="lp-chat-empty">Belum ada percakapan.</li>
+              <li className="lp-chat-empty">{t("chat.belumAdaPercakapan")}</li>
             ) : null}
           </ul>
 
@@ -611,7 +610,7 @@ export default function ChatPage() {
         <button
           type="button"
           className="lp-chat-fab"
-          aria-label={canSendAttention ? "Kirim atensi ke petugas" : "Buka ruang chat"}
+          aria-label={canSendAttention ? t("chat.kirimAtensiAria") : t("chat.bukaRuangChat")}
           onClick={() => {
             if (canSendAttention) {
               setComposerOpen(true);
@@ -645,7 +644,7 @@ export default function ChatPage() {
           }}
         >
           <UserPlus className="h-4 w-4 mr-2" aria-hidden="true" />
-          Buat Grup
+          {t("chat.buatGrup")}
         </Button>
       </div>
     ) : null}
@@ -673,11 +672,11 @@ export default function ChatPage() {
                 {r.name}
               </span>
               <span className="text-sm font-mono text-[var(--lp-safe-ink)]">
-                {r.room_type === "direct" ? "1-1" : "GRUP"}
+                {r.room_type === "direct" ? "1-1" : t("chat.grupKapital")}
               </span>
             </div>
             <p className="mt-1 text-sm text-[var(--lp-ink-soft)] truncate">
-              {r.last_message || "Belum ada pesan"}
+              {r.last_message || t("chat.belumAdaPesan")}
             </p>
           </button>
         ))}
@@ -708,7 +707,7 @@ export default function ChatPage() {
                         type="button"
                         onClick={() => moderateMutation.mutate(m.id)}
                         className="text-[var(--lp-ink-soft)] hover:text-[var(--lp-alert-ink)] cursor-pointer"
-                        title="Moderasi pesan"
+                        title={t("chat.moderasiPesan")}
                       >
                         <ShieldBan className="h-3 w-3" />
                       </button>
@@ -717,7 +716,7 @@ export default function ChatPage() {
                   <p className="leading-relaxed">{m.body}</p>
                   {m.message_type === "location" && m.lat && (
                     <p className="mt-1 font-mono text-sm text-[var(--lp-amber-ink)]">
-                      Koordinat: {m.lat.toFixed(5)}, {m.lng?.toFixed(5)}
+                      {t("chat.koordinat", { lat: m.lat.toFixed(5), lng: m.lng?.toFixed(5) ?? "" })}
                     </p>
                   )}
                   <div className="mt-1 flex items-center justify-end gap-1 text-sm text-[var(--lp-ink-soft)] font-mono">
@@ -742,21 +741,21 @@ export default function ChatPage() {
             type="button"
             variant="outline"
             size="sm"
-            aria-label="Bagikan lokasi GPS perangkat"
-            title="Bagikan lokasi GPS perangkat"
+            aria-label={t("chat.bagikanLokasi")}
+            title={t("chat.bagikanLokasi")}
             onClick={() => void shareLocation()}
             disabled={sendMutation.isPending}
           >
             <MapPin className="h-4 w-4 text-[var(--lp-amber-ink)]" />
           </Button>
           <Input
-            placeholder="Tulis pesan koordinasi regu..."
+            placeholder={t("chat.tulisPesanRegu")}
             value={body}
             onChange={(e) => setBody(e.target.value)}
           />
           <Button type="submit" size="sm" disabled={!body.trim() || sendMutation.isPending}>
             <Send className="h-4 w-4" />
-            <span>Kirim</span>
+            <span>{t("chat.kirim")}</span>
           </Button>
         </form>
         {locationError && (

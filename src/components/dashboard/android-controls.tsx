@@ -3,6 +3,7 @@ import React from "react";
 import { Button } from "@/components/ui/button";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { cn } from "@/lib/utils";
+import { useBahasa } from "@/lib/bahasa";
 
 type ActionTone = "primary" | "secondary" | "alert" | "amber" | "safe";
 
@@ -56,13 +57,14 @@ export function AndroidActions({
   compact?: boolean;
   columns?: 1 | 2 | 3;
 }) {
+  const { t } = useBahasa();
   if (!IS_ANDROID_BUILD) return null;
 
   return (
     <div
       className={cn("grid gap-1.5", gridClass[columns], compact && "gap-1", className)}
       role="group"
-      aria-label="Aksi halaman"
+      aria-label={t("akun.aksiHalaman")}
     >
       {actions.map((action) => (
         <Button

@@ -13,20 +13,22 @@ import React, { useState } from "react";
 import { BellRing, LayoutGrid, Siren, SlidersVertical } from "lucide-react";
 import { pasangTileSos, pasangWidgetSos } from "@/lib/layanan-tugas";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 
-const PANDUAN_WIDGET = [
-  "Tekan lama area kosong di layar utama HP",
-  'Pilih "Widget"',
-  'Cari "Cakra Guard" lalu geser widget SOS ke layar utama',
+const PANDUAN_WIDGET: KunciTeks[] = [
+  "monitoring.aksesWidgetLangkah1",
+  "monitoring.aksesWidgetLangkah2",
+  "monitoring.aksesWidgetLangkah3",
 ];
 
-const PANDUAN_TILE = [
-  "Geser dari atas layar dua kali untuk membuka Pengaturan Cepat",
-  "Ketuk ikon pensil / tombol edit",
-  'Cari "SOS Cakra Guard" lalu geser ke panel',
+const PANDUAN_TILE: KunciTeks[] = [
+  "monitoring.aksesTileLangkah1",
+  "monitoring.aksesTileLangkah2",
+  "monitoring.aksesTileLangkah3",
 ];
 
 export default function PanelAksesSos() {
+  const { t } = useBahasa();
   const [pesanWidget, setPesanWidget] = useState<string | null>(null);
   const [pesanTile, setPesanTile] = useState<string | null>(null);
   const [panduan, setPanduan] = useState<"widget" | "tile" | null>(null);
@@ -38,10 +40,10 @@ export default function PanelAksesSos() {
     try {
       const hasil = await pasangWidgetSos();
       if (hasil.diminta) {
-        setPesanWidget("Konfirmasi pemasangan widget muncul di layar utama HP Anda.");
+        setPesanWidget(t("monitoring.aksesWidgetDiminta"));
         setPanduan(null);
       } else {
-        setPesanWidget(hasil.alasan ?? "Pemasangan otomatis tidak tersedia.");
+        setPesanWidget(hasil.alasan ?? t("monitoring.aksesWidgetTidakTersedia"));
         setPanduan("widget");
       }
     } finally {
@@ -55,10 +57,10 @@ export default function PanelAksesSos() {
     try {
       const hasil = await pasangTileSos();
       if (hasil.diminta) {
-        setPesanTile("Konfirmasi penambahan tile muncul di layar HP Anda.");
+        setPesanTile(t("monitoring.aksesTileDiminta"));
         setPanduan(null);
       } else {
-        setPesanTile(hasil.alasan ?? "Penambahan otomatis tidak tersedia.");
+        setPesanTile(hasil.alasan ?? t("monitoring.aksesTileTidakTersedia"));
         setPanduan("tile");
       }
     } finally {
@@ -73,11 +75,8 @@ export default function PanelAksesSos() {
           <Siren />
         </span>
         <div>
-          <h2 id="lp-aksessos-judul">SOS Tanpa Buka Aplikasi</h2>
-          <p>
-            Pasang jalur cepat agar SOS tetap bisa ditekan walau aplikasi sedang
-            tertutup atau HP terkunci.
-          </p>
+          <h2 id="lp-aksessos-judul">{t("monitoring.aksesJudul")}</h2>
+          <p>{t("monitoring.aksesDeskripsi")}</p>
         </div>
       </header>
 
@@ -87,11 +86,8 @@ export default function PanelAksesSos() {
             <BellRing />
           </span>
           <div>
-            <strong>Tombol SOS di notifikasi &quot;Sedang bertugas&quot;</strong>
-            <small>
-              Sudah aktif otomatis selama shift berlangsung. Geser panel notifikasi
-              lalu ketuk &quot;Kirim SOS&quot;.
-            </small>
+            <strong>{t("monitoring.aksesNotifJudul")}</strong>
+            <small>{t("monitoring.aksesNotifDeskripsi")}</small>
           </div>
         </li>
 
@@ -100,11 +96,8 @@ export default function PanelAksesSos() {
             <Siren />
           </span>
           <div>
-            <strong>Tekan lama ikon Cakra Guard</strong>
-            <small>
-              Sudah aktif otomatis. Tekan lama ikon aplikasi di layar utama, lalu
-              pilih &quot;Kirim SOS Darurat&quot;.
-            </small>
+            <strong>{t("monitoring.aksesIkonJudul")}</strong>
+            <small>{t("monitoring.aksesIkonDeskripsi")}</small>
           </div>
         </li>
 
@@ -113,15 +106,15 @@ export default function PanelAksesSos() {
             <LayoutGrid />
           </span>
           <div>
-            <strong>Widget SOS di layar utama</strong>
-            <small>Tombol merah besar, satu ketukan langsung memicu SOS.</small>
+            <strong>{t("monitoring.aksesWidgetJudul")}</strong>
+            <small>{t("monitoring.aksesWidgetDeskripsi")}</small>
             <button
               type="button"
               className="lp-aksessos-tombol"
               onClick={() => void tambahWidget()}
               disabled={!IS_ANDROID_BUILD || sibuk === "widget"}
             >
-              {sibuk === "widget" ? "Memasang…" : "Pasang Widget SOS"}
+              {sibuk === "widget" ? t("monitoring.aksesMemasang") : t("monitoring.aksesPasangWidget")}
             </button>
             {pesanWidget && (
               <p className="lp-aksessos-pesan" role="status">
@@ -131,7 +124,7 @@ export default function PanelAksesSos() {
             {panduan === "widget" && (
               <ol className="lp-aksessos-panduan">
                 {PANDUAN_WIDGET.map((langkah, i) => (
-                  <li key={i}>{langkah}</li>
+                  <li key={i}>{t(langkah)}</li>
                 ))}
               </ol>
             )}
@@ -143,18 +136,15 @@ export default function PanelAksesSos() {
             <SlidersVertical />
           </span>
           <div>
-            <strong>Tombol SOS di Pengaturan Cepat</strong>
-            <small>
-              Muncul di panel geser-dari-atas, bisa ditekan tanpa kembali ke layar
-              utama.
-            </small>
+            <strong>{t("monitoring.aksesTileJudul")}</strong>
+            <small>{t("monitoring.aksesTileDeskripsi")}</small>
             <button
               type="button"
               className="lp-aksessos-tombol"
               onClick={() => void tambahTile()}
               disabled={!IS_ANDROID_BUILD || sibuk === "tile"}
             >
-              {sibuk === "tile" ? "Menambahkan…" : "Tambah Tombol Cepat"}
+              {sibuk === "tile" ? t("monitoring.aksesMenambahkan") : t("monitoring.aksesTambahTile")}
             </button>
             {pesanTile && (
               <p className="lp-aksessos-pesan" role="status">
@@ -164,7 +154,7 @@ export default function PanelAksesSos() {
             {panduan === "tile" && (
               <ol className="lp-aksessos-panduan">
                 {PANDUAN_TILE.map((langkah, i) => (
-                  <li key={i}>{langkah}</li>
+                  <li key={i}>{t(langkah)}</li>
                 ))}
               </ol>
             )}
@@ -174,7 +164,7 @@ export default function PanelAksesSos() {
 
       {!IS_ANDROID_BUILD && (
         <p className="lp-aksessos-pesan" role="status">
-          Widget dan tombol Pengaturan Cepat hanya tersedia di aplikasi Android.
+          {t("monitoring.aksesHanyaAndroid")}
         </p>
       )}
     </section>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { MapPin, ShieldCheck } from "lucide-react";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
+import { useBahasa } from "@/lib/bahasa";
 
 type GateStatus = "checking" | "intro" | "requesting" | "ready" | "denied";
 
@@ -11,6 +12,7 @@ type GateStatus = "checking" | "intro" | "requesting" | "ready" | "denied";
 export function AndroidLocationGate({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<GateStatus>("checking");
   const [message, setMessage] = useState("");
+  const { t } = useBahasa();
 
   useEffect(() => {
     let active = true;
@@ -23,9 +25,7 @@ export function AndroidLocationGate({ children }: { children: React.ReactNode })
           return;
         }
         if (result?.state === "denied") {
-          setMessage(
-            "Akses lokasi sebelumnya ditolak. Aktifkan izin Lokasi untuk Cakra Guard di Pengaturan Android, lalu ketuk Coba lagi.",
-          );
+          setMessage(t("monitoring.gerbangDitolakSebelumnya"));
           setStatus("denied");
           return;
         }
@@ -49,9 +49,7 @@ export function AndroidLocationGate({ children }: { children: React.ReactNode })
     } catch (error) {
       const text = error instanceof Error ? error.message : "Gagal membaca lokasi.";
       if (text.includes("Izin lokasi ditolak")) {
-        setMessage(
-          "Izin lokasi ditolak. Aktifkan izin Lokasi untuk Cakra Guard di Pengaturan Android, lalu ketuk Coba lagi.",
-        );
+        setMessage(t("monitoring.gerbangDitolak"));
         setStatus("denied");
         return;
       }
@@ -69,7 +67,7 @@ export function AndroidLocationGate({ children }: { children: React.ReactNode })
           <span className="lp-location-brand-mark" aria-hidden="true">
             <ShieldCheck />
           </span>
-          <p>Memeriksa akses lokasi…</p>
+          <p>{t("monitoring.gerbangMemeriksa")}</p>
         </div>
       </div>
     );
@@ -78,7 +76,7 @@ export function AndroidLocationGate({ children }: { children: React.ReactNode })
   return (
     <div className="lp-location-gate">
       <a href="#lp-location-content" className="lp-skip">
-        Lewati ke pengajuan akses lokasi
+        {t("monitoring.gerbangLewati")}
       </a>
 
       <header className="lp-location-header">
@@ -97,11 +95,8 @@ export function AndroidLocationGate({ children }: { children: React.ReactNode })
           <span className="lp-location-icon" aria-hidden="true">
             <MapPin />
           </span>
-          <h1>Akses lokasi diperlukan</h1>
-          <p>
-            Cakra Guard memerlukan akses lokasi untuk memastikan posisi Anda saat absensi,
-            patroli, dan SOS. Ketuk Lanjut lalu izinkan akses lokasi di perangkat.
-          </p>
+          <h1>{t("monitoring.gerbangJudul")}</h1>
+          <p>{t("monitoring.gerbangDeskripsi")}</p>
 
           {message ? (
             <p className="lp-location-error" role="alert">
@@ -116,14 +111,14 @@ export function AndroidLocationGate({ children }: { children: React.ReactNode })
             disabled={status === "requesting"}
           >
             {status === "requesting"
-              ? "Meminta akses..."
+              ? t("monitoring.gerbangMeminta")
               : status === "denied"
-                ? "Coba lagi"
-                : "Lanjut"}
+                ? t("monitoring.gerbangCobaLagi")
+                : t("monitoring.gerbangLanjut")}
           </button>
 
           <p className="lp-location-note">
-            Tanpa izin lokasi, absensi dan SOS tidak dapat diverifikasi.
+            {t("monitoring.gerbangCatatan")}
           </p>
         </section>
       </main>

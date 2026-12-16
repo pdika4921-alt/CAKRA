@@ -27,6 +27,7 @@ import { useAuth } from "@/lib/auth-context";
 import { formatTimestampTz } from "@/lib/format";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { localeAktif, useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 type Category = "all" | "kasbon" | "cuti" | "shift" | "insiden" | "sos";
 
@@ -106,35 +107,33 @@ interface SosRow {
   resolution_note?: string | null;
 }
 
-const SOS_STATUS: Record<string, { label: string; className: string }> = {
-  active: { label: "Baru", className: "bg-red-100 text-red-700" },
-  acknowledged: { label: "Ditangani", className: "bg-amber-100 text-amber-700" },
-  en_route: { label: "Menuju Lokasi", className: "bg-sky-100 text-sky-700" },
-  resolved: { label: "Selesai", className: "bg-emerald-100 text-emerald-700" },
+/** label = kunci kamus; diterjemahkan saat render. */
+const SOS_STATUS: Record<string, { label: KunciTeks; className: string }> = {
+  active: { label: "admin.sosBaru", className: "bg-red-100 text-red-700" },
+  acknowledged: { label: "admin.sosDitangani", className: "bg-amber-100 text-amber-700" },
+  en_route: { label: "admin.sosMenujuLokasi", className: "bg-sky-100 text-sky-700" },
+  resolved: { label: "admin.statusSelesai", className: "bg-emerald-100 text-emerald-700" },
 };
 
 const rupiah = (n: number) =>
-  new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(
+  new Intl.NumberFormat(localeAktif(), { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(
     Number(n) || 0,
   );
 
-const CATEGORY_META: Record<Exclude<Category, "all">, { label: string; icon: React.ReactNode }> = {
-  kasbon: { label: "Kasbon", icon: <HandCoins className="h-5 w-5" /> },
-  cuti: { label: "Cuti / Izin", icon: <CalendarClock className="h-5 w-5" /> },
-  shift: { label: "Tukar Shift", icon: <BadgeCheck className="h-5 w-5" /> },
-  insiden: { label: "Laporan Insiden", icon: <ShieldAlert className="h-5 w-5" /> },
-  sos: { label: "SOS", icon: <Siren className="h-5 w-5" /> },
+const CATEGORY_META: Record<Exclude<Category, "all">, { label: KunciTeks; icon: React.ReactNode }> = {
+  kasbon: { label: "admin.katKasbon", icon: <HandCoins className="h-5 w-5" /> },
+  cuti: { label: "admin.katCuti", icon: <CalendarClock className="h-5 w-5" /> },
+  shift: { label: "admin.katTukarShift", icon: <BadgeCheck className="h-5 w-5" /> },
+  insiden: { label: "admin.katInsiden", icon: <ShieldAlert className="h-5 w-5" /> },
+  sos: { label: "admin.katSos", icon: <Siren className="h-5 w-5" /> },
 };
 
-const leaveLabel = (t: string) => {
-  const map: Record<string, string> = {
-    izin: "Izin",
-    cuti: "Cuti",
-    sakit: "Sakit",
-    dinas_luar: "Dinas Luar",
-    tukar_shift: "Tukar Shift",
-  };
-  return map[t] || t;
+const LABEL_JENIS_IZIN: Record<string, KunciTeks> = {
+  izin: "admin.jenisIzin",
+  cuti: "admin.jenisCuti",
+  sakit: "admin.jenisSakit",
+  dinas_luar: "admin.jenisDinasLuar",
+  tukar_shift: "admin.katTukarShift",
 };
 
 const parseJsonArray = <T,>(value?: string): T[] => {
@@ -147,6 +146,11 @@ const parseJsonArray = <T,>(value?: string): T[] => {
 };
 
 export default function ApprovalPage() {
+  const { t } = useBahasa();
+  const leaveLabel = (jenis: string) => {
+    const kunci = LABEL_JENIS_IZIN[jenis];
+    return kunci ? t(kunci) : jenis;
+  };
   const navigate = useNavigate();
   const { user, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const qc = useQueryClient();
@@ -355,14 +359,14 @@ export default function ApprovalPage() {
   const sectionTitle = (label: string, count: number) => (
     <div className="mb-2 flex items-center justify-between">
       <h2 className="flex items-center gap-2 text-base font-bold text-[var(--lp-ink)]">{label}</h2>
-      <span className="text-xs font-medium text-[var(--lp-ink-soft)]">{count} menunggu</span>
+      <span className="text-xs font-medium text-[var(--lp-ink-soft)]">{t("admin.nMenunggu", { jumlah: count })}</span>
     </div>
   );
 
   const approveReject = (
     onApprove: () => void,
     onReject: () => void,
-    approveLabel = "Setujui",
+    approveLabel = t("admin.setujui"),
   ) => (
     <div className="mt-3 flex gap-2">
       <button
@@ -379,7 +383,7 @@ export default function ApprovalPage() {
         onClick={onReject}
         className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
       >
-        <X className="h-4 w-4" /> Tolak
+        <X className="h-4 w-4" /> {t("admin.tolak")}
       </button>
     </div>
   );
@@ -392,16 +396,16 @@ export default function ApprovalPage() {
       <div className="p-6">
         <div className="mx-auto max-w-md rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] p-6 text-center">
           <UserCheck className="mx-auto mb-3 h-10 w-10 text-[var(--lp-ink-soft)]" />
-          <h1 className="text-lg font-bold text-[var(--lp-ink)]">Menu Approval</h1>
+          <h1 className="text-lg font-bold text-[var(--lp-ink)]">{t("admin.menuJudul")}</h1>
           <p className="mt-2 text-sm text-[var(--lp-ink-soft)]">
-            Hanya atasan / supervisor / admin yang dapat mengakses persetujuan.
+            {t("admin.hanyaAtasan")}
           </p>
           <button
             type="button"
             onClick={() => navigate(MENU_HOME_PATH)}
             className="mt-4 rounded-lg bg-[var(--lp-navy)] px-4 py-2 text-sm font-semibold text-white"
           >
-            Kembali ke Dashboard
+            {t("admin.kembaliDashboard")}
           </button>
         </div>
       </div>
@@ -412,11 +416,11 @@ export default function ApprovalPage() {
     <>
       {IS_ANDROID_BUILD ? (
         <AndroidTopBar
-          title="Approval / Persetujuan"
-          subtitle="Semua pengajuan tim dalam satu menu"
+          title={t("admin.judul")}
+          subtitle={t("admin.sub")}
           actions={
-            <span className="lp-topbar-pill" aria-label={`${totalPending} pengajuan menunggu`}>
-                <strong>{totalPending}</strong> menunggu
+            <span className="lp-topbar-pill" aria-label={t("admin.pengajuanMenungguAria", { jumlah: totalPending })}>
+                <strong>{totalPending}</strong> {t("admin.menunggu")}
               </span>
           }
         />
@@ -429,17 +433,17 @@ export default function ApprovalPage() {
           type="button"
           onClick={() => navigate(MENU_HOME_PATH)}
           className="grid h-10 w-10 place-items-center rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-ink)]"
-          aria-label="Kembali"
+          aria-label={t("umum.kembali")}
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="flex-1">
-          <h1 className="text-lg font-bold text-[var(--lp-ink)]">Approval / Persetujuan</h1>
-          <p className="text-xs text-[var(--lp-ink-soft)]">Semua pengajuan tim dalam satu menu</p>
+          <h1 className="text-lg font-bold text-[var(--lp-ink)]">{t("admin.judul")}</h1>
+          <p className="text-xs text-[var(--lp-ink-soft)]">{t("admin.sub")}</p>
         </div>
         <div className="rounded-lg bg-[var(--lp-alert-soft)] px-3 py-1.5 text-center">
           <div className="text-lg font-extrabold leading-none text-[var(--lp-alert-ink)]">{totalPending}</div>
-          <div className="text-[10px] font-medium text-[var(--lp-alert-ink)]">menunggu</div>
+          <div className="text-[10px] font-medium text-[var(--lp-alert-ink)]">{t("admin.menunggu")}</div>
         </div>
       </div>
       ) : null}
@@ -448,18 +452,18 @@ export default function ApprovalPage() {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {catButton(
           "all",
-          "Semua",
+          t("admin.semua"),
           <Inbox className="h-5 w-5" />,
           totalPending,
         )}
         {(Object.keys(CATEGORY_META) as Array<Exclude<Category, "all">>).map((id) =>
-          catButton(id, CATEGORY_META[id].label, CATEGORY_META[id].icon, counts[id]),
+          catButton(id, t(CATEGORY_META[id].label), CATEGORY_META[id].icon, counts[id]),
         )}
       </div>
 
       {action.isError ? (
         <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">
-          {action.error instanceof Error ? action.error.message : "Gagal memproses persetujuan."}
+          {action.error instanceof Error ? action.error.message : t("admin.gagalProses")}
         </p>
       ) : null}
 
@@ -469,20 +473,20 @@ export default function ApprovalPage() {
         <section>
           <div className="mb-2 flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-base font-bold text-[var(--lp-ink)]">
-              <Siren className="h-5 w-5 text-red-600" /> SOS & Antrean
+              <Siren className="h-5 w-5 text-red-600" /> {t("admin.sosAntrean")}
             </h2>
             <span className="text-xs font-medium text-[var(--lp-ink-soft)]">
-              {activeSos.length} aktif · {sosAll.length} total
+              {t("admin.sosAktifTotal", { aktif: activeSos.length, total: sosAll.length })}
             </span>
           </div>
 
           <div className="mb-2 grid grid-cols-4 gap-2 text-center">
             {(
               [
-                { label: "Baru", value: sosCounts.active, className: "text-red-600" },
-                { label: "Ditangani", value: sosCounts.acknowledged, className: "text-amber-600" },
-                { label: "Menuju", value: sosCounts.en_route, className: "text-sky-600" },
-                { label: "Selesai", value: sosCounts.resolved, className: "text-emerald-600" },
+                { label: t("admin.sosBaru"), value: sosCounts.active, className: "text-red-600" },
+                { label: t("admin.sosDitangani"), value: sosCounts.acknowledged, className: "text-amber-600" },
+                { label: t("admin.menuju"), value: sosCounts.en_route, className: "text-sky-600" },
+                { label: t("admin.statusSelesai"), value: sosCounts.resolved, className: "text-emerald-600" },
               ] as const
             ).map((item) => (
               <div
@@ -500,9 +504,9 @@ export default function ApprovalPage() {
           </div>
 
           {sosQuery.isLoading ? (
-            <p className={metaClass}>Memuat…</p>
+            <p className={metaClass}>{t("admin.memuat")}</p>
           ) : sosDisplay.length === 0 ? (
-            <p className={metaClass}>Tidak ada SOS.</p>
+            <p className={metaClass}>{t("admin.tidakAdaSos")}</p>
           ) : (
             <div className="space-y-2">
               {sosDisplay.map((s) => {
@@ -533,13 +537,13 @@ export default function ApprovalPage() {
                           </a>
                         ) : null}
                         {typeof s.escalation_level === "number" && s.escalation_level > 0 ? (
-                          <p className={metaClass}>Eskalasi level {s.escalation_level}</p>
+                          <p className={metaClass}>{t("admin.eskalasi", { level: s.escalation_level })}</p>
                         ) : null}
                       </div>
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${meta.className}`}
                       >
-                        {meta.label}
+                        {t(meta.label)}
                       </span>
                     </div>
 
@@ -552,7 +556,7 @@ export default function ApprovalPage() {
                             onClick={() => updateSos(s.id, "acknowledged")}
                             className="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60"
                           >
-                            Tangani
+                            {t("admin.tangani")}
                           </button>
                         ) : null}
                         {s.status === "active" || s.status === "acknowledged" ? (
@@ -562,7 +566,7 @@ export default function ApprovalPage() {
                             onClick={() => updateSos(s.id, "en_route")}
                             className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-60"
                           >
-                            <Navigation className="h-4 w-4" /> Menuju
+                            <Navigation className="h-4 w-4" /> {t("admin.menuju")}
                           </button>
                         ) : null}
                         <button
@@ -571,12 +575,12 @@ export default function ApprovalPage() {
                           onClick={() => updateSos(s.id, "resolved")}
                           className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
                         >
-                          Selesai
+                          {t("admin.selesaikan")}
                         </button>
                       </div>
                     ) : (
                       <p className="mt-2 text-xs text-[var(--lp-ink-soft)]">
-                        Ditangani {s.resolved_by_name || "-"}
+                        {t("admin.ditanganiOleh", { nama: s.resolved_by_name || "-" })}
                         {s.resolution_note ? ` · ${s.resolution_note}` : ""}
                       </p>
                     )}
@@ -591,12 +595,12 @@ export default function ApprovalPage() {
       {/* Kasbon */}
       {(category === "all" || category === "kasbon") && (category === "kasbon" || pendingKasbon.length > 0) ? (
         <section>
-          {sectionTitle("Kasbon", pendingKasbon.length)}
+          {sectionTitle(t("admin.katKasbon"), pendingKasbon.length)}
           <div className="space-y-2">
             {kasbonQuery.isLoading ? (
-              <p className={metaClass}>Memuat…</p>
+              <p className={metaClass}>{t("admin.memuat")}</p>
             ) : pendingKasbon.length === 0 ? (
-              <p className={metaClass}>Tidak ada pengajuan kasbon.</p>
+              <p className={metaClass}>{t("admin.tidakAdaKasbon")}</p>
             ) : (
               pendingKasbon.map((k) => (
                 <div key={k.id} className={cardClass}>
@@ -604,11 +608,11 @@ export default function ApprovalPage() {
                     <div>
                       <p className="font-semibold text-[var(--lp-ink)]">{k.full_name}</p>
                       <p className={metaClass}>
-                        {rupiah(k.amount)} · {k.installments}× angsuran
+                        {rupiah(k.amount)} · {t("admin.angsuran", { jumlah: k.installments })}
                       </p>
                     </div>
                     <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">
-                      {k.status === "supervisor_approved" ? "ACC Atasan" : "Menunggu"}
+                      {k.status === "supervisor_approved" ? t("admin.accAtasan") : t("admin.menungguBadge")}
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-[var(--lp-ink-soft)]">{k.reason}</p>
@@ -617,8 +621,10 @@ export default function ApprovalPage() {
                   </p>
                   {Number(k.approved_amount || 0) > 0 ? (
                     <p className="mt-1 text-xs font-medium text-emerald-700">
-                      Disetujui atasan: {rupiah(Number(k.approved_amount))} (
-                      {Number(k.approved_installments) || k.installments}× angsuran)
+                      {t("admin.disetujuiAtasan", {
+                        nominal: rupiah(Number(k.approved_amount)),
+                        jumlah: Number(k.approved_installments) || k.installments,
+                      })}
                     </p>
                   ) : null}
                   <div className="mt-3 flex gap-2">
@@ -629,7 +635,7 @@ export default function ApprovalPage() {
                       className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
                     >
                       <Check className="h-4 w-4" />{" "}
-                      {canFinalKasbon ? "Setujui" : "ACC Atasan"}
+                      {canFinalKasbon ? t("admin.setujui") : t("admin.accAtasanTombol")}
                     </button>
                     <button
                       type="button"
@@ -637,7 +643,7 @@ export default function ApprovalPage() {
                       onClick={() => openKasbonApproval(k, "rejected")}
                       className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60"
                     >
-                      <X className="h-4 w-4" /> Tolak
+                      <X className="h-4 w-4" /> {t("admin.tolak")}
                     </button>
                   </div>
                 </div>
@@ -650,12 +656,12 @@ export default function ApprovalPage() {
       {/* Cuti / Izin */}
       {(category === "all" || category === "cuti") && (category === "cuti" || pendingLeaves.length > 0) ? (
         <section>
-          {sectionTitle("Cuti / Izin", pendingLeaves.length)}
+          {sectionTitle(t("admin.katCuti"), pendingLeaves.length)}
           <div className="space-y-2">
             {attendanceQuery.isLoading ? (
-              <p className={metaClass}>Memuat…</p>
+              <p className={metaClass}>{t("admin.memuat")}</p>
             ) : pendingLeaves.length === 0 ? (
-              <p className={metaClass}>Tidak ada pengajuan cuti / izin.</p>
+              <p className={metaClass}>{t("admin.tidakAdaCuti")}</p>
             ) : (
               pendingLeaves.map((l) => (
                 <div key={l.id} className={cardClass}>
@@ -663,7 +669,8 @@ export default function ApprovalPage() {
                     <div>
                       <p className="font-semibold text-[var(--lp-ink)]">{l.full_name}</p>
                       <p className={metaClass}>
-                        {leaveLabel(l.leave_type)} · {l.start_date} s/d {l.end_date}
+                        {leaveLabel(l.leave_type)} ·{" "}
+                        {t("admin.rentang", { mulai: l.start_date, selesai: l.end_date })}
                       </p>
                     </div>
                     <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-700">
@@ -682,12 +689,12 @@ export default function ApprovalPage() {
       {/* Tukar Shift */}
       {(category === "all" || category === "shift") && (category === "shift" || pendingSwaps.length > 0) ? (
         <section>
-          {sectionTitle("Tukar Shift", pendingSwaps.length)}
+          {sectionTitle(t("admin.katTukarShift"), pendingSwaps.length)}
           <div className="space-y-2">
             {shiftsQuery.isLoading ? (
-              <p className={metaClass}>Memuat…</p>
+              <p className={metaClass}>{t("admin.memuat")}</p>
             ) : pendingSwaps.length === 0 ? (
-              <p className={metaClass}>Tidak ada pengajuan tukar shift.</p>
+              <p className={metaClass}>{t("admin.tidakAdaTukar")}</p>
             ) : (
               pendingSwaps.map((s) => (
                 <div key={s.id} className={cardClass}>
@@ -710,12 +717,12 @@ export default function ApprovalPage() {
       {(category === "all" || category === "insiden") &&
       (category === "insiden" || openIncidents.length > 0) ? (
         <section>
-          {sectionTitle("Laporan Insiden", openIncidents.length)}
+          {sectionTitle(t("admin.katInsiden"), openIncidents.length)}
           <div className="space-y-2">
             {incidentsQuery.isLoading ? (
-              <p className={metaClass}>Memuat…</p>
+              <p className={metaClass}>{t("admin.memuat")}</p>
             ) : openIncidents.length === 0 ? (
-              <p className={metaClass}>Tidak ada insiden yang perlu ditindak lanjuti.</p>
+              <p className={metaClass}>{t("admin.tidakAdaInsiden")}</p>
             ) : (
               openIncidents.map((i) => (
                 <div key={i.id} className={cardClass}>
@@ -731,7 +738,7 @@ export default function ApprovalPage() {
                         i.status === "diproses" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"
                       }`}
                     >
-                      {i.status === "diproses" ? "Diproses" : "Dilaporkan"}
+                      {i.status === "diproses" ? t("admin.diproses") : t("admin.dilaporkan")}
                     </span>
                   </div>
                   <p className="mt-1 line-clamp-2 text-sm text-[var(--lp-ink-soft)]">{i.chronology}</p>
@@ -740,7 +747,7 @@ export default function ApprovalPage() {
                     onClick={() => setIncidentView(i)}
                     className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--lp-navy)] bg-[var(--lp-surface)] px-3 py-2 text-sm font-semibold text-[var(--lp-navy)] hover:bg-[var(--lp-line-soft)]"
                   >
-                    <Eye className="h-4 w-4" /> Lihat Kronologi
+                    <Eye className="h-4 w-4" /> {t("admin.lihatKronologi")}
                   </button>
                   <div className="mt-2 flex gap-2">
                     {i.status === "dilaporkan" ? (
@@ -750,7 +757,7 @@ export default function ApprovalPage() {
                         onClick={() => advanceIncident(i.id, "diproses")}
                         className="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60"
                       >
-                        Proses
+                        {t("admin.proses")}
                       </button>
                     ) : null}
                     <button
@@ -759,7 +766,7 @@ export default function ApprovalPage() {
                       onClick={() => advanceIncident(i.id, "selesai")}
                       className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
                     >
-                      Tandai Selesai
+                      {t("admin.tandaiSelesai")}
                     </button>
                   </div>
                 </div>
@@ -777,8 +784,8 @@ export default function ApprovalPage() {
       !sosQuery.isLoading ? (
         <div className="mt-6 flex flex-col items-center gap-2 rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] p-8 text-center">
           <BadgeCheck className="h-10 w-10 text-emerald-500" />
-          <p className="font-semibold text-[var(--lp-ink)]">Semua pengajuan sudah beres</p>
-          <p className="text-sm text-[var(--lp-ink-soft)]">Tidak ada yang menunggu persetujuan.</p>
+          <p className="font-semibold text-[var(--lp-ink)]">{t("admin.semuaBeres")}</p>
+          <p className="text-sm text-[var(--lp-ink-soft)]">{t("admin.tidakAdaMenunggu")}</p>
         </div>
       ) : null}
 
@@ -791,13 +798,17 @@ export default function ApprovalPage() {
         title={
           kasbonDecision?.action === "approved"
             ? canFinalKasbon
-              ? "Setujui Kasbon"
-              : "ACC Kasbon Atasan"
-            : "Tolak Kasbon"
+              ? t("admin.setujuiKasbon")
+              : t("admin.accKasbonAtasan")
+            : t("admin.tolakKasbon")
         }
         description={
           kasbonDecision
-            ? `${kasbonDecision.row.full_name}: ${rupiah(kasbonDecision.row.amount)} (${kasbonDecision.row.installments}× angsuran)`
+            ? t("admin.deskKasbon", {
+                nama: kasbonDecision.row.full_name,
+                nominal: rupiah(kasbonDecision.row.amount),
+                jumlah: kasbonDecision.row.installments,
+              })
             : ""
         }
       >
@@ -806,7 +817,7 @@ export default function ApprovalPage() {
             {kasbonDecision.action === "approved" ? (
               <>
                 <label className="block text-sm font-medium text-[var(--lp-ink)]">
-                  Nominal yang Disetujui (Rp)
+                  {t("admin.nominalDisetujuiLabel")}
                   <Input
                     type="number"
                     min="1"
@@ -817,11 +828,10 @@ export default function ApprovalPage() {
                   />
                 </label>
                 <p className="text-xs text-[var(--lp-ink-soft)]">
-                  Nominal dapat dikurangi, maksimal sesuai pengajuan{" "}
-                  {rupiah(kasbonDecision.row.amount)}.
+                  {t("admin.nominalDapatDikurangi", { nominal: rupiah(kasbonDecision.row.amount) })}
                 </p>
                 <label className="block text-sm font-medium text-[var(--lp-ink)]">
-                  Jumlah Cicilan / Tenor yang Disetujui
+                  {t("admin.tenorLabel")}
                   <Input
                     type="number"
                     min="1"
@@ -833,27 +843,27 @@ export default function ApprovalPage() {
                 </label>
                 <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-line-soft)] p-3 text-sm text-[var(--lp-ink)]">
                   <div>
-                    Nominal disetujui: <b>{rupiah(kasbonNominal)}</b>
+                    {t("admin.nominalDisetujui")} <b>{rupiah(kasbonNominal)}</b>
                   </div>
                   <div>
-                    Tenor disetujui: <b>{kasbonTenor}×</b>
+                    {t("admin.tenorDisetujui")} <b>{kasbonTenor}×</b>
                   </div>
                   <div>
-                    Estimasi potongan per periode: <b>{rupiah(kasbonPerPeriod)}</b>
+                    {t("admin.estimasiPotongan")} <b>{rupiah(kasbonPerPeriod)}</b>
                   </div>
                 </div>
               </>
             ) : (
               <p className="text-sm text-[var(--lp-ink-soft)]">
-                Pengajuan akan ditolak dan tidak masuk potongan payroll.
+                {t("admin.akanDitolak")}
               </p>
             )}
             <label className="block text-sm font-medium text-[var(--lp-ink)]">
-              Catatan persetujuan (opsional)
+              {t("admin.catatanPersetujuan")}
               <textarea
                 value={approvalNote}
                 onChange={(e) => setApprovalNote(e.target.value)}
-                placeholder="Contoh: Disetujui sebagian sesuai plafon"
+                placeholder={t("admin.catatanPh")}
                 className="mt-1 w-full rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-2 text-sm"
                 rows={3}
               />
@@ -864,7 +874,7 @@ export default function ApprovalPage() {
                 onClick={() => setKasbonDecision(null)}
                 className="rounded-lg border border-[var(--lp-line)] px-3 py-2 text-sm font-semibold text-[var(--lp-ink)] hover:bg-[var(--lp-line-soft)]"
               >
-                Batal
+                {t("admin.batal")}
               </button>
               <button
                 type="button"
@@ -877,10 +887,10 @@ export default function ApprovalPage() {
                 className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
               >
                 {busy
-                  ? "Menyimpan..."
+                  ? t("admin.menyimpan")
                   : kasbonDecision.action === "approved"
-                    ? "Simpan Persetujuan"
-                    : "Tolak Pengajuan"}
+                    ? t("admin.simpanPersetujuan")
+                    : t("admin.tolakPengajuan")}
               </button>
             </div>
           </div>
@@ -895,13 +905,13 @@ export default function ApprovalPage() {
         }}
         title={
           incidentView
-            ? `Kronologi Insiden #${incidentView.id}`
-            : "Kronologi Insiden"
+            ? t("admin.kronologiInsidenNo", { id: incidentView.id })
+            : t("admin.kronologiInsiden")
         }
         description={
           incidentView
             ? `${incidentView.title} - ${incidentView.site_name}`
-            : "Detail kejadian dan tindak lanjut."
+            : t("admin.detailKejadian")
         }
         maxWidthClass="max-w-2xl"
         panelClassName="border-slate-200 bg-white text-slate-900"
@@ -920,12 +930,12 @@ export default function ApprovalPage() {
                 }`}
               >
                 {incidentView.status === "selesai"
-                  ? "Selesai"
+                  ? t("admin.statusSelesai")
                   : incidentView.status === "ditutup"
-                    ? "Ditutup"
+                    ? t("admin.ditutup")
                     : incidentView.status === "diproses"
-                      ? "Diproses"
-                      : "Dilaporkan"}
+                      ? t("admin.diproses")
+                      : t("admin.dilaporkan")}
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
@@ -947,20 +957,20 @@ export default function ApprovalPage() {
 
             <div className="rounded-lg border border-slate-200 bg-white p-3">
               <h3 className="mb-1 font-semibold text-slate-900">
-                Kronologi Kejadian
+                {t("admin.kronologiKejadian")}
               </h3>
               <p className="whitespace-pre-wrap leading-relaxed text-slate-700">
-                {incidentView.chronology || "Kronologi belum diisi."}
+                {incidentView.chronology || t("admin.kronologiKosong")}
               </p>
             </div>
 
             <div className="grid gap-2 text-xs sm:grid-cols-2">
               <p className="text-slate-500">
-                <strong className="text-slate-900">Pelapor:</strong>{" "}
+                <strong className="text-slate-900">{t("admin.pelapor")}</strong>{" "}
                 {incidentView.reporter_name}
               </p>
               <p className="text-slate-500">
-                <strong className="text-slate-900">Saksi:</strong>{" "}
+                <strong className="text-slate-900">{t("admin.saksi")}</strong>{" "}
                 {incidentView.witnesses || "-"}
               </p>
               <p className="flex items-center gap-1 text-slate-500">
@@ -972,21 +982,21 @@ export default function ApprovalPage() {
                   : "-"}
               </p>
               <p className="text-slate-500">
-                <strong className="text-slate-900">Petugas:</strong>{" "}
+                <strong className="text-slate-900">{t("admin.petugas")}</strong>{" "}
                 {incidentView.assignee_name || "-"}
               </p>
             </div>
 
             {parseJsonArray<string>(incidentView.photos_json).length ? (
               <div>
-                <h3 className="mb-2 font-semibold text-slate-900">Foto Bukti</h3>
+                <h3 className="mb-2 font-semibold text-slate-900">{t("admin.fotoBukti")}</h3>
                 <div className="flex flex-wrap gap-2">
                   {parseJsonArray<string>(incidentView.photos_json).map(
                     (src, index) => (
                       <img
                         key={`${src}-${index}`}
                         src={mediaUrl(src)}
-                        alt={`Bukti insiden ${incidentView.id}`}
+                        alt={t("admin.buktiInsidenAlt", { id: incidentView.id })}
                         referrerPolicy="no-referrer"
                         loading="lazy"
                         className="h-24 w-36 cursor-zoom-in rounded-lg border border-slate-200 object-cover"
@@ -997,12 +1007,12 @@ export default function ApprovalPage() {
                 </div>
               </div>
             ) : (
-              <p className="text-sm text-slate-500">Foto tidak tersedia.</p>
+              <p className="text-sm text-slate-500">{t("admin.fotoTidakTersedia")}</p>
             )}
 
             <div className="border-t border-slate-200 pt-3">
               <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-slate-900">
-                <Clock3 className="h-4 w-4" /> Riwayat Tindak Lanjut
+                <Clock3 className="h-4 w-4" /> {t("admin.riwayatTindakLanjut")}
               </h3>
               {parseJsonArray<IncidentComment>(incidentView.comments_json).length ? (
                 <div className="space-y-2">
@@ -1027,7 +1037,7 @@ export default function ApprovalPage() {
                 </div>
               ) : (
                 <p className="text-xs text-slate-500">
-                  Belum ada catatan tindak lanjut.
+                  {t("admin.belumAdaCatatan")}
                 </p>
               )}
             </div>
@@ -1037,8 +1047,8 @@ export default function ApprovalPage() {
 
       {photoView ? (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" onClick={() => setPhotoView(null)}>
-          <button type="button" className="absolute right-4 top-4 rounded-full bg-white px-3 py-2 text-slate-900" onClick={() => setPhotoView(null)}>Tutup</button>
-          <img src={photoView} alt="Foto bukti insiden" className="max-h-[90vh] max-w-full rounded-lg object-contain" onClick={(event) => event.stopPropagation()} />
+          <button type="button" className="absolute right-4 top-4 rounded-full bg-white px-3 py-2 text-slate-900" onClick={() => setPhotoView(null)}>{t("admin.tutup")}</button>
+          <img src={photoView} alt={t("admin.fotoBuktiAlt")} className="max-h-[90vh] max-w-full rounded-lg object-contain" onClick={(event) => event.stopPropagation()} />
         </div>
       ) : null}
 

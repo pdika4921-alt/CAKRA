@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
+import { useBahasa } from "@/lib/bahasa";
 
 /* Komponen UI halaman Peta. Warna diambil dari token di src/map-theme.css. */
 
@@ -84,6 +85,7 @@ export function PickerSheet({
   onSelect: (value: string) => void;
   onClose: () => void;
 }) {
+  const { t } = useBahasa();
   // Sembunyikan menu bawah selama sheet terbuka.
   useEffect(() => {
     if (!open) return;
@@ -99,13 +101,13 @@ export function PickerSheet({
       <button
         type="button"
         className="lp-map-modal-backdrop"
-        aria-label="Tutup pilihan"
+        aria-label={t("peta.tutupPilihan")}
         onClick={onClose}
       />
       <div className="lp-map-modal-card map-picker">
         <div className="lp-map-modal-head">
           <h3>{title}</h3>
-          <button type="button" aria-label="Tutup" onClick={onClose}>
+          <button type="button" aria-label={t("peta.tutup")} onClick={onClose}>
             <X aria-hidden="true" />
           </button>
         </div>

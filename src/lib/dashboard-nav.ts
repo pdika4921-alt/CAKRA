@@ -14,6 +14,7 @@ import {
   CreditCard,
   type LucideIcon,
 } from "lucide-react";
+import { t, type KunciTeks } from "./bahasa";
 
 export const ALL_ROLES = [
   "super_admin",
@@ -167,6 +168,37 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     roles: ["super_admin", "owner", "company_admin"],
   },
 ];
+
+/**
+ * Label menu mengikuti bahasa aktif. Teks Indonesia di atas tetap sumber
+ * kebenaran; tiap label diganti getter yang menerjemahkan saat dirender.
+ */
+const KUNCI_NAV: Record<string, KunciTeks> = {
+  "Dashboard": "umum.nav.dashboard",
+  "Peta & SOS": "umum.nav.petaSos",
+  "Absensi": "umum.nav.absensi",
+  "Patroli": "umum.nav.patroli",
+  "Approval": "umum.nav.approval",
+  "Insiden": "umum.nav.insiden",
+  "Chat": "umum.nav.chat",
+  "Bantuan / CS": "umum.nav.bantuanCs",
+  "Bantuan": "umum.nav.bantuan",
+  "Jadwal shift": "umum.nav.jadwalShift",
+  "Payroll": "umum.nav.payroll",
+  "Kasbon": "umum.nav.kasbon",
+  "Pengaturan": "umum.nav.pengaturan",
+  "Langganan": "umum.nav.langganan",
+};
+for (const item of NAV_ITEMS) {
+  for (const field of ["label", "mobileLabel", "androidLabel"] as const) {
+    const asli = item[field];
+    Object.defineProperty(item, field, {
+      enumerable: true,
+      configurable: true,
+      get: () => (KUNCI_NAV[asli] ? t(KUNCI_NAV[asli]) : asli),
+    });
+  }
+}
 
 /** Cek apakah pengguna boleh melihat sebuah menu. */
 export function canSeeNavItem(

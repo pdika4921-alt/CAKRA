@@ -13,10 +13,11 @@ import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { jakartaDateIso } from "@/lib/format";
-import { hhmm, ROUND_STATUS_LABEL, roundTitle, type PatrolRound } from "@/lib/patrol-rounds";
+import { hhmm, labelStatusRonde, roundTitle, type PatrolRound } from "@/lib/patrol-rounds";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { addDaysIso } from "@/lib/shift-patterns";
 import { useWs } from "@/lib/ws-context";
+import { localeAktif, useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 interface PlanInfo {
   siteId: number;
@@ -40,27 +41,28 @@ interface RoundsResponse {
   history: Array<{ day: string; total: number; done: number; late: number; pct: number | null }>;
 }
 
-const PATTERNS: Array<{ id: PlanInfo["pattern"]; name: string; desc: string }> = [
-  { id: "fixed", name: "A · Jam Tetap", desc: "Ronde 1 jam setelah shift mulai, lalu tiap interval. Mudah diawasi." },
-  { id: "random", name: "B · Jam Acak", desc: "Jam mulai diacak di tiap blok interval. Sulit ditebak, untuk site rawan." },
-  { id: "night", name: "D · Malam Rapat", desc: "Seperti A, tetapi 23.00–05.00 tiap 1 jam." },
+/* Label di bawah berupa kunci kamus; diterjemahkan saat render dengan t(). */
+const PATTERNS: Array<{ id: PlanInfo["pattern"]; name: KunciTeks; desc: KunciTeks }> = [
+  { id: "fixed", name: "patroli.polaTetap", desc: "patroli.polaTetapDesc" },
+  { id: "random", name: "patroli.polaAcak", desc: "patroli.polaAcakDesc" },
+  { id: "night", name: "patroli.polaMalam", desc: "patroli.polaMalamDesc" },
 ];
-const INTERVALS = [
-  { v: 60, label: "1 jam" },
-  { v: 90, label: "1,5 jam" },
-  { v: 120, label: "2 jam" },
-  { v: 180, label: "3 jam" },
-  { v: 240, label: "4 jam" },
+const INTERVALS: Array<{ v: number; label: KunciTeks }> = [
+  { v: 60, label: "patroli.interval1" },
+  { v: 90, label: "patroli.interval15" },
+  { v: 120, label: "patroli.interval2" },
+  { v: 180, label: "patroli.interval3" },
+  { v: 240, label: "patroli.interval4" },
 ];
 const WINDOWS = [30, 45, 60];
-const ORDERS: Array<{ id: PlanInfo["orderMode"]; label: string }> = [
-  { id: "alternate", label: "Bergantian maju/mundur" },
-  { id: "forward", label: "Selalu sama" },
-  { id: "random", label: "Acak" },
+const ORDERS: Array<{ id: PlanInfo["orderMode"]; label: KunciTeks }> = [
+  { id: "alternate", label: "patroli.urutanBergantian" },
+  { id: "forward", label: "patroli.urutanSama" },
+  { id: "random", label: "patroli.urutanAcak" },
 ];
-const ASSIGNMENTS: Array<{ id: PlanInfo["assignment"]; label: string }> = [
-  { id: "rotate", label: "Bergilir" },
-  { id: "all", label: "Semua ikut" },
+const ASSIGNMENTS: Array<{ id: PlanInfo["assignment"]; label: KunciTeks }> = [
+  { id: "rotate", label: "patroli.bagiBergilir" },
+  { id: "all", label: "patroli.bagiSemua" },
 ];
 
 const STATUS_TONE: Record<string, string> = {
@@ -75,7 +77,7 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 function dayLabel(iso: string) {
-  return new Date(`${iso}T00:00:00Z`).toLocaleDateString("id-ID", {
+  return new Date(`${iso}T00:00:00Z`).toLocaleDateString(localeAktif(), {
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -85,6 +87,7 @@ function dayLabel(iso: string) {
 
 export default function PatrolControlPage() {
   const navigate = useNavigate();
+  const { t } = useBahasa();
   const qc = useQueryClient();
   const { selectedSiteId, can } = useAuth();
   const { lastEvent } = useWs();
@@ -138,12 +141,12 @@ export default function PatrolControlPage() {
         }),
       }),
     onSuccess: () => {
-      setMessage({ tone: "ok", text: "Pola patroli tersimpan. Jadwal ronde berikutnya sudah diperbarui." });
+      setMessage({ tone: "ok", text: t("patroli.polaTersimpan") });
       setSettingsOpen(false);
       void qc.invalidateQueries({ queryKey: ["patrol-plans"] });
       void qc.invalidateQueries({ queryKey: ["patrol-rounds"] });
     },
-    onError: (e) => setMessage({ tone: "error", text: e instanceof Error ? e.message : "Gagal menyimpan pola." }),
+    onError: (e) => setMessage({ tone: "error", text: e instanceof Error ? e.message : t("patroli.gagalSimpanPola") }),
   });
 
   const command = useMutation({
@@ -158,12 +161,12 @@ export default function PatrolControlPage() {
       setMessage({
         tone: r.notified ? "ok" : "error",
         text: r.notified
-          ? `Perintah patroli dikirim ke ${r.notified} petugas yang sedang jaga. Batas 30 menit.`
-          : "Perintah dibuat, tetapi belum ada petugas yang absen masuk di site ini.",
+          ? t("patroli.perintahDikirim", { jumlah: r.notified })
+          : t("patroli.perintahTanpaPetugas"),
       });
       void qc.invalidateQueries({ queryKey: ["patrol-rounds"] });
     },
-    onError: (e) => setMessage({ tone: "error", text: e instanceof Error ? e.message : "Gagal mengirim perintah." }),
+    onError: (e) => setMessage({ tone: "error", text: e instanceof Error ? e.message : t("patroli.gagalKirimPerintah") }),
   });
 
   const rounds = roundsQuery.data?.rounds ?? [];
@@ -188,15 +191,15 @@ export default function PatrolControlPage() {
   return (
     <div className="lp-pc-page">
       {IS_ANDROID_BUILD ? (
-        <AndroidTopBar title="Kendali Patroli" subtitle="Pola ronde, kepatuhan & perintah" />
+        <AndroidTopBar title={t("patroli.kendaliPatroli")} subtitle={t("patroli.kendaliSubAndroid")} />
       ) : (
         <div>
-          <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">Kendali Patroli</h1>
-          <p className="text-sm text-[var(--lp-ink-soft)]">Pola ronde per site, kepatuhan harian, dan perintah patroli.</p>
+          <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">{t("patroli.kendaliPatroli")}</h1>
+          <p className="text-sm text-[var(--lp-ink-soft)]">{t("patroli.kendaliSubWeb")}</p>
         </div>
       )}
 
-      <nav className="lp-pc-sites" aria-label="Pilih site">
+      <nav className="lp-pc-sites" aria-label={t("patroli.pilihSite")}>
         {plans.map((p) => (
           <button
             key={p.siteId}
@@ -206,7 +209,7 @@ export default function PatrolControlPage() {
             onClick={() => setSiteId(p.siteId)}
           >
             {p.siteName}
-            {!p.isActive ? <small>nonaktif</small> : null}
+            {!p.isActive ? <small>{t("patroli.nonaktif")}</small> : null}
           </button>
         ))}
       </nav>
@@ -215,15 +218,15 @@ export default function PatrolControlPage() {
         <p className="lp-pc-message is-error" role="alert">
           <AlertTriangle aria-hidden="true" />{" "}
           {loadError instanceof ApiError && loadError.status === 404
-            ? "Fitur Kendali Patroli belum aktif di server. Perbarui (git pull) dan restart server, lalu coba lagi."
-            : `Gagal memuat data kendali patroli: ${loadError.message || "kesalahan server"}`}{" "}
+            ? t("patroli.fiturBelumAktif")
+            : t("patroli.gagalMemuatKendali", { pesan: loadError.message || t("patroli.kesalahanServer") })}{" "}
           <button type="button" onClick={() => void Promise.all([plansQuery.refetch(), roundsQuery.refetch()])}>
-            Coba lagi
+            {t("patroli.cobaLagi")}
           </button>
         </p>
       ) : plansQuery.isSuccess && !plans.length ? (
         <p className="lp-pc-message is-error" role="status">
-          Belum ada site aktif yang bisa diatur pola patrolinya.
+          {t("patroli.belumAdaSiteAktif")}
         </p>
       ) : null}
 
@@ -235,49 +238,56 @@ export default function PatrolControlPage() {
 
       {plan && plan.checkpointCount === 0 ? (
         <p className="lp-pc-message is-error" role="alert">
-          <AlertTriangle aria-hidden="true" /> Site ini belum punya checkpoint, jadi ronde tidak dibuat.{" "}
+          <AlertTriangle aria-hidden="true" /> {t("patroli.siteTanpaCheckpoint")}{" "}
           {canManage ? (
             <button type="button" onClick={() => navigate("/dashboard/patrols?barcode=1")}>
-              Buat barcode checkpoint
+              {t("patroli.buatBarcode")}
             </button>
           ) : null}
         </p>
       ) : null}
 
       {/* Ringkasan hari ini */}
-      <section className="lp-pc-hero" aria-label="Kepatuhan patroli">
+      <section className="lp-pc-hero" aria-label={t("patroli.kepatuhanPatroli")}>
         <span className="lp-pc-hero-ring" aria-hidden="true" />
         <div className="lp-pc-hero-top">
           <div>
-            <small>Kepatuhan {day === today ? "hari ini" : dayLabel(day)}</small>
+            <small>{t("patroli.kepatuhanHari", { hari: day === today ? t("patroli.hariIni") : dayLabel(day) })}</small>
             <strong>{stats.pct === null ? "–" : `${stats.pct}%`}</strong>
             <span>
               {plan
-                ? `${PATTERNS.find((p) => p.id === plan.pattern)?.name ?? ""} · tiap ${plan.intervalMinutes / 60} jam · batas ${plan.windowMinutes} mnt`
-                : "Memuat pola…"}
+                ? t("patroli.ringkasPola", {
+                    pola: (() => {
+                      const pola = PATTERNS.find((p) => p.id === plan.pattern);
+                      return pola ? t(pola.name) : "";
+                    })(),
+                    jam: plan.intervalMinutes / 60,
+                    menit: plan.windowMinutes,
+                  })
+                : t("patroli.memuatPola")}
             </span>
           </div>
           <ShieldCheck aria-hidden="true" />
         </div>
         <div className="lp-pc-hero-counts">
-          <span className="is-ok"><b>{stats.done}</b>Tepat</span>
-          <span className="is-warn"><b>{stats.late}</b>Terlambat</span>
-          <span className="is-orange"><b>{stats.partial}</b>Kurang</span>
-          <span className="is-danger"><b>{stats.missed}</b>Terlewat</span>
+          <span className="is-ok"><b>{stats.done}</b>{t("patroli.tepat")}</span>
+          <span className="is-warn"><b>{stats.late}</b>{t("patroli.terlambat")}</span>
+          <span className="is-orange"><b>{stats.partial}</b>{t("patroli.kurang")}</span>
+          <span className="is-danger"><b>{stats.missed}</b>{t("patroli.terlewat")}</span>
         </div>
         {stats.next ? (
           <p className="lp-pc-hero-next">
-            Berikutnya: {roundTitle(stats.next)} pukul {hhmm(stats.next.plannedStart)}
+            {t("patroli.berikutnya", { judul: roundTitle(stats.next), jam: hhmm(stats.next.plannedStart) })}
             {stats.next.assignedName ? ` · ${stats.next.assignedName}` : ""}
           </p>
         ) : null}
         <div className="lp-pc-hero-actions">
           <button type="button" className="lp-pc-command" onClick={() => setCommandOpen(true)} disabled={!siteId}>
-            <Megaphone aria-hidden="true" /> Perintah Patroli Sekarang
+            <Megaphone aria-hidden="true" /> {t("patroli.perintahSekarang")}
           </button>
           {canManage ? (
             <button type="button" className="lp-pc-settings" onClick={() => setSettingsOpen((v) => !v)} aria-expanded={settingsOpen}>
-              <Settings2 aria-hidden="true" /> Atur Pola
+              <Settings2 aria-hidden="true" /> {t("patroli.aturPola")}
             </button>
           ) : null}
         </div>
@@ -285,18 +295,18 @@ export default function PatrolControlPage() {
 
       {commandOpen ? (
         <section className="lp-pc-card lp-pc-command-box">
-          <h2>Perintah Patroli Sekarang</h2>
-          <p>Semua petugas yang sedang absen masuk di site ini wajib patroli seluruh checkpoint dalam 30 menit.</p>
+          <h2>{t("patroli.perintahSekarang")}</h2>
+          <p>{t("patroli.perintahPenjelasan")}</p>
           <input
             value={commandNote}
             maxLength={200}
-            placeholder="Catatan (opsional), mis. cek pagar belakang"
+            placeholder={t("patroli.catatanPerintah")}
             onChange={(e) => setCommandNote(e.target.value)}
           />
           <div className="lp-pc-row-actions">
-            <button type="button" className="lp-pc-btn-ghost" onClick={() => setCommandOpen(false)}>Batal</button>
+            <button type="button" className="lp-pc-btn-ghost" onClick={() => setCommandOpen(false)}>{t("patroli.batal")}</button>
             <button type="button" className="lp-pc-btn" onClick={() => command.mutate()} disabled={command.isPending}>
-              {command.isPending ? "Mengirim…" : "Kirim Perintah"}
+              {command.isPending ? t("patroli.mengirim") : t("patroli.kirimPerintah")}
             </button>
           </div>
         </section>
@@ -304,9 +314,9 @@ export default function PatrolControlPage() {
 
       {/* Pengaturan pola */}
       {settingsOpen && draft ? (
-        <section className="lp-pc-card" aria-label="Pengaturan pola patroli">
-          <h2>Pola Patroli · {draft.siteName}</h2>
-          <p className="lp-pc-hint">Jam ronde mengikuti shift di roster. Site tanpa roster dipatroli 24 jam.</p>
+        <section className="lp-pc-card" aria-label={t("patroli.pengaturanPola")}>
+          <h2>{t("patroli.polaPatroliSite", { site: draft.siteName })}</h2>
+          <p className="lp-pc-hint">{t("patroli.polaHint")}</p>
 
           <div className="lp-pc-options">
             {PATTERNS.map((p) => (
@@ -317,61 +327,61 @@ export default function PatrolControlPage() {
                 aria-pressed={draft.pattern === p.id}
                 onClick={() => setDraft({ ...draft, pattern: p.id })}
               >
-                <strong>{p.name}</strong>
-                <span>{p.desc}</span>
+                <strong>{t(p.name)}</strong>
+                <span>{t(p.desc)}</span>
               </button>
             ))}
           </div>
 
-          <p className="lp-pc-label">Interval ronde</p>
+          <p className="lp-pc-label">{t("patroli.intervalRonde")}</p>
           <div className="lp-pc-seg">
             {INTERVALS.map((i) => (
               <button key={i.v} type="button" className={draft.intervalMinutes === i.v ? "is-active" : ""} onClick={() => setDraft({ ...draft, intervalMinutes: i.v })}>
-                {i.label}
+                {t(i.label)}
               </button>
             ))}
           </div>
 
-          <p className="lp-pc-label">Batas waktu per ronde</p>
+          <p className="lp-pc-label">{t("patroli.batasWaktuRonde")}</p>
           <div className="lp-pc-seg">
             {WINDOWS.map((w) => (
               <button key={w} type="button" className={draft.windowMinutes === w ? "is-active" : ""} onClick={() => setDraft({ ...draft, windowMinutes: w })}>
-                {w} menit
+                {t("patroli.nMenit", { menit: w })}
               </button>
             ))}
           </div>
 
-          <p className="lp-pc-label">Urutan checkpoint</p>
+          <p className="lp-pc-label">{t("patroli.urutanCheckpoint")}</p>
           <div className="lp-pc-seg">
             {ORDERS.map((o) => (
               <button key={o.id} type="button" className={draft.orderMode === o.id ? "is-active" : ""} onClick={() => setDraft({ ...draft, orderMode: o.id })}>
-                {o.label}
+                {t(o.label)}
               </button>
             ))}
           </div>
 
-          <p className="lp-pc-label">Pembagian petugas</p>
+          <p className="lp-pc-label">{t("patroli.pembagianPetugas")}</p>
           <div className="lp-pc-seg">
             {ASSIGNMENTS.map((a) => (
               <button key={a.id} type="button" className={draft.assignment === a.id ? "is-active" : ""} onClick={() => setDraft({ ...draft, assignment: a.id })}>
-                {a.label}
+                {t(a.label)}
               </button>
             ))}
           </div>
 
           <label className="lp-pc-switch">
             <input type="checkbox" checked={draft.isActive} onChange={(e) => setDraft({ ...draft, isActive: e.target.checked })} />
-            <span>Ronde patroli aktif di site ini</span>
+            <span>{t("patroli.rondeAktifSite")}</span>
           </label>
 
           <div className="lp-pc-row-actions">
-            <button type="button" className="lp-pc-btn-ghost" onClick={() => setSettingsOpen(false)}>Batal</button>
+            <button type="button" className="lp-pc-btn-ghost" onClick={() => setSettingsOpen(false)}>{t("patroli.batal")}</button>
             <button type="button" className="lp-pc-btn" onClick={() => savePlan.mutate(draft)} disabled={savePlan.isPending || draft.windowMinutes >= draft.intervalMinutes}>
-              {savePlan.isPending ? "Menyimpan…" : "Simpan Pola"}
+              {savePlan.isPending ? t("patroli.menyimpan") : t("patroli.simpanPola")}
             </button>
           </div>
           {draft.windowMinutes >= draft.intervalMinutes ? (
-            <p className="lp-pc-hint">Batas waktu harus lebih pendek dari interval.</p>
+            <p className="lp-pc-hint">{t("patroli.batasHarusPendek")}</p>
           ) : null}
         </section>
       ) : null}
@@ -379,10 +389,10 @@ export default function PatrolControlPage() {
       {/* Kepatuhan 7 hari */}
       {history.length ? (
         <section className="lp-pc-card">
-          <h2>Kepatuhan 7 Hari</h2>
+          <h2>{t("patroli.kepatuhan7Hari")}</h2>
           <div className="lp-pc-bars">
             {history.map((h) => (
-              <button key={h.day} type="button" className={h.day === day ? "is-active" : ""} onClick={() => setDay(h.day)} aria-label={`${dayLabel(h.day)} ${h.pct ?? "-"} persen`}>
+              <button key={h.day} type="button" className={h.day === day ? "is-active" : ""} onClick={() => setDay(h.day)} aria-label={t("patroli.hariPersen", { hari: dayLabel(h.day), pct: h.pct ?? "-" })}>
                 <span className="lp-pc-bar">
                   <i
                     className={h.pct === null ? "" : h.pct >= 90 ? "is-ok" : h.pct >= 70 ? "is-warn" : "is-danger"}
@@ -400,19 +410,19 @@ export default function PatrolControlPage() {
       {/* Daftar ronde */}
       <section className="lp-pc-card">
         <div className="lp-pc-dayhead">
-          <button type="button" aria-label="Hari sebelumnya" onClick={() => setDay(addDaysIso(day, -1))}>
+          <button type="button" aria-label={t("patroli.hariSebelumnya")} onClick={() => setDay(addDaysIso(day, -1))}>
             <ChevronLeft aria-hidden="true" />
           </button>
-          <h2>Ronde {dayLabel(day)}</h2>
-          <button type="button" aria-label="Hari berikutnya" onClick={() => setDay(addDaysIso(day, 1))} disabled={day >= addDaysIso(today, 1)}>
+          <h2>{t("patroli.rondeHari", { hari: dayLabel(day) })}</h2>
+          <button type="button" aria-label={t("patroli.hariBerikutnya")} onClick={() => setDay(addDaysIso(day, 1))} disabled={day >= addDaysIso(today, 1)}>
             <ChevronRight aria-hidden="true" />
           </button>
         </div>
         {roundsQuery.isLoading ? (
-          <p className="lp-pc-hint">Memuat ronde…</p>
+          <p className="lp-pc-hint">{t("patroli.memuatRonde")}</p>
         ) : rounds.length === 0 ? (
           <p className="lp-pc-hint">
-            Belum ada ronde. Pastikan site punya checkpoint dan roster shift (atau simpan pola agar dipatroli 24 jam).
+            {t("patroli.belumAdaRonde")}
           </p>
         ) : (
           <ul className="lp-pc-rounds">
@@ -420,16 +430,16 @@ export default function PatrolControlPage() {
               <li key={r.id} className={`lp-pc-round is-${STATUS_TONE[r.status] ?? "muted"}`}>
                 <div className="lp-pc-round-time">
                   <strong>{hhmm(r.plannedStart)}</strong>
-                  <small>s/d {hhmm(r.windowEnd)}</small>
+                  <small>{t("patroli.sampai", { jam: hhmm(r.windowEnd) })}</small>
                 </div>
                 <div className="lp-pc-round-body">
                   <div className="lp-pc-round-head">
                     <strong>{roundTitle(r)}</strong>
-                    <em>{ROUND_STATUS_LABEL[r.status]}</em>
+                    <em>{labelStatusRonde(r.status)}</em>
                   </div>
                   <span>
-                    {r.kind === "command" ? `Oleh ${r.createdByName ?? "atasan"}` : r.shiftLabel} ·{" "}
-                    {r.assignedName ?? (r.assignment === "all" ? "Semua yang jaga" : "Dibagi 15 mnt sebelum")}
+                    {r.kind === "command" ? t("patroli.oleh", { nama: r.createdByName ?? t("patroli.atasan") }) : r.shiftLabel} ·{" "}
+                    {r.assignedName ?? (r.assignment === "all" ? t("patroli.semuaYangJaga") : t("patroli.dibagiSebelum"))}
                   </span>
                   <span className="lp-pc-route">
                     {r.checkpoints.map((c) => (

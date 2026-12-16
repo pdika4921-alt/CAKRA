@@ -23,6 +23,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { ROLE_LABELS } from "@/lib/format";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
+import { localeAktif, useBahasa, type KunciTeks } from "@/lib/bahasa";
 import "@/personel.css";
 
 interface PersonelTerdaftar {
@@ -51,14 +52,14 @@ type SaringStatus = "semua" | "aktif" | "menunggu" | "nonaktif";
 /** Ubin ringkasan sekaligus saringan; warnanya mengikuti tema halaman lain. */
 const UBIN: Array<{
   key: SaringStatus;
-  label: string;
+  label: KunciTeks;
   Icon: typeof Users;
   tone: "maroon" | "green" | "gold" | "slate";
 }> = [
-  { key: "semua", label: "Semua", Icon: Users, tone: "maroon" },
-  { key: "aktif", label: "Aktif", Icon: BadgeCheck, tone: "green" },
-  { key: "menunggu", label: "Menunggu", Icon: Clock3, tone: "gold" },
-  { key: "nonaktif", label: "Nonaktif", Icon: UserMinus, tone: "slate" },
+  { key: "semua", label: "peta.semua", Icon: Users, tone: "maroon" },
+  { key: "aktif", label: "peta.aktif", Icon: BadgeCheck, tone: "green" },
+  { key: "menunggu", label: "peta.menunggu", Icon: Clock3, tone: "gold" },
+  { key: "nonaktif", label: "peta.nonaktif", Icon: UserMinus, tone: "slate" },
 ];
 
 /** Tanggal "2026-12-13" menjadi "13 Des 2026"; kosong menjadi "-". */
@@ -66,7 +67,7 @@ function tanggalPendek(nilai: string | null): string {
   if (!nilai) return "-";
   const d = new Date(`${nilai.slice(0, 10)}T00:00:00`);
   if (Number.isNaN(d.getTime())) return nilai;
-  return new Intl.DateTimeFormat("id-ID", {
+  return new Intl.DateTimeFormat(localeAktif(), {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -77,6 +78,7 @@ function tanggalPendek(nilai: string | null): string {
 
 export default function PersonelTerdaftarPage() {
   const navigate = useNavigate();
+  const { t } = useBahasa();
   const { companies, sites, selectedCompanyId, selectedSiteId } = useAuth();
   const [cari, setCari] = useState("");
   const [saring, setSaring] = useState<SaringStatus>("semua");
@@ -140,26 +142,24 @@ export default function PersonelTerdaftarPage() {
   };
 
   const lencanaKartu = (p: PersonelTerdaftar): string => {
-    if (!p.aktif) return "NONAKTIF";
-    if (p.statusPersetujuan === "pending") return "MENUNGGU PERSETUJUAN";
-    return "AKTIF";
+    if (!p.aktif) return t("peta.lencanaNonaktif");
+    if (p.statusPersetujuan === "pending") return t("peta.lencanaMenunggu");
+    return t("peta.lencanaAktif");
   };
 
   return (
     <div className="lp-personel-shell">
       {IS_ANDROID_BUILD ? (
         <AndroidTopBar
-          title="Personel Terdaftar"
-          subtitle={`${data?.ringkas.total ?? 0} personel · ${namaPt}`}
-          backLabel="Kembali ke beranda"
+          title={t("peta.personelTerdaftar")}
+          subtitle={t("peta.subPersonelTerdaftar", { jumlah: data?.ringkas.total ?? 0, pt: namaPt })}
+          backLabel={t("peta.kembaliBeranda")}
           onBack={() => navigate(MENU_HOME_PATH)}
         />
       ) : (
         <header className="lp-personel-webhead">
-          <h1>Personel Terdaftar</h1>
-          <p>
-            {data?.ringkas.total ?? 0} personel terdaftar di {namaPt}
-          </p>
+          <h1>{t("peta.personelTerdaftar")}</h1>
+          <p>{t("peta.terdaftarDi", { jumlah: data?.ringkas.total ?? 0, pt: namaPt })}</p>
         </header>
       )}
 
@@ -177,28 +177,28 @@ export default function PersonelTerdaftarPage() {
                 <Icon />
               </span>
               <span className="lp-personel-stat-value">{isLoading ? "–" : jumlahUbin(key)}</span>
-              <span className="lp-personel-stat-label">{label}</span>
+              <span className="lp-personel-stat-label">{t(label)}</span>
             </button>
           ))}
         </div>
 
-        <section className="lp-personel-alat" aria-label="Pencarian dan saringan personel">
+        <section className="lp-personel-alat" aria-label={t("peta.pencarianSaringan")}>
           <label className="lp-personel-cari">
             <Search aria-hidden="true" />
             <input
               value={cari}
               onChange={(e) => setCari(e.target.value)}
-              placeholder="Cari nama atau ID…"
-              aria-label="Cari personel berdasarkan nama atau ID"
+              placeholder={t("peta.cariNamaId")}
+              aria-label={t("peta.cariPersonelAria")}
             />
           </label>
           <select
             className="lp-personel-select"
             value={saringSite}
             onChange={(e) => setSaringSite(e.target.value)}
-            aria-label="Saring menurut site"
+            aria-label={t("peta.saringSite")}
           >
-            <option value="semua">Semua Site</option>
+            <option value="semua">{t("peta.semuaSite")}</option>
             {siteDipakai.map((nama) => (
               <option key={nama} value={nama}>
                 {nama}
@@ -208,17 +208,17 @@ export default function PersonelTerdaftarPage() {
         </section>
 
         <p className="lp-personel-section-title">
-          Daftar Personel
-          <span>{terlihat.length} ditampilkan</span>
+          {t("peta.daftarPersonel")}
+          <span>{t("peta.ditampilkan", { jumlah: terlihat.length })}</span>
         </p>
 
         <div className="lp-personel-daftar">
           {isLoading ? (
-            <p className="lp-personel-kosong">Memuat daftar personel…</p>
+            <p className="lp-personel-kosong">{t("peta.memuatDaftarPersonel")}</p>
           ) : terlihat.length === 0 ? (
             <p className="lp-personel-kosong">
               <Users aria-hidden="true" />
-              Tidak ada personel yang cocok dengan pencarian ini.
+              {t("peta.kosongPersonel")}
             </p>
           ) : (
             terlihat.map((p) => (
@@ -231,17 +231,17 @@ export default function PersonelTerdaftarPage() {
                 status={statusKartu(p)}
                 lencana={lencanaKartu(p)}
                 rincian={[
-                  { ikon: "info", label: "Peran", nilai: ROLE_LABELS[p.peran] ?? p.peran },
-                  { ikon: "info", label: "Bergabung", nilai: tanggalPendek(p.tanggalGabung) },
+                  { ikon: "info", label: t("peta.peran"), nilai: ROLE_LABELS[p.peran] ?? p.peran },
+                  { ikon: "info", label: t("peta.bergabung"), nilai: tanggalPendek(p.tanggalGabung) },
                   {
                     ikon: "absen-masuk",
-                    label: "Absen Terakhir",
+                    label: t("peta.absenTerakhir"),
                     nilai: tanggalPendek(p.absenTerakhir),
                   },
                   {
                     ikon: "info",
-                    label: "Telepon",
-                    nilai: data?.bolehLihatKontak ? p.telepon || "-" : "disembunyikan",
+                    label: t("peta.telepon"),
+                    nilai: data?.bolehLihatKontak ? p.telepon || "-" : t("peta.disembunyikan"),
                   },
                 ]}
               />

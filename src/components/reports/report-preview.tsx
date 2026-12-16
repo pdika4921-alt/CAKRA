@@ -3,6 +3,14 @@ import { FileSpreadsheet, FileText, ImageOff } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { buildReportSheets } from "@/lib/report-excel";
 import { cakraLogoUrl, evidenceSrc, MAX_PDF_EVIDENCE, type ReportDocument } from "@/lib/report-pdf";
+import { useBahasa } from "@/lib/bahasa";
+
+/*
+ * Catatan bahasa: kertas pratinjau mencerminkan isi PDF/Excel resmi (judul,
+ * kop, ringkasan, judul tabel) sehingga tetap Bahasa Indonesia seperti berkasnya.
+ * Yang diterjemahkan hanya teks antarmuka di sekitarnya (tombol, catatan batas
+ * pratinjau, status muat, label aksesibilitas).
+ */
 
 export type ExportFormat = "pdf" | "excel";
 
@@ -22,13 +30,14 @@ const PREVIEW_ROW_LIMIT = 80;
 
 function EvidenceThumb({ url, caption, index }: { url: string; caption: string; index: number }) {
   const [failed, setFailed] = useState(false);
+  const { t } = useBahasa();
   return (
     <figure className="lp-rp-evidence-item">
       <a href={evidenceSrc(url)} target="_blank" rel="noreferrer" className="lp-rp-evidence-img">
         {failed ? (
           <span className="lp-rp-evidence-missing">
             <ImageOff aria-hidden="true" />
-            Foto tidak dapat dimuat
+            {t("laporan.rp.fotoGagal")}
           </span>
         ) : (
           <img src={evidenceSrc(url)} alt={caption} loading="lazy" onError={() => setFailed(true)} />
@@ -42,6 +51,7 @@ function EvidenceThumb({ url, caption, index }: { url: string; caption: string; 
 }
 
 function PdfPreview({ doc }: { doc: ReportDocument }) {
+  const { t } = useBahasa();
   const evidence = doc.evidence || [];
   const shownEvidence = evidence.slice(0, MAX_PDF_EVIDENCE);
   const groups: Array<{ name: string; items: Array<{ item: (typeof evidence)[number]; index: number }> }> = [];
@@ -51,9 +61,9 @@ function PdfPreview({ doc }: { doc: ReportDocument }) {
     else groups.push({ name: item.group, items: [{ item, index }] });
   });
   return (
-    <article className="lp-rp-paper" aria-label="Pratinjau dokumen PDF">
+    <article className="lp-rp-paper" aria-label={t("laporan.rp.ariaPdf")}>
       <header className="lp-rp-letterhead">
-        <img src={cakraLogoUrl} alt="Logo Cakra Guard" />
+        <img src={cakraLogoUrl} alt={t("laporan.rp.logoAlt")} />
         <div>
           <strong>CAKRA GUARD</strong>
           <span>Sistem Patroli &amp; Manajemen Keamanan</span>
@@ -118,7 +128,7 @@ function PdfPreview({ doc }: { doc: ReportDocument }) {
           </div>
           {section.rows.length > PREVIEW_ROW_LIMIT ? (
             <p className="lp-rp-note">
-              Pratinjau menampilkan {PREVIEW_ROW_LIMIT} dari {section.rows.length} baris. File unduhan memuat semua baris.
+              {t("laporan.rp.batasBarisPdf", { n: PREVIEW_ROW_LIMIT, total: section.rows.length })}
             </p>
           ) : null}
         </section>
@@ -132,7 +142,7 @@ function PdfPreview({ doc }: { doc: ReportDocument }) {
           </div>
           {evidence.length > shownEvidence.length ? (
             <p className="lp-rp-note">
-              PDF memuat {shownEvidence.length} foto pertama; seluruh {evidence.length} tautan foto ada di Excel.
+              {t("laporan.rp.batasFoto", { n: shownEvidence.length, total: evidence.length })}
             </p>
           ) : null}
           {groups.map((group) => (
@@ -163,9 +173,10 @@ function PdfPreview({ doc }: { doc: ReportDocument }) {
 function ExcelPreview({ doc }: { doc: ReportDocument }) {
   const sheets = useMemo(() => buildReportSheets(doc), [doc]);
   const [active, setActive] = useState(0);
+  const { t } = useBahasa();
   const sheet = sheets[Math.min(active, sheets.length - 1)];
   return (
-    <div className="lp-rp-excel" aria-label="Pratinjau file Excel">
+    <div className="lp-rp-excel" aria-label={t("laporan.rp.ariaExcel")}>
       <div className="lp-rp-sheet">
         <table className="lp-rp-grid">
           <tbody>
@@ -186,7 +197,7 @@ function ExcelPreview({ doc }: { doc: ReportDocument }) {
                     <td key={colIndex}>
                       {colIndex === sheet.linkColumn ? (
                         <a href={String(value)} target="_blank" rel="noreferrer">
-                          Buka foto
+                          {t("laporan.rp.bukaFoto")}
                         </a>
                       ) : (
                         value
@@ -198,7 +209,7 @@ function ExcelPreview({ doc }: { doc: ReportDocument }) {
             ) : (
               <tr>
                 <td colSpan={sheet.headers.length} className="lp-rp-empty">
-                  Tidak ada data.
+                  {t("laporan.rp.tidakAdaData")}
                 </td>
               </tr>
             )}
@@ -207,10 +218,10 @@ function ExcelPreview({ doc }: { doc: ReportDocument }) {
       </div>
       {sheet.rows.length > PREVIEW_ROW_LIMIT ? (
         <p className="lp-rp-note">
-          Pratinjau menampilkan {PREVIEW_ROW_LIMIT} dari {sheet.rows.length} baris.
+          {t("laporan.rp.batasBaris", { n: PREVIEW_ROW_LIMIT, total: sheet.rows.length })}
         </p>
       ) : null}
-      <div className="lp-rp-sheet-tabs" role="tablist" aria-label="Sheet Excel">
+      <div className="lp-rp-sheet-tabs" role="tablist" aria-label={t("laporan.rp.ariaSheet")}>
         {sheets.map((item, index) => (
           <button
             key={item.name}
@@ -240,27 +251,28 @@ export function ReportPreviewDialog({
   onDownload,
 }: ReportPreviewProps) {
   const [tab, setTab] = useState<ExportFormat>("pdf");
+  const { t } = useBahasa();
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Pratinjau Laporan"
-      description="Periksa isi laporan sebelum diunduh sebagai PDF atau Excel."
+      title={t("laporan.rp.judul")}
+      description={t("laporan.rp.desc")}
       maxWidthClass="max-w-4xl"
       panelClassName="lp-rp-dialog"
     >
-      <div className="lp-rp-tabs" role="tablist" aria-label="Format pratinjau">
+      <div className="lp-rp-tabs" role="tablist" aria-label={t("laporan.rp.ariaFormat")}>
         <button type="button" role="tab" aria-selected={tab === "pdf"} className={tab === "pdf" ? "active" : ""} onClick={() => setTab("pdf")}>
-          <FileText aria-hidden="true" /> Tampilan PDF
+          <FileText aria-hidden="true" /> {t("laporan.rp.tampilanPdf")}
         </button>
         <button type="button" role="tab" aria-selected={tab === "excel"} className={tab === "excel" ? "active" : ""} onClick={() => setTab("excel")}>
-          <FileSpreadsheet aria-hidden="true" /> Tampilan Excel
+          <FileSpreadsheet aria-hidden="true" /> {t("laporan.rp.tampilanExcel")}
         </button>
       </div>
 
       <div className="lp-rp-body">
         {loading || !doc ? (
-          <p className="lp-rp-loading">Memuat data laporan…</p>
+          <p className="lp-rp-loading">{t("laporan.rp.memuat")}</p>
         ) : tab === "pdf" ? (
           <PdfPreview doc={doc} />
         ) : (
@@ -278,11 +290,11 @@ export function ReportPreviewDialog({
       <div className="lp-rp-actions">
         <button type="button" className="lp-rp-btn" onClick={() => onDownload("excel")} disabled={!doc || loading || busy !== null}>
           <FileSpreadsheet aria-hidden="true" />
-          {busy === "excel" ? "Menyiapkan…" : "Unduh Excel"}
+          {busy === "excel" ? t("laporan.rp.menyiapkan") : t("laporan.rp.unduhExcel")}
         </button>
         <button type="button" className="lp-rp-btn lp-rp-btn--primary" onClick={() => onDownload("pdf")} disabled={!doc || loading || busy !== null}>
           <FileText aria-hidden="true" />
-          {busy === "pdf" ? "Menyiapkan…" : "Unduh PDF"}
+          {busy === "pdf" ? t("laporan.rp.menyiapkan") : t("laporan.rp.unduhPdf")}
         </button>
       </div>
     </Dialog>

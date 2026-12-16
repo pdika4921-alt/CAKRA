@@ -15,10 +15,12 @@ import LayarBantuan from "@/components/bantuan/layar-bantuan";
 import KotakMasukCs from "@/components/bantuan/kotak-masuk-cs";
 import { useAuth } from "@/lib/auth-context";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
+import { useBahasa } from "@/lib/bahasa";
 
 export default function BantuanPage() {
   const navigate = useNavigate();
   const { can } = useAuth();
+  const { t } = useBahasa();
   const bisaKotakMasuk = can("cs.view_all") || can("cs.manage");
   const [tab, setTab] = useState<"saya" | "masuk">("saya");
 
@@ -29,27 +31,27 @@ export default function BantuanPage() {
           <button
             type="button"
             className="lp-topbar-back"
-            aria-label="Kembali ke beranda"
+            aria-label={t("bantuan.kembaliBeranda")}
             onClick={() => navigate(MENU_HOME_PATH)}
           >
             <ArrowLeft aria-hidden="true" />
           </button>
           <div className="lp-topbar-titlewrap">
-            <h1 className="lp-topbar-title">Bantuan</h1>
-            <p className="lp-topbar-subtitle">Asisten AI & petugas Customer Service</p>
+            <h1 className="lp-topbar-title">{t("bantuan.judul")}</h1>
+            <p className="lp-topbar-subtitle">{t("bantuan.subApk")}</p>
           </div>
         </header>
       ) : (
         <div>
-          <h1 className="text-lg font-bold text-[var(--pf-ink)]">Bantuan</h1>
+          <h1 className="text-lg font-bold text-[var(--pf-ink)]">{t("bantuan.judul")}</h1>
           <p className="text-xs text-[var(--pf-ink-soft)]">
-            Tanya asisten AI; bila perlu, percakapan diteruskan ke petugas Customer Service.
+            {t("bantuan.subWeb")}
           </p>
         </div>
       )}
 
       {bisaKotakMasuk ? (
-        <div className="lp-bantuan-tabs" role="tablist" aria-label="Mode halaman bantuan">
+        <div className="lp-bantuan-tabs" role="tablist" aria-label={t("bantuan.modeHalaman")}>
           <button
             type="button"
             role="tab"
@@ -57,7 +59,7 @@ export default function BantuanPage() {
             className={tab === "saya" ? "is-active" : ""}
             onClick={() => setTab("saya")}
           >
-            Bantuan saya
+            {t("bantuan.tabSaya")}
           </button>
           <button
             type="button"
@@ -66,7 +68,7 @@ export default function BantuanPage() {
             className={tab === "masuk" ? "is-active" : ""}
             onClick={() => setTab("masuk")}
           >
-            Kotak masuk CS
+            {t("bantuan.tabMasuk")}
           </button>
         </div>
       ) : null}

@@ -34,6 +34,7 @@ import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
+import { localeAktif, t as tr, useBahasa, type KunciTeks } from "@/lib/bahasa";
 import "@/team-activity.css";
 
 type MemberStatus = "online" | "away" | "offline";
@@ -132,19 +133,19 @@ interface HeatmapResponse {
 
 type FilterKey = "all" | "duty" | "offline" | "attention" | "outside";
 
-const FILTERS: Array<{ key: FilterKey; label: string }> = [
-  { key: "all", label: "Semua" },
-  { key: "duty", label: "Bertugas" },
-  { key: "offline", label: "Offline" },
-  { key: "attention", label: "Perlu perhatian" },
-  { key: "outside", label: "Di luar area" },
+/** label berisi kunci kamus, atau teks apa adanya bila tidak perlu diterjemahkan ("Offline"). */
+const FILTERS: Array<{ key: FilterKey; label: KunciTeks | null; teks?: string }> = [
+  { key: "all", label: "peta.semua" },
+  { key: "duty", label: "peta.bertugas" },
+  { key: "offline", label: null, teks: "Offline" },
+  { key: "attention", label: "peta.perluPerhatian" },
+  { key: "outside", label: "peta.diLuarArea" },
 ];
 
-const STATUS_LABEL: Record<MemberStatus, string> = {
-  online: "Online",
-  away: "Tidak aktif",
-  offline: "Offline",
-};
+function statusLabel(status: MemberStatus): string {
+  if (status === "away") return tr("peta.tidakAktif");
+  return status === "online" ? "Online" : "Offline";
+}
 
 const CONTROL_ROLES = ["super_admin", "owner", "company_admin", "supervisor"];
 
@@ -158,22 +159,23 @@ const ALERT_ICON: Record<MemberAlert["code"], typeof BatteryLow> = {
 function formatDistance(meters: number | null): string | null {
   if (meters == null) return null;
   if (meters < 1000) return `${meters} m`;
-  return `${(meters / 1000).toFixed(meters < 10_000 ? 1 : 0).replace(".", ",")} km`;
+  const km = (meters / 1000).toFixed(meters < 10_000 ? 1 : 0);
+  return `${localeAktif() === "id-ID" ? km.replace(".", ",") : km} km`;
 }
 
 function formatAgo(iso: string | null, now: number): string {
-  if (!iso) return "Belum ada lokasi";
+  if (!iso) return tr("peta.belumAdaLokasi");
   const diffMin = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
-  if (diffMin < 1) return "Baru saja";
-  if (diffMin < 60) return `${diffMin} menit lalu`;
+  if (diffMin < 1) return tr("peta.baruSaja");
+  if (diffMin < 60) return tr("peta.menitLalu", { menit: diffMin });
   const hours = Math.round(diffMin / 60);
-  if (hours < 24) return `${hours} jam lalu`;
-  return `${Math.round(hours / 24)} hari lalu`;
+  if (hours < 24) return tr("peta.jamLalu", { jam: hours });
+  return tr("peta.hariLalu", { hari: Math.round(hours / 24) });
 }
 
 function formatClock(iso: string | null): string {
   if (!iso) return "-";
-  return new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(localeAktif(), { hour: "2-digit", minute: "2-digit" });
 }
 
 function whatsappNumber(phone: string): string {
@@ -261,6 +263,7 @@ function StatCard({
 
 export default function TeamMapPage() {
   const navigate = useNavigate();
+  const { t } = useBahasa();
   const { user, can, selectedCompanyId, selectedSiteId } = useAuth();
   const [view, setView] = useState<"members" | "heatmap">("members");
   const [search, setSearch] = useState("");
@@ -279,7 +282,7 @@ export default function TeamMapPage() {
     void getCurrentDeviceLocation()
       .then((loc) => setMyLocation({ lat: loc.lat, lng: loc.lng }))
       .catch((error) =>
-        setLocationError(error instanceof Error ? error.message : "Lokasi perangkat tidak tersedia."),
+        setLocationError(error instanceof Error ? error.message : t("peta.lokasiTidakTersedia")),
       );
   };
 
@@ -329,10 +332,10 @@ export default function TeamMapPage() {
         body: JSON.stringify({ siteId }),
       }),
     onSuccess: (data) => {
-      setToast({ tone: "ok", text: `Perintah patroli terkirim ke ${data.notified} petugas yang bertugas.` });
+      setToast({ tone: "ok", text: t("peta.perintahTerkirim", { jumlah: data.notified }) });
       void insightsQuery.refetch();
     },
-    onError: (e) => setToast({ tone: "error", text: e instanceof Error ? e.message : "Gagal mengirim perintah." }),
+    onError: (e) => setToast({ tone: "error", text: e instanceof Error ? e.message : t("peta.gagalKirimPerintah") }),
   });
 
   const members = teamQuery.data?.members ?? [];
@@ -376,7 +379,7 @@ export default function TeamMapPage() {
 
   const sendCommand = (member: TeamMember, siteId: number) => {
     if (commandMutation.isPending) return;
-    const ok = window.confirm(`Kirim "Perintah Patroli Sekarang" ke semua petugas yang bertugas di site ${member.site}?`);
+    const ok = window.confirm(t("peta.konfirmasiPerintah", { site: member.site }));
     if (ok) commandMutation.mutate(siteId);
   };
 
@@ -387,49 +390,49 @@ export default function TeamMapPage() {
           <button
             type="button"
             className="lp-attendance-back"
-            aria-label="Kembali"
+            aria-label={t("peta.kembali")}
             onClick={() => navigate(MENU_HOME_PATH)}
           >
             <ArrowLeft aria-hidden="true" />
           </button>
-          <h1 className="lp-attendance-title">Aktivitas Tim</h1>
+          <h1 className="lp-attendance-title">{t("peta.aktivitasTim")}</h1>
         </header>
       ) : (
         <div className="lp-ta-webhead">
-          <h1>Aktivitas Tim</h1>
-          <p>Pantau petugas secara langsung: status, peringatan, ronde, dan riwayat hari ini.</p>
+          <h1>{t("peta.aktivitasTim")}</h1>
+          <p>{t("peta.aktivitasTimSub")}</p>
         </div>
       )}
 
       <div className="lp-ta-body">
-        <section className="lp-ta-stats" aria-label="Ringkasan tim">
+        <section className="lp-ta-stats" aria-label={t("peta.ringkasanTim")}>
           <StatCard
             icon={<ShieldAlert />}
-            label="Bertugas"
+            label={t("peta.bertugas")}
             value={counts.duty}
-            hint={`dari ${members.length} petugas`}
+            hint={t("peta.dariPetugas", { jumlah: members.length })}
             tone="maroon"
           />
           <StatCard
             icon={<Activity />}
             label="Online"
             value={onlineCount}
-            hint={onlineCount ? "lokasi ≤5 menit" : "belum ada"}
+            hint={onlineCount ? t("peta.lokasi5Menit") : t("peta.belumAda")}
             tone="green"
             pulse={onlineCount > 0}
           />
           <StatCard
             icon={<Route />}
-            label="Patroli berjalan"
+            label={t("peta.patroliBerjalan")}
             value={rounds.length}
-            hint={rounds.length ? `${roundsDone}/${roundsTotal} pos ter-scan` : "tidak ada ronde aktif"}
+            hint={rounds.length ? t("peta.posTerscan", { scan: roundsDone, total: roundsTotal }) : t("peta.tidakAdaRonde")}
             tone="gold"
             pulse={rounds.length > 0}
           />
         </section>
 
         {rounds.length ? (
-          <section className="lp-ta-rounds" aria-label="Ronde patroli berjalan">
+          <section className="lp-ta-rounds" aria-label={t("peta.rondeBerjalan")}>
             {rounds.map((r) => {
               const pct = r.total ? Math.round((r.scanned / r.total) * 100) : 0;
               return (
@@ -439,15 +442,13 @@ export default function TeamMapPage() {
                       {r.kind === "command" ? <Send aria-hidden="true" /> : <Route aria-hidden="true" />}
                       {r.label}
                     </span>
-                    <strong>
-                      {r.scanned}/{r.total} pos
-                    </strong>
+                    <strong>{t("peta.jumlahPos", { scan: r.scanned, total: r.total })}</strong>
                   </div>
                   <div className="lp-ta-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
                     <span style={{ width: `${pct}%` }} />
                   </div>
                   <div className="lp-ta-round-meta">
-                    {r.siteName} · batas {formatClock(r.windowEnd)} · {r.participants} petugas ikut scan
+                    {t("peta.rondeMeta", { site: r.siteName, jam: formatClock(r.windowEnd), jumlah: r.participants })}
                   </div>
                 </div>
               );
@@ -456,21 +457,21 @@ export default function TeamMapPage() {
         ) : null}
 
         {champion ? (
-          <section className="lp-ta-champion" aria-label="Petugas teladan minggu ini">
+          <section className="lp-ta-champion" aria-label={t("peta.petugasTeladanAria")}>
             <span className="lp-ta-champion-icon" aria-hidden="true">
               <Trophy />
             </span>
             <div className="min-w-0">
-              <span className="lp-ta-champion-kicker">Petugas Teladan Minggu Ini</span>
+              <span className="lp-ta-champion-kicker">{t("peta.petugasTeladan")}</span>
               <strong className="lp-ta-champion-name">{champion.name}</strong>
               <span className="lp-ta-champion-meta">
-                Kepatuhan {champion.pct}% · {champion.done} dari {champion.total} ronde tepat waktu
+                {t("peta.kepatuhanJuara", { pct: champion.pct, selesai: champion.done, total: champion.total })}
               </span>
             </div>
           </section>
         ) : null}
 
-        <div className="lp-ta-tabs" role="tablist" aria-label="Tampilan aktivitas tim">
+        <div className="lp-ta-tabs" role="tablist" aria-label={t("peta.tampilanAktivitas")}>
           <button
             type="button"
             role="tab"
@@ -478,7 +479,7 @@ export default function TeamMapPage() {
             className={view === "members" ? "is-active" : ""}
             onClick={() => setView("members")}
           >
-            <Users aria-hidden="true" /> Anggota
+            <Users aria-hidden="true" /> {t("peta.anggota")}
           </button>
           <button
             type="button"
@@ -487,7 +488,7 @@ export default function TeamMapPage() {
             className={view === "heatmap" ? "is-active" : ""}
             onClick={() => setView("heatmap")}
           >
-            <Flame aria-hidden="true" /> Heatmap Patroli
+            <Flame aria-hidden="true" /> {t("peta.heatmapPatroli")}
           </button>
         </div>
 
@@ -499,10 +500,10 @@ export default function TeamMapPage() {
               <label className="lp-ta-search">
                 <Search aria-hidden="true" />
                 <input
-                  placeholder="Cari nama, jabatan, atau site…"
+                  placeholder={t("peta.cariAnggota")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  aria-label="Cari anggota tim"
+                  aria-label={t("peta.cariAnggotaAria")}
                 />
               </label>
               <button
@@ -513,7 +514,7 @@ export default function TeamMapPage() {
                   void insightsQuery.refetch();
                 }}
                 className="lp-ta-iconbtn"
-                aria-label="Perbarui data tim dan lokasi saya"
+                aria-label={t("peta.perbaruiTim")}
               >
                 <RefreshCw
                   className={teamQuery.isFetching || insightsQuery.isFetching ? "animate-spin" : ""}
@@ -522,7 +523,7 @@ export default function TeamMapPage() {
               </button>
             </div>
 
-            <div className="lp-ta-chips" role="radiogroup" aria-label="Filter anggota">
+            <div className="lp-ta-chips" role="radiogroup" aria-label={t("peta.filterAnggota")}>
               {FILTERS.map((f) => (
                 <button
                   key={f.key}
@@ -534,7 +535,7 @@ export default function TeamMapPage() {
                   }`}
                   onClick={() => setFilter(f.key)}
                 >
-                  {f.label}
+                  {f.label ? t(f.label) : f.teks}
                   <span className="lp-ta-chip-count">{counts[f.key]}</span>
                 </button>
               ))}
@@ -542,36 +543,35 @@ export default function TeamMapPage() {
 
             {locationError || (teamQuery.isSuccess && !teamQuery.data?.viewerLocated) ? (
               <p className="lp-ta-note" role="status">
-                Jarak dari Anda belum bisa dihitung karena lokasi perangkat tidak tersedia. Aktifkan GPS lalu ketuk
-                tombol perbarui.
+                {t("peta.catatanGps")}
               </p>
             ) : null}
             {insightsQuery.isError ? (
               <p className="lp-ta-note" role="status">
-                Peringatan otomatis dan skor belum tersedia karena server belum diperbarui.
+                {t("peta.catatanInsight")}
               </p>
             ) : null}
 
             {teamQuery.isLoading ? (
-              <div className="lp-ta-skeletons" aria-label="Memuat anggota tim">
+              <div className="lp-ta-skeletons" aria-label={t("peta.memuatAnggota")}>
                 {[0, 1, 2].map((i) => (
                   <div key={i} className="lp-ta-skeleton" />
                 ))}
               </div>
             ) : teamQuery.isError ? (
               <p className="lp-ta-empty is-error" role="alert">
-                {teamQuery.error instanceof Error ? teamQuery.error.message : "Gagal memuat data tim."}
+                {teamQuery.error instanceof Error ? teamQuery.error.message : t("peta.gagalMemuatTim")}
               </p>
             ) : filteredMembers.length === 0 ? (
               <p className="lp-ta-empty">
                 {members.length
                   ? filter !== "all"
-                    ? "Tidak ada petugas pada filter ini."
-                    : "Tidak ada anggota yang cocok dengan pencarian."
-                  : "Belum ada anggota tim di site ini."}
+                    ? t("peta.kosongFilter")
+                    : t("peta.kosongCari")
+                  : t("peta.kosongSite")}
               </p>
             ) : (
-              <ul className="lp-ta-list" aria-label="Daftar anggota tim">
+              <ul className="lp-ta-list" aria-label={t("peta.daftarAnggota")}>
                 {filteredMembers.map((member) => (
                   <MemberCard
                     key={member.id}
@@ -629,6 +629,7 @@ function MemberCard({
   onChat: () => void;
   onCommand: (siteId: number) => void;
 }) {
+  const { t } = useBahasa();
   const distance = formatDistance(member.distance_m);
   const alerts = insight?.alerts ?? [];
   const danger = alerts.some((a) => a.level === "danger");
@@ -644,7 +645,7 @@ function MemberCard({
         type="button"
         className="lp-ta-card-main"
         onClick={onOpen}
-        aria-label={`Lihat riwayat hari ini ${member.name}`}
+        aria-label={t("peta.lihatRiwayat", { nama: member.name })}
       >
         <span className={`lp-ta-avatar is-${member.status}`} aria-hidden="true">
           {member.name.trim().slice(0, 1).toUpperCase()}
@@ -661,16 +662,16 @@ function MemberCard({
             {member.role} · {member.site}
           </span>
           <span className="lp-ta-card-status">
-            <b className={`is-${member.status}`}>{STATUS_LABEL[member.status]}</b>
+            <b className={`is-${member.status}`}>{statusLabel(member.status)}</b>
             {" · "}
-            {member.on_duty ? "Bertugas" : "Belum/selesai absen"}
+            {member.on_duty ? t("peta.bertugas") : t("peta.belumSelesaiAbsen")}
             {" · "}
             {formatAgo(member.last_seen, now)}
           </span>
         </span>
         <span className="lp-ta-card-side">
           {distance ? (
-            <span className="lp-ta-distance" aria-label={`Jarak dari Anda ${distance}`}>
+            <span className="lp-ta-distance" aria-label={t("peta.jarakDariAnda", { jarak: distance })}>
               <MapPin aria-hidden="true" />
               {distance}
             </span>
@@ -680,7 +681,7 @@ function MemberCard({
           {member.battery_level != null ? (
             <span
               className={`lp-ta-battery${member.battery_level < 20 ? " is-low" : ""}`}
-              aria-label={`Baterai ${member.battery_level} persen`}
+              aria-label={t("peta.bateraiPersen", { persen: member.battery_level })}
             >
               {member.battery_level < 20 ? <BatteryLow aria-hidden="true" /> : <BatteryMedium aria-hidden="true" />}
               {member.battery_level}%
@@ -690,7 +691,7 @@ function MemberCard({
       </button>
 
       {alerts.length ? (
-        <div className="lp-ta-alerts" aria-label="Peringatan">
+        <div className="lp-ta-alerts" aria-label={t("peta.peringatan")}>
           {alerts.map((a) => {
             const Icon = ALERT_ICON[a.code] ?? AlertTriangle;
             return (
@@ -713,7 +714,7 @@ function MemberCard({
               <div
                 className="lp-ta-bar is-gold"
                 role="progressbar"
-                aria-label="Progres ronde"
+                aria-label={t("peta.progresRonde")}
                 aria-valuenow={roundPct}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -721,19 +722,19 @@ function MemberCard({
                 <span style={{ width: `${roundPct}%` }} />
               </div>
               <span className="lp-ta-metric-value">
-                {round.scanned}/{round.total} pos
+                {t("peta.jumlahPos", { scan: round.scanned, total: round.total })}
               </span>
             </div>
           ) : null}
           {score ? (
             <div className="lp-ta-metric">
               <span className="lp-ta-metric-label">
-                <Trophy aria-hidden="true" /> Kepatuhan 7 hari
+                <Trophy aria-hidden="true" /> {t("peta.kepatuhan7Hari")}
               </span>
               <div
                 className={`lp-ta-bar ${score.pct >= 85 ? "is-green" : score.pct >= 60 ? "is-gold" : "is-red"}`}
                 role="progressbar"
-                aria-label="Skor kepatuhan 7 hari"
+                aria-label={t("peta.skorKepatuhan7Hari")}
                 aria-valuenow={score.pct}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -756,7 +757,7 @@ function MemberCard({
           {phone ? (
             <>
               <a href={`tel:${phone.replace(/[^\d+]/g, "")}`}>
-                <Phone aria-hidden="true" /> Telepon
+                <Phone aria-hidden="true" /> {t("peta.telepon")}
               </a>
               <a href={`https://wa.me/${whatsappNumber(phone)}`} target="_blank" rel="noreferrer">
                 <MessageCircle aria-hidden="true" /> WhatsApp
@@ -765,7 +766,7 @@ function MemberCard({
           ) : null}
           {canCommand && siteId && member.on_duty ? (
             <button type="button" className="is-primary" disabled={commandPending} onClick={() => onCommand(siteId)}>
-              <Send aria-hidden="true" /> Perintah patroli
+              <Send aria-hidden="true" /> {t("peta.perintahPatroli")}
             </button>
           ) : null}
         </div>
@@ -791,6 +792,7 @@ function TimelineSheet({
   companyId: number | null;
   onClose: () => void;
 }) {
+  const { t } = useBahasa();
   const [photo, setPhoto] = useState<string | null>(null);
   const query = useQuery({
     queryKey: ["team-timeline", member.id, companyId],
@@ -816,19 +818,19 @@ function TimelineSheet({
         className="lp-ta-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label={`Riwayat hari ini ${member.name}`}
+        aria-label={t("peta.riwayatHariIniAria", { nama: member.name })}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="lp-ta-sheet-grip" aria-hidden="true" />
         <header className="lp-ta-sheet-head">
           <div className="min-w-0">
-            <span className="lp-ta-sheet-kicker">Riwayat hari ini</span>
+            <span className="lp-ta-sheet-kicker">{t("peta.riwayatHariIni")}</span>
             <h2>{member.name}</h2>
             <span className="lp-ta-sheet-sub">
               {member.role} · {member.site}
             </span>
           </div>
-          <button type="button" className="lp-ta-iconbtn" onClick={onClose} aria-label="Tutup">
+          <button type="button" className="lp-ta-iconbtn" onClick={onClose} aria-label={t("peta.tutup")}>
             <X aria-hidden="true" />
           </button>
         </header>
@@ -836,13 +838,13 @@ function TimelineSheet({
         {data ? (
           <div className="lp-ta-sheet-summary">
             <span>
-              <b>{data.summary.scans}</b> scan
+              <b>{data.summary.scans}</b> {t("peta.scan")}
             </span>
             <span>
-              <b>{data.summary.uniquePos}</b> pos
+              <b>{data.summary.uniquePos}</b> {t("peta.pos")}
             </span>
             <span>
-              <b>{data.summary.incidents}</b> insiden
+              <b>{data.summary.incidents}</b> {t("peta.insiden")}
             </span>
             <span className={data.summary.sos ? "is-danger" : ""}>
               <b>{data.summary.sos}</b> SOS
@@ -852,13 +854,13 @@ function TimelineSheet({
 
         <div className="lp-ta-sheet-body">
           {query.isLoading ? (
-            <p className="lp-ta-empty">Memuat riwayat…</p>
+            <p className="lp-ta-empty">{t("peta.memuatRiwayat")}</p>
           ) : query.isError ? (
             <p className="lp-ta-empty is-error" role="alert">
-              {query.error instanceof Error ? query.error.message : "Gagal memuat riwayat."}
+              {query.error instanceof Error ? query.error.message : t("peta.gagalMemuatRiwayat")}
             </p>
           ) : !data?.items.length ? (
-            <p className="lp-ta-empty">Belum ada aktivitas tercatat hari ini.</p>
+            <p className="lp-ta-empty">{t("peta.belumAdaAktivitas")}</p>
           ) : (
             <ol className="lp-ta-timeline">
               {data.items.map((item, idx) => {
@@ -877,11 +879,11 @@ function TimelineSheet({
                           type="button"
                           className="lp-ta-tl-photo"
                           onClick={() => setPhoto(photoSrc(item.photo!))}
-                          aria-label={`Lihat foto bukti ${item.title}`}
+                          aria-label={t("peta.lihatFotoBukti", { judul: item.title })}
                         >
                           <img src={photoSrc(item.photo)} alt="" loading="lazy" />
                           <span>
-                            <Camera aria-hidden="true" /> Bukti
+                            <Camera aria-hidden="true" /> {t("peta.bukti")}
                           </span>
                         </button>
                       ) : null}
@@ -898,14 +900,14 @@ function TimelineSheet({
         <div
           className="lp-ta-photo-view"
           role="dialog"
-          aria-label="Foto bukti"
+          aria-label={t("peta.fotoBukti")}
           onClick={(e) => {
             e.stopPropagation();
             setPhoto(null);
           }}
         >
-          <img src={photo} alt="Foto bukti" />
-          <button type="button" className="lp-ta-iconbtn" aria-label="Tutup foto">
+          <img src={photo} alt={t("peta.fotoBukti")} />
+          <button type="button" className="lp-ta-iconbtn" aria-label={t("peta.tutupFoto")}>
             <X aria-hidden="true" />
           </button>
         </div>
@@ -925,6 +927,7 @@ function heatColor(ratio: number): string {
 }
 
 function HeatmapPanel({ companyId, siteId }: { companyId: number | null; siteId: number | null }) {
+  const { t, bahasa } = useBahasa();
   const [days, setDays] = useState(7);
   const [chosenSite, setChosenSite] = useState<number | null>(siteId);
   const mapEl = useRef<HTMLDivElement | null>(null);
@@ -1005,22 +1008,23 @@ function HeatmapPanel({ companyId, siteId }: { companyId: number | null; siteId:
         fillColor: heatColor(cp.scans ? ratio : 0),
         fillOpacity: 0.9,
       })
-        .bindTooltip(`${cp.code} · ${cp.name}<br/>${cp.scans}× scan dalam ${data.days} hari`, { direction: "top" })
+        .bindTooltip(`${cp.code} · ${cp.name}<br/>${t("peta.scanDalamHari", { jumlah: cp.scans, hari: data.days })}`, { direction: "top" })
         .addTo(layer);
       bounds.push([cp.lat, cp.lng]);
     }
     if (bounds.length) map.fitBounds(L.latLngBounds(bounds).pad(0.25), { maxZoom: 18 });
     window.setTimeout(() => map.invalidateSize(), 50);
-  }, [data, maxScans]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, maxScans, bahasa]);
 
   return (
     <section className="lp-ta-panel lp-ta-heat">
       <div className="lp-ta-heat-head">
         <div>
-          <strong>Heatmap jalur patroli</strong>
-          <span>Titik merah = pos yang jarang dilewati. Bayangan oranye = lokasi scan petugas.</span>
+          <strong>{t("peta.heatmapJalur")}</strong>
+          <span>{t("peta.heatmapKeterangan")}</span>
         </div>
-        <div className="lp-ta-chips" role="radiogroup" aria-label="Rentang hari">
+        <div className="lp-ta-chips" role="radiogroup" aria-label={t("peta.rentangHari")}>
           {[7, 30].map((d) => (
             <button
               key={d}
@@ -1030,14 +1034,14 @@ function HeatmapPanel({ companyId, siteId }: { companyId: number | null; siteId:
               className={`lp-ta-chip${days === d ? " is-active" : ""}`}
               onClick={() => setDays(d)}
             >
-              {d} hari
+              {t("peta.nHari", { hari: d })}
             </button>
           ))}
         </div>
       </div>
 
       {data && data.sites.length > 1 ? (
-        <div className="lp-ta-chips" role="radiogroup" aria-label="Pilih site">
+        <div className="lp-ta-chips" role="radiogroup" aria-label={t("peta.pilihSite")}>
           {data.sites.map((s) => (
             <button
               key={s.id}
@@ -1053,27 +1057,27 @@ function HeatmapPanel({ companyId, siteId }: { companyId: number | null; siteId:
         </div>
       ) : null}
 
-      <div className="lp-ta-heat-map" ref={mapEl} aria-label="Peta heatmap patroli" />
+      <div className="lp-ta-heat-map" ref={mapEl} aria-label={t("peta.petaHeatmap")} />
 
       <div className="lp-ta-heat-legend" aria-hidden="true">
-        <span>Jarang</span>
+        <span>{t("peta.jarang")}</span>
         {HEAT_COLORS.map((c) => (
           <i key={c} style={{ background: c }} />
         ))}
-        <span>Sering</span>
+        <span>{t("peta.sering")}</span>
       </div>
 
       {query.isError ? (
         <p className="lp-ta-empty is-error" role="alert">
-          Heatmap belum tersedia karena server belum diperbarui.
+          {t("peta.heatmapBelumTersedia")}
         </p>
       ) : query.isLoading ? (
-        <p className="lp-ta-empty">Memuat heatmap…</p>
+        <p className="lp-ta-empty">{t("peta.memuatHeatmap")}</p>
       ) : !data?.checkpoints.length ? (
-        <p className="lp-ta-empty">Site ini belum punya checkpoint aktif.</p>
+        <p className="lp-ta-empty">{t("peta.belumAdaCheckpoint")}</p>
       ) : (
         <div className="lp-ta-rare">
-          <strong>Pos paling jarang dilewati</strong>
+          <strong>{t("peta.posJarang")}</strong>
           <ul>
             {rarest.map((cp) => (
               <li key={cp.id}>
@@ -1087,8 +1091,10 @@ function HeatmapPanel({ companyId, siteId }: { companyId: number | null; siteId:
                 <span className="lp-ta-rare-count">
                   {cp.scans}×{" "}
                   {cp.last_scan
-                    ? `· terakhir ${new Date(cp.last_scan).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}`
-                    : "· belum pernah"}
+                    ? t("peta.terakhir", {
+                        tanggal: new Date(cp.last_scan).toLocaleDateString(localeAktif(), { day: "numeric", month: "short" }),
+                      })
+                    : t("peta.belumPernah")}
                 </span>
               </li>
             ))}

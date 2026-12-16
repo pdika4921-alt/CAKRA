@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useBahasa } from "@/lib/bahasa";
 
 function CheckMark({ className = "" }: { className?: string }) {
   return (
@@ -60,6 +61,7 @@ function ScreenShell({
 }
 
 export function HeroMapIllustration() {
+  const { t } = useBahasa();
   return (
     <svg
       className="block h-auto w-full"
@@ -67,16 +69,8 @@ export function HeroMapIllustration() {
       role="img"
       aria-labelledby="lp-hero-map-title lp-hero-map-desc"
     >
-      <title id="lp-hero-map-title">
-        Denah area patroli dengan rute, checkpoint, ponsel, dan petugas
-      </title>
-      <desc id="lp-hero-map-desc">
-        Denah tampak atas gudang, kantor, parkir, dan jalan keliling. Rute
-        patroli biru laut melewati empat checkpoint; bagian yang sudah dilalui
-        berwarna hijau. Penanda kuning menunjukkan posisi petugas. Di samping
-        denah, ponsel menampilkan progres patroli dan tombol SOS, dengan petugas
-        berompi kuning di bawahnya.
-      </desc>
+      <title id="lp-hero-map-title">{t("landing.art.hero.title")}</title>
+      <desc id="lp-hero-map-desc">{t("landing.art.hero.desc")}</desc>
 
       <rect x="4" y="4" width="712" height="512" rx="12" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
       <rect x="24" y="28" width="440" height="420" rx="8" fill="#F4EFE6" stroke="#C8BFAE" strokeWidth="1.5" />
@@ -89,15 +83,15 @@ export function HeroMapIllustration() {
       <g className="lp-art-rise">
         <rect x="96" y="106" width="150" height="96" rx="4" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
         <text x="171" y="160" textAnchor="middle" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
-          Gudang
+          {t("landing.art.hero.gudang")}
         </text>
         <rect x="280" y="106" width="120" height="96" rx="4" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
         <text x="340" y="160" textAnchor="middle" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
-          Kantor
+          {t("landing.art.hero.kantor")}
         </text>
         <rect x="96" y="270" width="150" height="110" rx="4" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
         <text x="171" y="330" textAnchor="middle" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
-          Parkir
+          {t("landing.art.hero.parkir")}
         </text>
         <rect x="112" y="344" width="44" height="20" rx="2" fill="#DED6C8" stroke="#2A1414" strokeWidth="1" />
         <rect x="186" y="344" width="44" height="20" rx="2" fill="#DED6C8" stroke="#2A1414" strokeWidth="1" />
@@ -140,7 +134,7 @@ export function HeroMapIllustration() {
         <path d="M290 340c2-7 18-7 20 0" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1" />
         <rect x="268" y="360" width="64" height="26" rx="8" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
         <text x="300" y="378" textAnchor="middle" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
-          Petugas
+          {t("landing.art.hero.petugas")}
         </text>
       </g>
 
@@ -156,18 +150,18 @@ export function HeroMapIllustration() {
           <rect x="506" y="72" width="162" height="330" fill="#F4EFE6" />
           <rect x="506" y="72" width="162" height="38" fill="#8E1C1C" />
           <text x="518" y="96" fontSize="14" fontWeight="600" fill="#FBF8F2" style={{ fontFamily: "var(--lp-font-body)" }}>
-            Patroli berjalan
+            {t("landing.art.hero.patroliBerjalan")}
           </text>
           <text x="518" y="136" fontSize="14" fill="#2A1414" style={{ fontFamily: "var(--lp-font-body)" }}>
-            Progres 3 dari 5
+            {t("landing.art.hero.progres")}
           </text>
           <rect x="518" y="146" width="138" height="8" rx="4" fill="#DED6C8" />
           <rect x="518" y="146" width="82" height="8" rx="4" fill="#8E1C1C" />
           {[
-            { y: 182, label: "Gerbang utara", done: true },
-            { y: 220, label: "Gudang A", done: true },
-            { y: 258, label: "Area parkir", done: true },
-            { y: 296, label: "Lantai 2 kantor", done: false },
+            { y: 182, label: t("landing.art.hero.gerbangUtara"), done: true },
+            { y: 220, label: t("landing.art.hero.gudangA"), done: true },
+            { y: 258, label: t("landing.art.hero.areaParkir"), done: true },
+            { y: 296, label: t("landing.art.hero.lantai2"), done: false },
           ].map((row) => (
             <g key={row.label}>
               <rect x="518" y={row.y - 14} width="138" height="30" rx="8" fill="#FBF8F2" stroke="#C8BFAE" strokeWidth="1" />
@@ -192,7 +186,7 @@ export function HeroMapIllustration() {
         <path d="M574 470 564 486M600 470 610 486" fill="none" stroke="#2A1414" strokeWidth="4" strokeLinecap="round" />
         <path d="M582 494 578 508M592 494 596 508" fill="none" stroke="#8E1C1C" strokeWidth="5" strokeLinecap="round" />
         <text x="587" y="516" textAnchor="middle" fontSize="14" fill="#565F6E" style={{ fontFamily: "var(--lp-font-body)" }}>
-          Petugas berompi
+          {t("landing.art.hero.berompi")}
         </text>
       </g>
 
@@ -206,7 +200,7 @@ export function HeroMapIllustration() {
           fill="#565F6E"
           style={{ fontFamily: "var(--lp-font-body)" }}
         >
-          Selesai
+          {t("landing.art.hero.selesai")}
         </text>
         <path d="M188 474 H212" fill="none" stroke="#8E1C1C" strokeWidth="4" strokeDasharray="8 6" strokeLinecap="round" />
         <text
@@ -216,7 +210,7 @@ export function HeroMapIllustration() {
           fill="#565F6E"
           style={{ fontFamily: "var(--lp-font-body)" }}
         >
-          Rute berikutnya
+          {t("landing.art.hero.ruteBerikutnya")}
         </text>
         <circle cx="372" cy="474" r="7" fill="#F2B632" stroke="#2A1414" strokeWidth="1" />
         <text
@@ -226,7 +220,7 @@ export function HeroMapIllustration() {
           fill="#565F6E"
           style={{ fontFamily: "var(--lp-font-body)" }}
         >
-          Posisi petugas
+          {t("landing.art.hero.posisi")}
         </text>
       </g>
     </svg>
@@ -234,11 +228,12 @@ export function HeroMapIllustration() {
 }
 
 export function PatrolScreen() {
+  const { t } = useBahasa();
   return (
     <ScreenShell
-      title="Patroli malam"
-      subtitle="Shift 2 · 22.00–06.00"
-      status="3 dari 5"
+      title={t("landing.art.patroli.title")}
+      subtitle={t("landing.art.patroli.subtitle")}
+      status={t("landing.art.patroli.status")}
     >
       <div className="space-y-4 p-4">
         <div className="flex items-center gap-3 border border-[var(--lp-line)] p-3">
@@ -246,17 +241,17 @@ export function PatrolScreen() {
             <QrGlyph className="h-6 w-6" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="lp-screen-text font-semibold">Checkpoint 3 · Lobi utara</p>
-            <p className="lp-screen-muted">Terscan pukul 23.41 WIB</p>
+            <p className="lp-screen-text font-semibold">{t("landing.art.patroli.checkpoint")}</p>
+            <p className="lp-screen-muted">{t("landing.art.patroli.terscan")}</p>
           </div>
           <span className="lp-status lp-status-safe">
             <CheckMark className="h-4 w-4" />
-            Terverifikasi
+            {t("landing.art.terverifikasi")}
           </span>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="border border-[var(--lp-line)] p-3">
-            <p className="lp-screen-muted">Foto bukti</p>
+            <p className="lp-screen-muted">{t("landing.art.patroli.fotoBukti")}</p>
             <div className="mt-2 flex h-20 items-center justify-center border border-[var(--lp-line)] bg-[var(--lp-paper)]">
               <svg viewBox="0 0 80 56" aria-hidden="true" className="h-14 w-20">
                 <rect x="1" y="1" width="78" height="54" fill="#DED6C8" stroke="#2A1414" strokeWidth="1.5" />
@@ -266,16 +261,16 @@ export function PatrolScreen() {
             </div>
           </div>
           <div className="border border-[var(--lp-line)] p-3">
-            <p className="lp-screen-muted">Lokasi GPS</p>
+            <p className="lp-screen-muted">{t("landing.art.patroli.lokasiGps")}</p>
             <p className="lp-screen-text mt-2 font-semibold">
-              Dari GPS perangkat
+              {t("landing.art.patroli.dariGps")}
             </p>
-            <p className="lp-screen-muted mt-2">Jarak dihitung otomatis</p>
+            <p className="lp-screen-muted mt-2">{t("landing.art.patroli.jarak")}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-3">
-          <div className="lp-btn lp-btn-primary">Scan QR</div>
-          <div className="lp-btn lp-btn-secondary">Ambil foto</div>
+          <div className="lp-btn lp-btn-primary">{t("landing.art.patroli.scanQr")}</div>
+          <div className="lp-btn lp-btn-secondary">{t("landing.art.patroli.ambilFoto")}</div>
         </div>
       </div>
     </ScreenShell>
@@ -283,16 +278,17 @@ export function PatrolScreen() {
 }
 
 export function AttendanceScreen() {
+  const { t } = useBahasa();
   return (
     <ScreenShell
-      title="Absensi masuk"
-      subtitle="Senin, 24 November 2026"
-      status="Lokasi valid"
+      title={t("landing.art.absen.title")}
+      subtitle={t("landing.art.absen.subtitle")}
+      status={t("landing.art.absen.status")}
       statusTone="safe"
     >
       <div className="grid gap-4 p-4 sm:grid-cols-2">
         <div className="border border-[var(--lp-line)] p-4">
-          <p className="lp-screen-muted">Verifikasi wajah</p>
+          <p className="lp-screen-muted">{t("landing.art.absen.wajah")}</p>
           <div className="mt-3 flex h-40 items-center justify-center border border-dashed border-[var(--lp-navy)] bg-[var(--lp-paper)]">
             <svg viewBox="0 0 120 140" aria-hidden="true" className="h-32 w-28">
               <circle cx="60" cy="48" r="26" fill="#DED6C8" stroke="#2A1414" strokeWidth="1.5" />
@@ -306,18 +302,18 @@ export function AttendanceScreen() {
         </div>
         <div className="space-y-4">
           <div className="border border-[var(--lp-line)] p-3">
-            <p className="lp-screen-muted">Petugas</p>
+            <p className="lp-screen-muted">{t("landing.art.petugas")}</p>
             <p className="lp-screen-text mt-1 font-semibold">Rina Setiawan</p>
-            <p className="lp-screen-muted mt-1">ID 1042 · Regu A</p>
+            <p className="lp-screen-muted mt-1">{t("landing.art.absen.regu")}</p>
           </div>
           <div className="border border-[var(--lp-line)] p-3">
-            <p className="lp-screen-muted">Waktu &amp; lokasi</p>
+            <p className="lp-screen-muted">{t("landing.art.absen.waktuLokasi")}</p>
             <p className="lp-screen-text mt-1 font-semibold tabular-nums">07.12 WIB</p>
-            <p className="lp-screen-muted mt-1">Kantor pusat · 38 m dari geofence</p>
+            <p className="lp-screen-muted mt-1">{t("landing.art.absen.jarak")}</p>
           </div>
           <p className="lp-status lp-status-safe w-fit">
             <CheckMark className="h-4 w-4" />
-            Wajah dan lokasi sesuai
+            {t("landing.art.absen.sesuai")}
           </p>
         </div>
       </div>
@@ -326,26 +322,27 @@ export function AttendanceScreen() {
 }
 
 export function SosScreen() {
+  const { t } = useBahasa();
   return (
     <ScreenShell
-      title="Pusat SOS"
-      subtitle="Notifikasi terkirim ke 3 supervisor"
-      status="1 aktif"
+      title={t("landing.art.sos.title")}
+      subtitle={t("landing.art.sos.subtitle")}
+      status={t("landing.art.sos.status")}
       statusTone="alert"
     >
       <div className="space-y-4 p-4">
         <div className="border border-[var(--lp-alert)] p-4">
           <p className="text-xl font-semibold text-[var(--lp-ink)]">
             <span aria-hidden="true" className="mr-2 inline-block h-3 w-3 bg-[var(--lp-alert)] align-middle" />
-            SOS diterima
+            {t("landing.art.sos.diterima")}
           </p>
-          <p className="lp-screen-text mt-1 font-semibold">Gedung B · Lantai 2</p>
-          <p className="lp-screen-muted mt-1 tabular-nums">Dikirim 14.32 WIB · lokasi langsung dibagikan</p>
-          <div className="lp-btn lp-btn-primary mt-4">Hubungi petugas</div>
+          <p className="lp-screen-text mt-1 font-semibold">{t("landing.art.gedungB")}</p>
+          <p className="lp-screen-muted mt-1 tabular-nums">{t("landing.art.sos.dikirim")}</p>
+          <div className="lp-btn lp-btn-primary mt-4">{t("landing.art.sos.hubungi")}</div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="border border-[var(--lp-line)] p-3">
-            <p className="lp-screen-muted">Lokasi kejadian</p>
+            <p className="lp-screen-muted">{t("landing.art.sos.lokasi")}</p>
             <svg viewBox="0 0 200 110" aria-hidden="true" className="mt-2 h-28 w-full">
               <rect x="1" y="1" width="198" height="108" fill="#F4EFE6" stroke="#2A1414" strokeWidth="1.5" />
               <rect x="24" y="22" width="60" height="34" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
@@ -359,11 +356,11 @@ export function SosScreen() {
           <div className="space-y-3">
             <div className="flex items-center justify-between border border-[var(--lp-line)] p-3">
               <span className="lp-screen-text font-semibold">Bagus Prakoso</span>
-              <span className="lp-status lp-status-safe">Dikonfirmasi</span>
+              <span className="lp-status lp-status-safe">{t("landing.art.sos.dikonfirmasi")}</span>
             </div>
             <div className="flex items-center justify-between border border-[var(--lp-line)] p-3">
               <span className="lp-screen-text font-semibold">Andi Wijaya</span>
-              <span className="lp-status lp-status-neutral">Menuju lokasi</span>
+              <span className="lp-status lp-status-neutral">{t("landing.art.sos.menuju")}</span>
             </div>
           </div>
         </div>
@@ -373,15 +370,16 @@ export function SosScreen() {
 }
 
 export function IncidentScreen() {
+  const { t } = useBahasa();
   return (
     <ScreenShell
-      title="Laporan INV-204"
-      subtitle="Gedung B · Lantai 2"
-      status="Menunggu verifikasi"
+      title={t("landing.art.insiden.title")}
+      subtitle={t("landing.art.gedungB")}
+      status={t("landing.art.insiden.status")}
     >
       <div className="space-y-4 p-4">
         <div className="border border-[var(--lp-line)] p-3">
-          <p className="lp-screen-muted">Foto kejadian</p>
+          <p className="lp-screen-muted">{t("landing.art.insiden.foto")}</p>
           <svg viewBox="0 0 400 150" aria-hidden="true" className="mt-2 h-32 w-full">
             <rect x="1" y="1" width="398" height="148" fill="#DED6C8" stroke="#2A1414" strokeWidth="1.5" />
             <rect x="24" y="20" width="120" height="110" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
@@ -392,17 +390,16 @@ export function IncidentScreen() {
           </svg>
         </div>
         <div className="border border-[var(--lp-line)] p-3">
-          <p className="lp-screen-muted">Kronologi</p>
+          <p className="lp-screen-muted">{t("landing.art.insiden.kronologi")}</p>
           <p className="lp-screen-text mt-2">
-            Petugas menemukan pintu akhir terbuka dan langsung mengamankan area
-            sebelum supervisor tiba.
+            {t("landing.art.insiden.kronologiTeks")}
           </p>
         </div>
         <ol className="space-y-3">
           {[
-            { time: "14.12", label: "Kejadian dilaporkan", tone: "neutral" },
-            { time: "14.20", label: "Foto dan lokasi diunggah", tone: "safe" },
-            { time: "14.35", label: "Menunggu verifikasi supervisor", tone: "neutral" },
+            { time: "14.12", label: t("landing.art.insiden.l1"), tone: "neutral" },
+            { time: "14.20", label: t("landing.art.insiden.l2"), tone: "safe" },
+            { time: "14.35", label: t("landing.art.insiden.l3"), tone: "neutral" },
           ].map((step) => (
             <li key={step.time} className="flex items-center gap-3">
               <span
@@ -424,19 +421,20 @@ export function IncidentScreen() {
 }
 
 export function PayrollScreen() {
+  const { t } = useBahasa();
   return (
     <ScreenShell
-      title="Payroll · Juli 2026"
-      subtitle="Periode 1–31 Juli · 42 petugas"
-      status="Dibayar"
+      title={t("landing.art.gaji.title")}
+      subtitle={t("landing.art.gaji.subtitle")}
+      status={t("landing.art.gaji.status")}
       statusTone="safe"
     >
       <div className="space-y-4 p-4">
         <div className="grid gap-3 sm:grid-cols-3">
           {[
-            { label: "Gaji pokok", value: "Rp 168.000.000" },
-            { label: "Lembur", value: "Rp 18.450.000" },
-            { label: "Tunjangan", value: "Rp 9.200.000" },
+            { label: t("landing.art.gaji.pokok"), value: "Rp 168.000.000" },
+            { label: t("landing.art.lembur"), value: "Rp 18.450.000" },
+            { label: t("landing.art.gaji.tunjangan"), value: "Rp 9.200.000" },
           ].map((item) => (
             <div key={item.label} className="border border-[var(--lp-line)] p-3">
               <p className="lp-screen-muted">{item.label}</p>
@@ -446,14 +444,14 @@ export function PayrollScreen() {
         </div>
         <div className="border border-[var(--lp-line)]">
           <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-2 border-b border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
-            <p className="lp-screen-text font-semibold">Petugas</p>
+            <p className="lp-screen-text font-semibold">{t("landing.art.petugas")}</p>
             <p className="lp-screen-text font-semibold">Shift</p>
             <p className="lp-screen-text font-semibold text-right tabular-nums">Total</p>
           </div>
           {[
-            { name: "Rina Setiawan", shift: "Shift 2 · 8 hari", total: "Rp 4.850.000" },
-            { name: "Bagus Prakoso", shift: "Shift 1 · 7 hari", total: "Rp 4.320.000" },
-            { name: "Andi Wijaya", shift: "Shift 3 · 9 hari", total: "Rp 5.180.000" },
+            { name: "Rina Setiawan", shift: t("landing.art.gaji.shiftHari", { shift: 2, hari: 8 }), total: "Rp 4.850.000" },
+            { name: "Bagus Prakoso", shift: t("landing.art.gaji.shiftHari", { shift: 1, hari: 7 }), total: "Rp 4.320.000" },
+            { name: "Andi Wijaya", shift: t("landing.art.gaji.shiftHari", { shift: 3, hari: 9 }), total: "Rp 5.180.000" },
           ].map((row) => (
             <div
               key={row.name}
@@ -467,7 +465,7 @@ export function PayrollScreen() {
         </div>
         <p className="lp-status lp-status-safe w-fit">
           <CheckMark className="h-4 w-4" />
-          Slip gaji PDF tersedia
+          {t("landing.art.gaji.slip")}
         </p>
       </div>
     </ScreenShell>
@@ -475,20 +473,28 @@ export function PayrollScreen() {
 }
 
 export function OperationsDashboard() {
+  const { t } = useBahasa();
   return (
     <div className="lp-screen">
       <div className="lp-screen-bar">
         <div>
-          <p className="lp-screen-title">Pusat operasional</p>
-          <p className="lp-screen-muted">Ringkasan aktivitas seluruh site hari ini</p>
+          <p className="lp-screen-title">{t("landing.art.ops.title")}</p>
+          <p className="lp-screen-muted">{t("landing.art.ops.subtitle")}</p>
         </div>
-        <span className="lp-status lp-status-neutral">24 site aktif</span>
+        <span className="lp-status lp-status-neutral">{t("landing.art.ops.status")}</span>
       </div>
       <div className="grid md:grid-cols-[170px_1fr]">
         <aside className="hidden border-r border-[var(--lp-line)] p-4 md:block">
-          <p className="lp-screen-muted">Menu</p>
+          <p className="lp-screen-muted">{t("landing.art.ops.menu")}</p>
           <ul className="mt-3 space-y-2">
-            {["Dashboard", "Patroli", "Absensi", "SOS", "Laporan", "Payroll"].map(
+            {([
+              "landing.art.ops.mDashboard",
+              "landing.art.ops.mPatroli",
+              "landing.art.ops.mAbsensi",
+              "landing.art.ops.mSos",
+              "landing.art.ops.mLaporan",
+              "landing.art.ops.mPayroll",
+            ] as const).map((kunci) => t(kunci)).map(
               (label, index) => (
                 <li
                   key={label}
@@ -507,9 +513,9 @@ export function OperationsDashboard() {
         <div className="p-4">
           <div className="grid gap-3 sm:grid-cols-3">
             {[
-              { label: "Patroli selesai", value: "148" },
-              { label: "Kepatuhan", value: "98,4%" },
-              { label: "SOS aktif", value: "1" },
+              { label: t("landing.art.ops.patroliSelesai"), value: "148" },
+              { label: t("landing.art.ops.kepatuhan"), value: "98,4%" },
+              { label: t("landing.art.ops.sosAktif"), value: "1" },
             ].map((item) => (
               <div key={item.label} className="border border-[var(--lp-line)] p-3">
                 <p className="lp-screen-muted">{item.label}</p>
@@ -521,7 +527,7 @@ export function OperationsDashboard() {
           </div>
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <div className="border border-[var(--lp-line)] p-3">
-              <p className="lp-screen-text font-semibold">Peta patroli</p>
+              <p className="lp-screen-text font-semibold">{t("landing.art.ops.peta")}</p>
               <svg viewBox="0 0 320 170" aria-hidden="true" className="mt-2 h-auto w-full">
                 <rect x="1" y="1" width="318" height="168" fill="#F4EFE6" stroke="#2A1414" strokeWidth="1.5" />
                 <rect x="24" y="26" width="110" height="52" fill="#FBF8F2" stroke="#2A1414" strokeWidth="1.5" />
@@ -534,17 +540,17 @@ export function OperationsDashboard() {
               </svg>
             </div>
             <div className="border border-[var(--lp-line)] p-3">
-              <p className="lp-screen-text font-semibold">SOS terbaru</p>
+              <p className="lp-screen-text font-semibold">{t("landing.art.ops.sosTerbaru")}</p>
               <div className="mt-2 border border-[var(--lp-alert)] p-3">
                 <p className="font-semibold text-[var(--lp-ink)]">
                   <span aria-hidden="true" className="mr-2 inline-block h-3 w-3 bg-[var(--lp-alert)] align-middle" />
-                  Gedung B · Lantai 2
+                  {t("landing.art.gedungB")}
                 </p>
-                <p className="lp-screen-muted mt-1">Diterima 14.32 · menunggu respons</p>
+                <p className="lp-screen-muted mt-1">{t("landing.art.ops.diterima")}</p>
               </div>
               <div className="mt-3 flex items-center justify-between border border-[var(--lp-line)] p-3">
                 <span className="lp-screen-text">Rina Setiawan</span>
-                <span className="lp-status lp-status-safe">Terverifikasi</span>
+                <span className="lp-status lp-status-safe">{t("landing.art.terverifikasi")}</span>
               </div>
             </div>
           </div>
@@ -555,20 +561,21 @@ export function OperationsDashboard() {
 }
 
 export function StandardsDashboard() {
+  const { t } = useBahasa();
   return (
     <div className="lp-screen">
       <div className="lp-screen-bar">
         <div>
-          <p className="lp-screen-title">Standar kerja</p>
-          <p className="lp-screen-muted">Audit SOP triwulan IV · 12 November 2026</p>
+          <p className="lp-screen-title">{t("landing.art.std.title")}</p>
+          <p className="lp-screen-muted">{t("landing.art.std.subtitle")}</p>
         </div>
-        <span className="lp-status lp-status-safe">Sesuai SOP</span>
+        <span className="lp-status lp-status-safe">{t("landing.art.std.status")}</span>
       </div>
       <div className="space-y-3 p-4">
         {[
-          { title: "Patroli sesuai jadwal", detail: "148 dari 151 checkpoint selesai", value: "98%", fill: "98%" },
-          { title: "Absensi terverifikasi", detail: "2 koreksi perlu tinjauan supervisor", value: "96%", fill: "96%" },
-          { title: "Laporan kejadian", detail: "Semua laporan memiliki kronologi dan foto", value: "100%", fill: "100%" },
+          { title: t("landing.art.std.1.title"), detail: t("landing.art.std.1.detail"), value: "98%", fill: "98%" },
+          { title: t("landing.art.std.2.title"), detail: t("landing.art.std.2.detail"), value: "96%", fill: "96%" },
+          { title: t("landing.art.std.3.title"), detail: t("landing.art.std.3.detail"), value: "100%", fill: "100%" },
         ].map((item) => (
           <div key={item.title} className="border border-[var(--lp-line)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -586,28 +593,29 @@ export function StandardsDashboard() {
             <p className="lp-screen-muted mt-2">{item.detail}</p>
           </div>
         ))}
-        <p className="lp-status lp-status-neutral w-fit">Ringkasan dapat diekspor ke PDF</p>
+        <p className="lp-status lp-status-neutral w-fit">{t("landing.art.std.ekspor")}</p>
       </div>
     </div>
   );
 }
 
 export function PayrollDashboard() {
+  const { t } = useBahasa();
   return (
     <div className="lp-screen">
       <div className="lp-screen-bar">
         <div>
-          <p className="lp-screen-title">Payroll &amp; shift</p>
-          <p className="lp-screen-muted">Periode Juli 2026 · siap diproses</p>
+          <p className="lp-screen-title">{t("landing.art.pay.title")}</p>
+          <p className="lp-screen-muted">{t("landing.art.pay.subtitle")}</p>
         </div>
-        <span className="lp-status lp-status-neutral">3 perlu tinjauan</span>
+        <span className="lp-status lp-status-neutral">{t("landing.art.pay.status")}</span>
       </div>
       <div className="space-y-4 p-4">
         <div className="grid gap-3 sm:grid-cols-3">
           {[
-            { label: "Petugas aktif", value: "126" },
-            { label: "Total gaji", value: "Rp 812.400.000" },
-            { label: "Lembur", value: "Rp 48.200.000" },
+            { label: t("landing.art.pay.aktif"), value: "126" },
+            { label: t("landing.art.pay.total"), value: "Rp 812.400.000" },
+            { label: t("landing.art.lembur"), value: "Rp 48.200.000" },
           ].map((item) => (
             <div key={item.label} className="border border-[var(--lp-line)] p-3">
               <p className="lp-screen-muted">{item.label}</p>
@@ -619,15 +627,15 @@ export function PayrollDashboard() {
         </div>
         <div className="border border-[var(--lp-line)]">
           <div className="grid grid-cols-[1.3fr_1fr_1fr_1fr] gap-2 border-b border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
-            <p className="lp-screen-text font-semibold">Petugas</p>
+            <p className="lp-screen-text font-semibold">{t("landing.art.petugas")}</p>
             <p className="lp-screen-text font-semibold">Shift</p>
-            <p className="lp-screen-text font-semibold">Lembur</p>
-            <p className="lp-screen-text font-semibold">Status</p>
+            <p className="lp-screen-text font-semibold">{t("landing.art.lembur")}</p>
+            <p className="lp-screen-text font-semibold">{t("landing.art.pay.status2")}</p>
           </div>
           {[
-            { name: "Rina Setiawan", shift: "Shift 2", overtime: "8 jam", status: "Selesai", safe: true },
-            { name: "Bagus Prakoso", shift: "Shift 1", overtime: "4 jam", status: "Selesai", safe: true },
-            { name: "Andi Wijaya", shift: "Shift 3", overtime: "12 jam", status: "Ditinjau", safe: false },
+            { name: "Rina Setiawan", shift: "Shift 2", overtime: t("landing.art.pay.jam", { n: 8 }), status: t("landing.art.pay.selesai"), safe: true },
+            { name: "Bagus Prakoso", shift: "Shift 1", overtime: t("landing.art.pay.jam", { n: 4 }), status: t("landing.art.pay.selesai"), safe: true },
+            { name: "Andi Wijaya", shift: "Shift 3", overtime: t("landing.art.pay.jam", { n: 12 }), status: t("landing.art.pay.ditinjau"), safe: false },
           ].map((row) => (
             <div
               key={row.name}
@@ -642,7 +650,7 @@ export function PayrollDashboard() {
             </div>
           ))}
         </div>
-        <div className="lp-btn lp-btn-primary">Unduh rekap PDF</div>
+        <div className="lp-btn lp-btn-primary">{t("landing.art.pay.unduh")}</div>
       </div>
     </div>
   );

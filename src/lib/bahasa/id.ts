@@ -13,6 +13,14 @@ import { monitoringId } from "./modul/monitoring";
 import { shiftId } from "./modul/shift";
 import { akunId } from "./modul/akun";
 import { petaId } from "./modul/peta";
+import { kehadiranId } from "./modul/kehadiran";
+import { laporanId } from "./modul/laporan";
+import { insidenId } from "./modul/insiden";
+import { bantuanId } from "./modul/bantuan";
+import { pengaturanId } from "./modul/pengaturan";
+import { landingId } from "./modul/landing";
+import { dasborId } from "./modul/dasbor";
+import { umumId } from "./modul/umum";
 
 export const id = {
   // Umum
@@ -232,6 +240,14 @@ export const id = {
   ...shiftId,
   ...akunId,
   ...petaId,
+  ...kehadiranId,
+  ...laporanId,
+  ...insidenId,
+  ...bantuanId,
+  ...pengaturanId,
+  ...landingId,
+  ...dasborId,
+  ...umumId,
 } as const;
 
 export type KunciTeks = keyof typeof id;

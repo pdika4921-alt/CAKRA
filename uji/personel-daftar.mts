@@ -167,9 +167,13 @@ cek("kartu memuat ID, site, dan rincian",
 cek("jam absen UTC diberi penanda Z sebelum ditampilkan", /replace\(" ", "T"\)\}Z/.test(kartu));
 const peta = readFileSync(join("src", "pages", "dashboard", "android-map-home.tsx"), "utf8");
 const halaman = readFileSync(join("src", "pages", "dashboard", "personel.tsx"), "utf8");
+// Teks layar dipindah ke kamus bahasa; cek pemakaian kunci di komponen DAN isi kamusnya.
+const kamusPeta = readFileSync(join("src", "lib", "bahasa", "modul", "peta.ts"), "utf8");
+const kamusId = readFileSync(join("src", "lib", "bahasa", "id.ts"), "utf8");
 cek("sheet peta memakai KartuPersonel", /<KartuPersonel/.test(peta));
 cek("halaman Personel Terdaftar memakai KartuPersonel", /<KartuPersonel/.test(halaman));
-cek("sheet peta punya pencarian nama/ID", /Cari nama atau ID/.test(peta));
+cek("sheet peta punya pencarian nama/ID",
+  /placeholder=\{t\("peta\.cariNamaId"\)\}/.test(peta) && /"peta\.cariNamaId": "Cari nama atau ID/.test(kamusPeta));
 cek("sheet peta punya dua saringan", (peta.match(/<select/g) || []).length === 2,
   `${(peta.match(/<select/g) || []).length} select`);
 cek("sheet peta punya legenda status", /<LegendaPersonel/.test(peta));
@@ -178,7 +182,9 @@ cek("angka kartu statistik dan isi sheet satu sumber",
 
 console.log("--- Modul 7: menu & rute terpasang ---");
 const beranda = readFileSync(join("src", "pages", "dashboard", "android-beranda.tsx"), "utf8");
-cek("menu Personel Terdaftar ada di Beranda", /"Personel Terdaftar"/.test(beranda));
+cek("menu Personel Terdaftar ada di Beranda",
+  /to: "\/dashboard\/personel",\s*label: t\("menu\.personel"\)/.test(beranda) &&
+    /"menu\.personel": "Personel Terdaftar"/.test(kamusId));
 cek("menu dipagari izin monitoring.view",
   /"\/dashboard\/personel": \["monitoring\.view"\]/.test(beranda));
 const app = readFileSync(join("src", "App.tsx"), "utf8");

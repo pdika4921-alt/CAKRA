@@ -27,6 +27,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
+import { kompresFoto, namaFotoJpg } from "@/lib/kompres-foto";
 import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -42,7 +43,7 @@ import {
 } from "@/lib/format";
 import { labelTanggalDenganHari, tambahHari } from "@/lib/tanggal-id";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
-import { useBahasa } from "@/lib/bahasa";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 import { detectFacePresence, preloadFaceModels, validateFaceFrame } from "@/lib/face-scan";
 import { bolehBukaKameraOtomatis } from "@/lib/absen-kamera";
 import PilihShift, { type ShiftPilihan } from "@/components/absensi/pilih-shift";
@@ -97,6 +98,23 @@ interface AttendanceResponse {
 type AttendanceLog = AttendanceResponse["logs"][number];
 type FaceStatus = "idle" | "loading" | "detected" | "no-face" | "multiple" | "error";
 
+/** Label status kehadiran (nilai mentah dari server tetap dipakai untuk logika). */
+const LABEL_STATUS_HADIR: Record<string, KunciTeks> = {
+  hadir: "kehadiran.statusHadir",
+  terlambat: "kehadiran.statusTerlambat",
+  izin: "kehadiran.statusIzin",
+  sakit: "kehadiran.statusSakit",
+  alpa: "kehadiran.statusAlpa",
+  lembur: "kehadiran.statusLembur",
+};
+
+/** Label jenis pengajuan izin/cuti. */
+const LABEL_JENIS_IZIN: Record<string, KunciTeks> = {
+  izin: "kehadiran.jenisIzin",
+  sakit: "kehadiran.statusSakit",
+  cuti: "kehadiran.jenisCuti",
+};
+
 function AndroidAttendanceLog({
   row,
   timezone,
@@ -108,6 +126,8 @@ function AndroidAttendanceLog({
   canApprove: boolean;
   onCorrect: () => void;
 }) {
+  const { t } = useBahasa();
+  const kunciStatus = LABEL_STATUS_HADIR[row.status];
   const statusTone = (
     row.status === "hadir" || row.status === "lembur"
       ? "emerald"
@@ -119,37 +139,49 @@ function AndroidAttendanceLog({
     <AndroidCompactItem
       title={row.full_name}
       meta={`${row.nik} · ${row.site_name}`}
-      status={<StatusText tone={statusTone}>{androidLabel(row.status)}</StatusText>}
+      status={
+        <StatusText tone={statusTone}>
+          {kunciStatus ? t(kunciStatus) : androidLabel(row.status)}
+        </StatusText>
+      }
       summary={
         <>
           <span className="tabular-nums">
-            Masuk {formatTimestampTz(row.check_in_at, timezone)}
-            {row.check_out_at ? ` · Keluar ${formatTimestampTz(row.check_out_at, timezone)}` : ""}
+            {t("kehadiran.logMasuk", { jam: formatTimestampTz(row.check_in_at, timezone) })}
+            {row.check_out_at
+              ? ` · ${t("kehadiran.logKeluar", { jam: formatTimestampTz(row.check_out_at, timezone) })}`
+              : ""}
             {typeof row.work_duration_minutes === "number"
-              ? ` · ${Math.floor(row.work_duration_minutes / 60)}j ${row.work_duration_minutes % 60}m`
+              ? ` · ${t("kehadiran.durasi", {
+                  jam: Math.floor(row.work_duration_minutes / 60),
+                  menit: row.work_duration_minutes % 60,
+                })}`
               : ""}
             {typeof row.minutes_late === "number" && row.minutes_late > 0
-              ? ` · telat ${row.minutes_late}m`
+              ? ` · ${t("kehadiran.telat", { menit: row.minutes_late })}`
               : ""}
             {typeof row.early_leave_minutes === "number" && row.early_leave_minutes > 0
-              ? ` · pulang cepat ${row.early_leave_minutes}m`
+              ? ` · ${t("kehadiran.pulangCepat", { menit: row.early_leave_minutes })}`
               : ""}
           </span>
           <StatusText tone={row.is_geofence_valid ? "emerald" : "red"}>
-            {row.distance_m}m · {row.is_geofence_valid ? "Dalam radius" : "Luar radius"}
+            {row.distance_m}m ·{" "}
+            {row.is_geofence_valid ? t("kehadiran.dalamRadius") : t("kehadiran.luarRadius")}
           </StatusText>
         </>
       }
     >
       <p>
-        Akurasi GPS:{" "}
+        {t("kehadiran.akurasiGps")}{" "}
         {row.accuracy_m !== null && row.accuracy_m !== undefined
           ? `±${row.accuracy_m} m`
-          : "tidak tersedia"}
+          : t("kehadiran.tidakTersedia")}
       </p>
       <p>
-        Sumber lokasi:{" "}
-        {row.location_source === "device_gps" ? "GPS perangkat" : "Lokasi tidak tersedia"}
+        {t("kehadiran.sumberLokasi")}{" "}
+        {row.location_source === "device_gps"
+          ? t("kehadiran.gpsPerangkat")
+          : t("kehadiran.lokasiTidakTersedia")}
       </p>
       {row.selfie_url ? (
         <a
@@ -157,21 +189,24 @@ function AndroidAttendanceLog({
           target="_blank"
           rel="noreferrer"
           className="inline-flex items-center gap-2 text-[var(--lp-navy)]"
-          aria-label={`Lihat foto wajah ${row.full_name}`}
+          aria-label={t("kehadiran.lihatFotoWajah", { nama: row.full_name })}
         >
           <img
             src={mediaUrl(row.selfie_url)}
-            alt={`Foto wajah ${row.full_name}`}
+            alt={t("kehadiran.fotoWajahNama", { nama: row.full_name })}
             className="h-10 w-10 rounded-[var(--lp-radius-control)] border border-[var(--lp-line)] object-cover"
           />
-          <span className="underline">Foto wajah</span>
+          <span className="underline">{t("kehadiran.fotoWajah")}</span>
         </a>
       ) : (
-        <p>Tanpa foto wajah</p>
+        <p>{t("kehadiran.tanpaFotoWajah")}</p>
       )}
       {row.corrected_by_name ? (
         <p>
-          Koreksi {row.corrected_by_name}: {row.correction_note}
+          {t("kehadiran.koreksiOleh", {
+            nama: row.corrected_by_name,
+            catatan: row.correction_note ?? "",
+          })}
         </p>
       ) : null}
       {canApprove ? (
@@ -180,7 +215,7 @@ function AndroidAttendanceLog({
             actions={[
               {
                 id: `correct-${row.id}`,
-                label: "Koreksi",
+                label: t("kehadiran.koreksi"),
                 icon: <Edit3 className="h-4 w-4" />,
                 tone: "secondary",
                 fullWidth: true,
@@ -191,7 +226,7 @@ function AndroidAttendanceLog({
         ) : (
           <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onCorrect}>
             <Edit3 className="h-3.5 w-3.5" />
-            <span>Koreksi</span>
+            <span>{t("kehadiran.koreksi")}</span>
           </Button>
         )
       ) : null}
@@ -260,7 +295,7 @@ export default function AttendancePage() {
     try {
       setDeviceLocation(await getCurrentDeviceLocation());
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : "Gagal membaca lokasi perangkat.");
+      setLocationError(error instanceof Error ? error.message : t("kehadiran.gagalLokasi"));
     } finally {
       setLocationLoading(false);
     }
@@ -301,9 +336,7 @@ export default function AttendancePage() {
     } catch {
       setCameraActive(false);
       setFaceStatus("error");
-      setCheckInError(
-        "Kamera Face ID tidak dapat dibuka. Aktifkan izin kamera untuk aplikasi ini, lalu coba lagi.",
-      );
+      setCheckInError(t("kehadiran.kameraGagalBuka"));
     }
   };
 
@@ -388,7 +421,7 @@ export default function AttendancePage() {
       // snapshot frame
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      if (!video || !canvas) throw new Error("Kamera belum siap.");
+      if (!video || !canvas) throw new Error(t("kehadiran.kameraBelumSiap"));
       const w = video.videoWidth || 320;
       const h = video.videoHeight || 320;
       canvas.width = w;
@@ -409,13 +442,13 @@ export default function AttendancePage() {
       formData.append("photos", blob, "selfie.jpg");
       const up = await apiFetch<{ urls: string[] }>("/api/uploads", { method: "POST", body: formData });
       const selfieUrlVal = up.urls?.[0];
-      if (!selfieUrlVal) throw new Error("Server tidak mengembalikan URL foto.");
+      if (!selfieUrlVal) throw new Error(t("kehadiran.tanpaUrlFoto"));
 
       const site = siteId || String(selectedSiteId ?? sites[0]?.id ?? "");
 
       if (mode === "out") {
         if (!hasActiveSession) {
-          throw new Error("Absen keluar hanya tersedia setelah absen masuk.");
+          throw new Error(t("kehadiran.keluarHanyaSetelahMasuk"));
         }
         await apiFetch("/api/attendance/check-out", {
           method: "POST",
@@ -438,14 +471,14 @@ export default function AttendancePage() {
       }
 
       if (hasActiveSession || hasCheckedOutToday) {
-        throw new Error("Absen masuk sudah tercatat hari ini.");
+        throw new Error(t("kehadiran.masukSudahTercatat"));
       }
 
-      if (!Number(site)) throw new Error("Site penugasan belum tersedia. Hubungi admin.");
+      if (!Number(site)) throw new Error(t("kehadiran.siteBelumTersedia"));
       // Modul 3 — shift wajib dipilih. Server juga menolak bila tidak dikirim,
       // tapi dicegah di sini agar petugas tidak kehilangan foto selfie-nya.
       if (!shiftTerpilih) {
-        throw new Error("Pilih shift yang akan Anda jalani sebelum absen masuk.");
+        throw new Error(t("kehadiran.pilihShiftSebelumMasuk"));
       }
       // Embedding dicocokkan dengan biometrik terdaftar di server.
       const result = await apiFetch<{
@@ -471,11 +504,15 @@ export default function AttendancePage() {
       // Status terlambat/hadir dihitung SERVER terhadap jam shift; ditampilkan
       // apa adanya supaya petugas tahu sejak awal, bukan baru tahu di slip gaji.
       const labelShift = result.shift
-        ? `Shift ${result.shift.nama} (${result.shift.jamMulai}–${result.shift.jamSelesai})`
+        ? t("kehadiran.labelShift", {
+            nama: result.shift.nama,
+            mulai: result.shift.jamMulai,
+            selesai: result.shift.jamSelesai,
+          })
         : "";
       setCheckInNotice(
         result.warning ||
-          `Absen masuk tercatat. ${labelShift}, ${result.distanceM}m dari pusat lokasi.`,
+          t("kehadiran.masukTercatatDetail", { shift: labelShift, jarak: result.distanceM }),
       );
       setFrozenPreview(dataUrl);
       setAbsenIntent(null);
@@ -486,7 +523,7 @@ export default function AttendancePage() {
       qc.invalidateQueries({ queryKey: ["attendance"] });
       qc.invalidateQueries({ queryKey: ["shift-pilihan"] });
     } catch (error) {
-      setCheckInError(error instanceof Error ? error.message : "Gagal check-in");
+      setCheckInError(error instanceof Error ? error.message : t("kehadiran.gagalCheckIn"));
       setFrozenPreview(null);
       // Overlay kamera menutupi pesan error di halaman: tutup kamera supaya
       // pesan terlihat, pengguna bisa membuka kembali untuk mencoba lagi.
@@ -502,12 +539,12 @@ export default function AttendancePage() {
     setSelfieError(null);
     setFaceEmbedding(null);
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setSelfieError("Gunakan foto berformat JPG, PNG, atau WEBP.");
+      setSelfieError(t("kehadiran.formatFoto"));
       event.target.value = "";
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      setSelfieError("Ukuran foto maksimal 5 MB.");
+      setSelfieError(t("kehadiran.ukuranFoto"));
       event.target.value = "";
       return;
     }
@@ -520,14 +557,14 @@ export default function AttendancePage() {
         const img = await new Promise<HTMLImageElement>((resolve, reject) => {
           const el = new Image();
           el.onload = () => resolve(el);
-          el.onerror = () => reject(new Error("Gagal membaca foto."));
+          el.onerror = () => reject(new Error(t("kehadiran.gagalBacaFoto")));
           el.src = imageUrl;
         });
         const canvas = document.createElement("canvas");
         canvas.width = img.naturalWidth || img.width;
         canvas.height = img.naturalHeight || img.height;
         const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("Canvas tidak tersedia.");
+        if (!ctx) throw new Error(t("kehadiran.canvasTidakTersedia"));
         ctx.drawImage(img, 0, 0);
         const embedding = await validateFaceFrame(canvas);
         setFaceEmbedding(embedding);
@@ -536,20 +573,20 @@ export default function AttendancePage() {
       }
 
       const formData = new FormData();
-      formData.append("photos", file);
+      formData.append("photos", await kompresFoto(file), namaFotoJpg(file, "selfie.jpg"));
       const result = await apiFetch<{ urls: string[] }>("/api/uploads", {
         method: "POST",
         body: formData,
       });
       if (!result.urls?.length) {
-        throw new Error("Server tidak mengembalikan URL foto.");
+        throw new Error(t("kehadiran.tanpaUrlFoto"));
       }
       setSelfieUrl(result.urls[0]);
     } catch (error) {
       setSelfieUrl(null);
       setFaceEmbedding(null);
       setSelfieError(
-        error instanceof Error ? error.message : "Gagal memproses foto wajah.",
+        error instanceof Error ? error.message : t("kehadiran.gagalProsesFoto"),
       );
     } finally {
       setSelfieUploading(false);
@@ -642,18 +679,18 @@ export default function AttendancePage() {
   const checkInMutation = useMutation({
     mutationFn: () => {
       if (!deviceLocation) {
-        return Promise.reject(new Error("Lokasi perangkat belum tersedia."));
+        return Promise.reject(new Error(t("kehadiran.lokasiBelumTersedia")));
       }
       if (!selfieUrl) {
-        return Promise.reject(new Error("Foto wajah belum diambil dari kamera."));
+        return Promise.reject(new Error(t("kehadiran.fotoBelumDiambil")));
       }
       if (!faceEmbedding || faceEmbedding.length !== 128) {
-        return Promise.reject(new Error("Wajah belum terdeteksi pada foto. Ulangi pengambilan foto."));
+        return Promise.reject(new Error(t("kehadiran.wajahTidakTerdeteksiFoto")));
       }
       // Modul 3 — shift wajib dipilih di jalur ini juga.
       if (!shiftTerpilih) {
         return Promise.reject(
-          new Error("Pilih shift yang akan Anda jalani sebelum absen masuk."),
+          new Error(t("kehadiran.pilihShiftSebelumMasuk")),
         );
       }
       return apiFetch<{
@@ -678,11 +715,15 @@ export default function AttendancePage() {
     onSuccess: (result) => {
       setCheckInError(null);
       const labelShift = result.shift
-        ? `Shift ${result.shift.nama} (${result.shift.jamMulai}–${result.shift.jamSelesai})`
+        ? t("kehadiran.labelShift", {
+            nama: result.shift.nama,
+            mulai: result.shift.jamMulai,
+            selesai: result.shift.jamSelesai,
+          })
         : "";
       setCheckInNotice(
         result.warning ||
-          `Absen masuk tercatat. ${labelShift}, ${result.distanceM}m dari pusat lokasi.`,
+          t("kehadiran.masukTercatatDetail", { shift: labelShift, jarak: result.distanceM }),
       );
       setCheckInOpen(false);
       setSelfieUrl(null);
@@ -691,7 +732,7 @@ export default function AttendancePage() {
       qc.invalidateQueries({ queryKey: ["attendance"] });
       qc.invalidateQueries({ queryKey: ["shift-pilihan"] });
     },
-    onError: (err) => setCheckInError(err instanceof Error ? err.message : "Gagal check-in"),
+    onError: (err) => setCheckInError(err instanceof Error ? err.message : t("kehadiran.gagalCheckIn")),
   });
 
   const correctMutation = useMutation({
@@ -1191,10 +1232,10 @@ export default function AttendancePage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
-              Absensi GPS, Foto Wajah & Perizinan
+              {t("kehadiran.judulWeb")}
             </h1>
             <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
-              Absensi memakai koordinat GPS asli dan foto wajah dari kamera perangkat, berikut validasi radius site serta audit koreksi supervisor.
+              {t("kehadiran.subWeb")}
             </p>
           </div>
         {can("attendance.self") &&
@@ -1204,14 +1245,14 @@ export default function AttendancePage() {
               actions={[
                 {
                   id: "check-in",
-                  label: "Check-In",
+                  label: t("kehadiran.checkIn"),
                   icon: <UserCheck className="h-4 w-4" />,
                   tone: "primary",
                   onClick: () => setCheckInOpen(true),
                 },
                 {
                   id: "leave",
-                  label: "Izin / Cuti",
+                  label: t("kehadiran.izinCuti"),
                   icon: <CalendarClock className="h-4 w-4" />,
                   tone: "secondary",
                   onClick: () => setLeaveOpen(true),
@@ -1221,11 +1262,11 @@ export default function AttendancePage() {
           ) : (
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" onClick={() => setLeaveOpen(true)}>
-                Ajukan Izin / Cuti
+                {t("kehadiran.ajukanIzinCuti")}
               </Button>
               <Button size="sm" onClick={() => setCheckInOpen(true)}>
                 <UserCheck className="h-4 w-4" />
-                <span>Check-In GPS + Foto</span>
+                <span>{t("kehadiran.checkInGpsFoto")}</span>
               </Button>
             </div>
           ))}
@@ -1244,9 +1285,9 @@ export default function AttendancePage() {
       {IS_ANDROID_BUILD ? (
         <section className="lp-attendance-log-compact">
           <button type="button" className="lp-attendance-log-toggle" onClick={() => setLogsOpen((open) => !open)} aria-expanded={logsOpen}>
-            <span><strong>Log kehadiran</strong><small>{data?.logs.length || 0} catatan · klik untuk melihat detail</small></span><ChevronDown className={logsOpen ? "is-open" : ""} />
+            <span><strong>{t("kehadiran.logKehadiran")}</strong><small>{t("kehadiran.jumlahCatatan", { jumlah: data?.logs.length || 0 })}</small></span><ChevronDown className={logsOpen ? "is-open" : ""} />
           </button>
-          {logsOpen ? <AndroidCompactList label="Daftar log kehadiran">
+          {logsOpen ? <AndroidCompactList label={t("kehadiran.daftarLog")}>
             {data?.logs.length ? (
               data.logs.map((row) => (
                 <AndroidAttendanceLog
@@ -1262,7 +1303,7 @@ export default function AttendancePage() {
               ))
             ) : (
               <p className="py-5 text-center text-sm text-[var(--lp-ink-soft)]">
-                Belum ada log kehadiran.
+                {t("kehadiran.belumAdaLog")}
               </p>
             )}
           </AndroidCompactList> : null}
@@ -1270,14 +1311,14 @@ export default function AttendancePage() {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>Log Kehadiran & Telemetri Anti-Manipulasi</CardTitle>
+            <CardTitle>{t("kehadiran.logJudulWeb")}</CardTitle>
             <CardDescription>
-              Menampilkan jarak dari pusat geofence, akurasi GPS perangkat, dan status area.
+              {t("kehadiran.logSubWeb")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             {data?.logs?.length ? (
-              <AndroidCompactList label="Daftar log kehadiran">
+              <AndroidCompactList label={t("kehadiran.daftarLog")}>
                 {data.logs.map((row) => (
                   <AndroidAttendanceLog
                     key={row.id}
@@ -1293,7 +1334,7 @@ export default function AttendancePage() {
               </AndroidCompactList>
             ) : (
               <p className="py-5 text-center text-sm text-[var(--lp-ink-soft)]">
-                Belum ada log kehadiran.
+                {t("kehadiran.belumAdaLog")}
               </p>
             )}
           </CardContent>
@@ -1303,9 +1344,9 @@ export default function AttendancePage() {
       {/* Leave Requests */}
       <Card>
         <CardHeader>
-          <CardTitle>{IS_ANDROID_BUILD ? "Izin & Cuti" : "Pengajuan Izin, Sakit & Cuti"}</CardTitle>
+          <CardTitle>{IS_ANDROID_BUILD ? t("kehadiran.izinDanCuti") : t("kehadiran.pengajuanJudulWeb")}</CardTitle>
           <CardDescription>
-            {IS_ANDROID_BUILD ? "Persetujuan Danru." : "Alur persetujuan supervisor / danru"}
+            {IS_ANDROID_BUILD ? t("kehadiran.persetujuanDanru") : t("kehadiran.alurPersetujuan")}
           </CardDescription>
         </CardHeader>
         <CardContent className="divide-y divide-[var(--lp-line)]">
@@ -1316,10 +1357,14 @@ export default function AttendancePage() {
             >
               <div>
                 <p className="font-semibold text-[var(--lp-ink)]">
-                  {lv.full_name} · {lv.leave_type.toUpperCase()}
+                  {lv.full_name} ·{" "}
+                  {(LABEL_JENIS_IZIN[lv.leave_type]
+                    ? t(LABEL_JENIS_IZIN[lv.leave_type])
+                    : lv.leave_type
+                  ).toUpperCase()}
                 </p>
                 <p className="mt-0.5 text-[var(--lp-ink-soft)]">
-                  {lv.start_date} s/d {lv.end_date} — {lv.reason}
+                  {t("kehadiran.rentangIzin", { mulai: lv.start_date, selesai: lv.end_date })} — {lv.reason}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1334,11 +1379,11 @@ export default function AttendancePage() {
                 >
                   {lv.status === "pending"
                     ? IS_ANDROID_BUILD
-                      ? "Menunggu"
-                      : "Menunggu Persetujuan"
+                      ? t("kehadiran.menunggu")
+                      : t("kehadiran.menungguPersetujuan")
                     : lv.status === "approved"
-                      ? `Disetujui (${lv.reviewed_by_name})`
-                      : "Ditolak"}
+                      ? t("kehadiran.disetujuiOleh", { nama: lv.reviewed_by_name ?? "" })
+                      : t("kehadiran.ditolak")}
                 </StatusText>
                 {lv.status === "pending" && canApprove &&
                   (IS_ANDROID_BUILD ? (
@@ -1347,7 +1392,7 @@ export default function AttendancePage() {
                       actions={[
                         {
                           id: `approve-${lv.id}`,
-                          label: "Setujui",
+                          label: t("kehadiran.setujui"),
                           icon: <Check className="h-4 w-4" />,
                           tone: "primary",
                           onClick: () =>
@@ -1355,7 +1400,7 @@ export default function AttendancePage() {
                         },
                         {
                           id: `reject-${lv.id}`,
-                          label: "Tolak",
+                          label: t("kehadiran.tolak"),
                           icon: <X className="h-4 w-4" />,
                           tone: "secondary",
                           onClick: () =>
@@ -1373,7 +1418,7 @@ export default function AttendancePage() {
                         }
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>Setujui</span>
+                        <span>{t("kehadiran.setujui")}</span>
                       </Button>
                       <Button
                         size="sm"
@@ -1384,7 +1429,7 @@ export default function AttendancePage() {
                         }
                       >
                         <X className="h-3.5 w-3.5" />
-                        <span>Tolak</span>
+                        <span>{t("kehadiran.tolak")}</span>
                       </Button>
                     </>
                   ))}
@@ -1399,11 +1444,11 @@ export default function AttendancePage() {
       <Dialog
         open={checkInOpen}
         onOpenChange={(open) => !open && closeCheckIn()}
-        title="Check-In GPS + Foto Wajah"
+        title={t("kehadiran.dialogCheckInJudul")}
         description={
           IS_ANDROID_BUILD
-            ? "GPS + foto wajah dari perangkat."
-            : "Koordinat dan foto wajah diambil langsung dari perangkat. Wajah diverifikasi terhadap data biometrik yang terdaftar sebelum absensi dicatat."
+            ? t("kehadiran.dialogCheckInSubAndroid")
+            : t("kehadiran.dialogCheckInSub")
         }
       >
         <div className="space-y-4 text-sm">
@@ -1415,7 +1460,7 @@ export default function AttendancePage() {
           )}
           <div>
             <label className="mb-1.5 block font-medium">
-              {IS_ANDROID_BUILD ? "Site" : "Pilih Site Penugasan"}
+              {IS_ANDROID_BUILD ? t("kehadiran.site") : t("kehadiran.pilihSite")}
             </label>
             <Select
               value={siteId}
@@ -1428,7 +1473,7 @@ export default function AttendancePage() {
             >
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} (Radius {s.geofence_radius_m}m)
+                  {t("kehadiran.opsiSite", { nama: s.name, radius: s.geofence_radius_m })}
                 </option>
               ))}
             </Select>
@@ -1444,7 +1489,7 @@ export default function AttendancePage() {
 
           <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-medium">{IS_ANDROID_BUILD ? "Lokasi" : "Lokasi perangkat"}</span>
+              <span className="font-medium">{IS_ANDROID_BUILD ? t("kehadiran.lokasi") : t("kehadiran.lokasiPerangkat")}</span>
               <Button
                 type="button"
                 variant="outline"
@@ -1453,7 +1498,7 @@ export default function AttendancePage() {
                 disabled={locationLoading}
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{locationLoading ? "Mencari..." : "Ambil Ulang"}</span>
+                <span>{locationLoading ? t("kehadiran.mencari") : t("kehadiran.ambilUlangLokasi")}</span>
               </Button>
             </div>
             {deviceLocation ? (
@@ -1463,7 +1508,7 @@ export default function AttendancePage() {
               </p>
             ) : (
               <p className="mt-2 text-[var(--lp-ink-soft)]">
-                {locationLoading ? "Mengambil koordinat GPS..." : "Lokasi belum tersedia."}
+                {locationLoading ? t("kehadiran.mengambilKoordinat") : t("kehadiran.lokasiBelumAda")}
               </p>
             )}
             {locationError && (
@@ -1473,7 +1518,7 @@ export default function AttendancePage() {
           <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium">
-                {IS_ANDROID_BUILD ? "Foto wajah" : "Foto wajah dari kamera"}
+                {IS_ANDROID_BUILD ? t("kehadiran.fotoWajah") : t("kehadiran.fotoWajahKamera")}
               </span>
               <Button
                 type="button"
@@ -1483,7 +1528,13 @@ export default function AttendancePage() {
                 disabled={selfieUploading}
               >
                 <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{selfieUploading ? "Mengunggah..." : selfieUrl ? "Ambil Ulang" : "Ambil Foto"}</span>
+                <span>
+                  {selfieUploading
+                    ? t("kehadiran.mengunggah")
+                    : selfieUrl
+                      ? t("kehadiran.ambilUlangFoto")
+                      : t("kehadiran.ambilFoto")}
+                </span>
               </Button>
             </div>
             <input
@@ -1493,24 +1544,24 @@ export default function AttendancePage() {
               capture="user"
               onChange={(event) => void uploadSelfie(event)}
               style={{ position: "absolute", opacity: 0, width: 0, height: 0, pointerEvents: "none" }}
-              aria-label="Ambil foto wajah dari kamera"
+              aria-label={t("kehadiran.ambilFotoAria")}
             />
             {selfieUrl ? (
               <div className="mt-3 flex items-center gap-3">
                 <img
                   src={mediaUrl(selfieUrl)}
-                  alt="Pratinjau foto wajah yang akan dikirim"
+                  alt={t("kehadiran.pratinjauFotoAlt")}
                   className="h-16 w-16 rounded border border-[var(--lp-line)] object-cover"
                 />
                 <p className="text-sm text-[var(--lp-ink-soft)]">
-                  {IS_ANDROID_BUILD ? "Foto siap dikirim." : "Foto wajah siap dikirim bersama check-in."}
+                  {IS_ANDROID_BUILD ? t("kehadiran.fotoSiap") : t("kehadiran.fotoSiapWeb")}
                 </p>
               </div>
             ) : (
               <p className="mt-2 text-[var(--lp-ink-soft)]">
                 {IS_ANDROID_BUILD
-                  ? "Ambil foto wajah sebagai bukti kehadiran."
-                  : "Petugas mengambil foto wajahnya sendiri saat check-in. Foto diverifikasi terhadap biometrik terdaftar."}
+                  ? t("kehadiran.ambilFotoBukti")
+                  : t("kehadiran.ambilFotoBuktiWeb")}
               </p>
             )}
             {selfieError && (
@@ -1527,8 +1578,7 @@ export default function AttendancePage() {
               className="mt-0.5"
             />
             <span>
-              Saya menyetujui pemrosesan koordinat GPS dan foto wajah untuk verifikasi absensi
-              sesuai UU PDP.
+              {t("kehadiran.persetujuanWeb")}
             </span>
           </label>
           {IS_ANDROID_BUILD ? (
@@ -1537,13 +1587,13 @@ export default function AttendancePage() {
               actions={[
                 {
                   id: "checkin-cancel",
-                  label: "Batal",
+                  label: t("kehadiran.batal"),
                   tone: "secondary",
                   onClick: closeCheckIn,
                 },
                 {
                   id: "checkin-submit",
-                  label: "Kirim",
+                  label: t("kehadiran.kirim"),
                   tone: "primary",
                   disabled:
                     !deviceLocation ||
@@ -1561,7 +1611,7 @@ export default function AttendancePage() {
           ) : (
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" size="sm" onClick={closeCheckIn}>
-                Batal
+                {t("kehadiran.batal")}
               </Button>
               <Button
                 size="sm"
@@ -1576,9 +1626,9 @@ export default function AttendancePage() {
                   selfieUploading ||
                   checkInMutation.isPending
                 }
-                title={!shiftTerpilih ? "Pilih shift lebih dulu" : undefined}
+                title={!shiftTerpilih ? t("kehadiran.pilihShiftDulu") : undefined}
               >
-                Kirim Check-In
+                {t("kehadiran.kirimCheckIn")}
               </Button>
             </div>
           )}
@@ -1590,29 +1640,29 @@ export default function AttendancePage() {
       <Dialog
         open={Boolean(correctTarget)}
         onOpenChange={(v) => !v && setCorrectTarget(null)}
-        title={IS_ANDROID_BUILD ? "Koreksi" : "Koreksi Absensi (Audit Log)"}
-        description={`Personel: ${correctTarget?.full_name || ""}`}
+        title={IS_ANDROID_BUILD ? t("kehadiran.koreksiJudul") : t("kehadiran.koreksiJudulWeb")}
+        description={t("kehadiran.personelNama", { nama: correctTarget?.full_name || "" })}
       >
         <div className="space-y-4 text-sm">
           <div>
             <label className="mb-1.5 block font-medium">
-              {IS_ANDROID_BUILD ? "Status baru" : "Status Kehadiran Baru"}
+              {IS_ANDROID_BUILD ? t("kehadiran.statusBaru") : t("kehadiran.statusBaruWeb")}
             </label>
             <Select value={correctStatus} onChange={(e) => setCorrectStatus(e.target.value)}>
-              <option value="hadir">Hadir</option>
-              <option value="terlambat">Terlambat</option>
-              <option value="izin">Izin</option>
-              <option value="sakit">Sakit</option>
-              <option value="alpa">Alpa</option>
-              <option value="lembur">Lembur</option>
+              <option value="hadir">{t("kehadiran.statusHadir")}</option>
+              <option value="terlambat">{t("kehadiran.statusTerlambat")}</option>
+              <option value="izin">{t("kehadiran.statusIzin")}</option>
+              <option value="sakit">{t("kehadiran.statusSakit")}</option>
+              <option value="alpa">{t("kehadiran.statusAlpa")}</option>
+              <option value="lembur">{t("kehadiran.statusLembur")}</option>
             </Select>
           </div>
           <div>
             <label className="mb-1.5 block font-medium">
-              {IS_ANDROID_BUILD ? "Alasan" : "Alasan Koreksi (Wajib)"}
+              {IS_ANDROID_BUILD ? t("kehadiran.alasan") : t("kehadiran.alasanKoreksiWeb")}
             </label>
             <Input
-              placeholder={IS_ANDROID_BUILD ? "Contoh: sinyal GPS" : "Contoh: Kendala sinyal GPS saat pergantian shift"}
+              placeholder={IS_ANDROID_BUILD ? t("kehadiran.contohKoreksi") : t("kehadiran.contohKoreksiWeb")}
               value={correctNote}
               onChange={(e) => setCorrectNote(e.target.value)}
             />
@@ -1622,13 +1672,13 @@ export default function AttendancePage() {
               actions={[
                 {
                   id: "correction-cancel",
-                  label: "Batal",
+                  label: t("kehadiran.batal"),
                   tone: "secondary",
                   onClick: () => setCorrectTarget(null),
                 },
                 {
                   id: "correction-save",
-                  label: "Simpan Koreksi",
+                  label: t("kehadiran.simpanKoreksi"),
                   tone: "primary",
                   disabled: correctNote.trim().length < 5,
                   onClick: () => correctMutation.mutate(),
@@ -1638,14 +1688,14 @@ export default function AttendancePage() {
           ) : (
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setCorrectTarget(null)}>
-                Batal
+                {t("kehadiran.batal")}
               </Button>
               <Button
                 size="sm"
                 onClick={() => correctMutation.mutate()}
                 disabled={correctNote.trim().length < 5}
               >
-                Simpan Koreksi
+                {t("kehadiran.simpanKoreksi")}
               </Button>
             </div>
           )}
@@ -1656,37 +1706,37 @@ export default function AttendancePage() {
       <Dialog
         open={leaveOpen}
         onOpenChange={setLeaveOpen}
-        title={IS_ANDROID_BUILD ? "Izin / Cuti" : "Ajukan Izin / Sakit / Cuti"}
+        title={IS_ANDROID_BUILD ? t("kehadiran.izinCuti") : t("kehadiran.ajukanIzinSakitCuti")}
       >
         <div className="space-y-3 text-sm">
           <div>
             <label className="mb-1 block font-medium">
-              {IS_ANDROID_BUILD ? "Jenis" : "Jenis Pengajuan"}
+              {IS_ANDROID_BUILD ? t("kehadiran.jenis") : t("kehadiran.jenisPengajuan")}
             </label>
             <Select value={leaveType} onChange={(e) => setLeaveType(e.target.value)}>
-              <option value="izin">Izin</option>
-              <option value="sakit">Sakit</option>
-              <option value="cuti">Cuti</option>
+              <option value="izin">{t("kehadiran.jenisIzin")}</option>
+              <option value="sakit">{t("kehadiran.statusSakit")}</option>
+              <option value="cuti">{t("kehadiran.jenisCuti")}</option>
             </Select>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block font-medium">
-                {IS_ANDROID_BUILD ? "Mulai" : "Tanggal Mulai"}
+                {IS_ANDROID_BUILD ? t("kehadiran.mulai") : t("kehadiran.tanggalMulai")}
               </label>
               <Input type="date" value={leaveStart} onChange={(e) => setLeaveStart(e.target.value)} />
             </div>
             <div>
               <label className="mb-1 block font-medium">
-                {IS_ANDROID_BUILD ? "Selesai" : "Tanggal Selesai"}
+                {IS_ANDROID_BUILD ? t("kehadiran.selesai") : t("kehadiran.tanggalSelesai")}
               </label>
               <Input type="date" value={leaveEnd} onChange={(e) => setLeaveEnd(e.target.value)} />
             </div>
           </div>
           <div>
-            <label className="mb-1 block font-medium">Alasan</label>
+            <label className="mb-1 block font-medium">{t("kehadiran.alasan")}</label>
             <Input
-              placeholder={IS_ANDROID_BUILD ? "Keterangan..." : "Keterangan singkat pengajuan..."}
+              placeholder={IS_ANDROID_BUILD ? t("kehadiran.keteranganPh") : t("kehadiran.keteranganPhWeb")}
               value={leaveReason}
               onChange={(e) => setLeaveReason(e.target.value)}
             />
@@ -1697,13 +1747,13 @@ export default function AttendancePage() {
               actions={[
                 {
                   id: "leave-cancel",
-                  label: "Batal",
+                  label: t("kehadiran.batal"),
                   tone: "secondary",
                   onClick: () => setLeaveOpen(false),
                 },
                 {
                   id: "leave-submit",
-                  label: "Kirim",
+                  label: t("kehadiran.kirim"),
                   tone: "primary",
                   disabled: !leaveReason.trim(),
                   onClick: () => leaveCreateMutation.mutate(),
@@ -1713,14 +1763,14 @@ export default function AttendancePage() {
           ) : (
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" size="sm" onClick={() => setLeaveOpen(false)}>
-                Batal
+                {t("kehadiran.batal")}
               </Button>
               <Button
                 size="sm"
                 onClick={() => leaveCreateMutation.mutate()}
                 disabled={!leaveReason.trim()}
               >
-                Kirim Pengajuan
+                {t("kehadiran.kirimPengajuan")}
               </Button>
             </div>
           )}

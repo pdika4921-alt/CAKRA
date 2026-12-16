@@ -21,6 +21,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { exportRowsToCsv, formatRupiah } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useBahasa } from "@/lib/bahasa";
 
 interface PayrollResponse {
   periods: Array<{
@@ -79,6 +80,7 @@ interface PayrollResponse {
 export default function PayrollPage() {
   const { user, selectedCompanyId, can } = useAuth();
   const qc = useQueryClient();
+  const { t } = useBahasa();
 
   const [periodMonth, setPeriodMonth] = useState("2026-11");
   const [slipModal, setSlipModal] = useState<PayrollResponse["slips"][0] | null>(null);
@@ -158,8 +160,8 @@ export default function PayrollPage() {
       ? [
           {
             id: "process-payroll",
-            label: processMutation.isPending ? "Menghitung..." : "Hitung",
-            ariaLabel: "Hitung Payroll",
+            label: processMutation.isPending ? t("keuangan.menghitung") : t("keuangan.pay.hitung"),
+            ariaLabel: t("keuangan.pay.hitungPayroll"),
             icon: <Calculator className="h-4 w-4" />,
             tone: "primary" as const,
             disabled: processMutation.isPending,
@@ -169,8 +171,8 @@ export default function PayrollPage() {
       : []),
     {
       id: "request-kasbon",
-      label: "Kasbon",
-      ariaLabel: "Ajukan Kasbon",
+      label: t("keuangan.kasbon"),
+      ariaLabel: t("keuangan.ajukanKasbon"),
       icon: <Plus className="h-4 w-4" />,
       tone: "amber" as const,
       onClick: () => setKasbonOpen(true),
@@ -179,8 +181,8 @@ export default function PayrollPage() {
       ? [
           {
             id: "payroll-config",
-            label: "Tarif",
-            ariaLabel: "Tabel Tarif TER dan BPJS",
+            label: t("keuangan.pay.tarif"),
+            ariaLabel: t("keuangan.pay.tabelTarifAria"),
             icon: <Settings2 className="h-4 w-4" />,
             tone: "secondary" as const,
             onClick: () => setConfigOpen(true),
@@ -195,8 +197,8 @@ export default function PayrollPage() {
     <div className="space-y-6">
       {IS_ANDROID_BUILD ? (
         <AndroidPageHeader
-          title="Payroll"
-          description="Slip, kasbon & tarif."
+          title={t("keuangan.pay.judulApk")}
+          description={t("keuangan.pay.descApk")}
           actions={
             <div className="space-y-2">
               {isHrAdmin ? (
@@ -205,7 +207,7 @@ export default function PayrollPage() {
                     htmlFor="android-payroll-period"
                     className="shrink-0 text-[11.5px] text-[var(--lp-ink-soft)]"
                   >
-                    Periode
+                    {t("keuangan.periode")}
                   </label>
                   <Input
                     id="android-payroll-period"
@@ -224,11 +226,10 @@ export default function PayrollPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
-              Payroll, BPJS, PPh 21 TER & Manajemen Kasbon
+              {t("keuangan.pay.judul")}
             </h1>
             <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
-              Kalkulasi gaji berbasis tabel konfigurasi BPJS Kesehatan/Ketenagakerjaan & tarif
-              efektif PPh 21 TER (PMK 168/2023).
+              {t("keuangan.pay.sub")}
             </p>
           </div>
 
@@ -236,12 +237,12 @@ export default function PayrollPage() {
             {isHrAdmin && (
               <Button variant="outline" size="sm" onClick={() => setConfigOpen(true)}>
                 <Settings2 className="h-4 w-4" />
-                <span>Tabel Tarif TER & BPJS</span>
+                <span>{t("keuangan.pay.tabelTarif")}</span>
               </Button>
             )}
             <Button variant="outline" size="sm" onClick={() => setKasbonOpen(true)}>
               <Plus className="h-4 w-4" />
-              <span>Ajukan Kasbon</span>
+              <span>{t("keuangan.ajukanKasbon")}</span>
             </Button>
             {isHrAdmin && (
               <>
@@ -257,7 +258,7 @@ export default function PayrollPage() {
                   disabled={processMutation.isPending}
                 >
                   <Calculator className="h-4 w-4" />
-                  <span>Hitung Payroll</span>
+                  <span>{t("keuangan.pay.hitungPayroll")}</span>
                 </Button>
               </>
             )}
@@ -267,22 +268,20 @@ export default function PayrollPage() {
 
       {IS_ANDROID_BUILD ? (
         <p className="rounded-[var(--lp-radius-control)] border border-[var(--lp-amber)] bg-[var(--lp-amber-soft)] px-3 py-2 text-sm text-[var(--lp-amber-ink)]">
-          Validasi HR/pajak sebelum pembayaran.
+          {t("keuangan.pay.validasiApk")}
         </p>
       ) : (
         <div className="rounded-lg border border-[var(--lp-amber)] bg-[var(--lp-surface)] px-4 py-3 text-sm text-[var(--lp-amber-ink)]">
-          <strong>Catatan Kepatuhan Pajak & BPJS:</strong> Perhitungan BPJS (JKN, JHT, JP, JKK, JKM)
-          serta PPh 21 metode TER menggunakan tabel konfigurasi yang dapat disesuaikan di menu{" "}
-          <em>Tabel Tarif TER & BPJS</em>. Seluruh angka perhitungan wajib divalidasi oleh ahli
-          pajak atau konsultan HR sebelum digunakan pada pembayaran produksi resmi.
+          <strong>{t("keuangan.pay.catatanJudul")}</strong> {t("keuangan.pay.catatan1")}{" "}
+          <em>{t("keuangan.pay.tabelTarif")}</em>. {t("keuangan.pay.catatan2")}
         </div>
       )}
 
       {IS_ANDROID_BUILD ? (
         <AndroidCompactCard
-          title="Slip gaji"
-          description={`Periode ${activePeriod?.period_month || "draft"} · ${
-            activePeriod?.status === "locked" ? "Dikunci" : "Draft"
+          title={t("keuangan.pay.slipGajiKecil")}
+          description={`${t("keuangan.periode")} ${activePeriod?.period_month || "draft"} · ${
+            activePeriod?.status === "locked" ? t("keuangan.pay.dikunci") : t("keuangan.pv2.statusDraft")
           }`}
           actions={
             <AndroidActions
@@ -292,7 +291,7 @@ export default function PayrollPage() {
                       {
                         id: "export-payroll",
                         label: "CSV",
-                        ariaLabel: "Ekspor CSV",
+                        ariaLabel: t("keuangan.pay.eksporCsv"),
                         icon: <Download className="h-4 w-4" />,
                         tone: "secondary" as const,
                         onClick: () =>
@@ -332,8 +331,8 @@ export default function PayrollPage() {
                   ? [
                       {
                         id: "lock-period",
-                        label: "Kunci",
-                        ariaLabel: "Kunci periode",
+                        label: t("keuangan.pay.kunci"),
+                        ariaLabel: t("keuangan.pay.kunciPeriodeAria"),
                         icon: <Lock className="h-4 w-4" />,
                         tone: "amber" as const,
                         onClick: () => lockMutation.mutate(activePeriod.id),
@@ -345,32 +344,32 @@ export default function PayrollPage() {
           }
         >
           {data?.slips.length ? (
-            <AndroidCompactList label="Daftar slip gaji">
+            <AndroidCompactList label={t("keuangan.pay.daftarSlip")}>
               {data.slips.map((s) => (
                 <AndroidCompactItem
                   key={s.id}
                   title={s.full_name}
                   meta={`${s.nik} · PTKP ${s.ptkp_status}`}
                   summary={
-                    <span className="tabular-nums">Bersih {formatRupiah(s.net_salary)}</span>
+                    <span className="tabular-nums">{t("keuangan.pay.bersih")} {formatRupiah(s.net_salary)}</span>
                   }
                   status={<StatusText tone="neutral">TER {s.ter_category}</StatusText>}
                 >
-                  <p>Pokok: {formatRupiah(s.base_salary)}</p>
-                  <p>Tunjangan: {formatRupiah(s.allowances)}</p>
-                  <p>Lembur: {formatRupiah(s.overtime_pay)}</p>
-                  <p>Pot. telat: {formatRupiah(s.late_deduction)}</p>
+                  <p>{t("keuangan.pay.pokokLabel")} {formatRupiah(s.base_salary)}</p>
+                  <p>{t("keuangan.pay.tunjanganLabel")} {formatRupiah(s.allowances)}</p>
+                  <p>{t("keuangan.pv2.lemburLabel")} {formatRupiah(s.overtime_pay)}</p>
+                  <p>{t("keuangan.pay.potTelatLabel")} {formatRupiah(s.late_deduction)}</p>
                   <p>
                     BPJS: {formatRupiah(s.bpjs_employee)} / {formatRupiah(s.bpjs_company)}
                   </p>
                   <p>PPh 21 ({s.ter_rate_percent}%): {formatRupiah(s.pph21_ter)}</p>
-                  <p>Kasbon: {formatRupiah(s.kasbon_deduction)}</p>
+                  <p>{t("keuangan.pay.kasbonLabel")} {formatRupiah(s.kasbon_deduction)}</p>
                   <AndroidActions
                     actions={[
                       {
                         id: `slip-${s.id}`,
-                        label: "Slip",
-                        ariaLabel: "Lihat slip",
+                        label: t("keuangan.pay.slip"),
+                        ariaLabel: t("keuangan.pay.lihatSlip"),
                         icon: <Printer className="h-4 w-4" />,
                         tone: "secondary",
                         fullWidth: true,
@@ -383,7 +382,7 @@ export default function PayrollPage() {
             </AndroidCompactList>
           ) : (
             <p className="py-2 text-sm text-[var(--lp-ink-soft)]">
-              Belum ada slip. Tekan Hitung.
+              {t("keuangan.pay.belumAdaSlipApk")}
             </p>
           )}
         </AndroidCompactCard>
@@ -392,13 +391,13 @@ export default function PayrollPage() {
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
             <div>
               <CardTitle>
-                Rekap Slip Gaji{" "}
-                {activePeriod ? `Periode ${activePeriod.period_month}` : "(Belum Diproses)"}
+                {t("keuangan.pay.rekapSlip")}{" "}
+                {activePeriod ? `${t("keuangan.periode")} ${activePeriod.period_month}` : t("keuangan.pay.belumDiproses")}
               </CardTitle>
               <CardDescription>
                 {activePeriod?.status === "locked"
-                  ? `Periode dikunci oleh ${activePeriod.locked_by_name}`
-                  : "Klik Hitung Payroll untuk memproses gaji dan potongan cicilan kasbon."}
+                  ? t("keuangan.pay.dikunciOleh", { nama: activePeriod.locked_by_name ?? "" })
+                  : t("keuangan.pay.klikHitung")}
               </CardDescription>
             </div>
             <div className="no-print flex items-center gap-2">
@@ -439,7 +438,7 @@ export default function PayrollPage() {
                   }
                 >
                   <Download className="h-4 w-4" />
-                  <span>Ekspor Rekap Bank (CSV)</span>
+                  <span>{t("keuangan.pay.eksporRekapBank")}</span>
                 </Button>
               )}
               {isHrAdmin && activePeriod && activePeriod.status === "draft" && (
@@ -449,7 +448,7 @@ export default function PayrollPage() {
                   onClick={() => lockMutation.mutate(activePeriod.id)}
                 >
                   <Lock className="h-4 w-4" />
-                  <span>Kunci Periode</span>
+                  <span>{t("keuangan.pay.kunciPeriode")}</span>
                 </Button>
               )}
             </div>
@@ -460,14 +459,14 @@ export default function PayrollPage() {
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
                   <tr>
-                    <th className="py-2 pr-3 font-medium">Personel</th>
+                    <th className="py-2 pr-3 font-medium">{t("keuangan.pay.personel")}</th>
                     <th className="py-2 pr-3 font-medium">PTKP / TER</th>
-                    <th className="py-2 pr-3 font-medium text-right">Pokok + Tunj.</th>
-                    <th className="py-2 pr-3 font-medium text-right">BPJS (Kary.)</th>
+                    <th className="py-2 pr-3 font-medium text-right">{t("keuangan.pay.pokokTunj")}</th>
+                    <th className="py-2 pr-3 font-medium text-right">{t("keuangan.pay.bpjsKary")}</th>
                     <th className="py-2 pr-3 font-medium text-right">PPh 21 TER</th>
-                    <th className="py-2 pr-3 font-medium text-right">Kasbon</th>
-                    <th className="py-2 pr-3 font-medium text-right">Gaji Bersih</th>
-                    <th className="py-2 font-medium text-right">Slip</th>
+                    <th className="py-2 pr-3 font-medium text-right">{t("keuangan.kasbon")}</th>
+                    <th className="py-2 pr-3 font-medium text-right">{t("keuangan.pay.gajiBersih")}</th>
+                    <th className="py-2 font-medium text-right">{t("keuangan.pay.slip")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--lp-line)]">
@@ -503,7 +502,7 @@ export default function PayrollPage() {
                           onClick={() => setSlipModal(s)}
                         >
                           <Printer className="h-3.5 w-3.5" />
-                          <span>Slip PDF</span>
+                          <span>{t("keuangan.pay.slipPdf")}</span>
                         </Button>
                       </td>
                     </tr>
@@ -512,8 +511,8 @@ export default function PayrollPage() {
               </table>
             ) : (
               <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">
-                Belum ada slip gaji di periode aktif. Klik tombol <strong>Hitung Payroll</strong> di
-                kanan atas untuk memproses otomatis.
+                {t("keuangan.pay.belumAdaSlip1")} <strong>{t("keuangan.pay.hitungPayroll")}</strong>{" "}
+                {t("keuangan.pay.belumAdaSlip2")}
               </p>
             )}
           </CardContent>
@@ -522,11 +521,11 @@ export default function PayrollPage() {
 
       {IS_ANDROID_BUILD ? (
         <AndroidCompactCard
-          title="Kasbon"
-          description="Pengajuan & persetujuan."
+          title={t("keuangan.kasbon")}
+          description={t("keuangan.pay.kasbonDescApk")}
         >
           {data?.kasbons.length ? (
-            <AndroidCompactList label="Daftar kasbon">
+            <AndroidCompactList label={t("keuangan.pay.daftarKasbon")}>
               {data.kasbons.map((k) => {
                 const tone = (
                   k.status === "approved" || k.status === "settled"
@@ -541,19 +540,19 @@ export default function PayrollPage() {
                     title={k.full_name}
                     meta={`${formatRupiah(k.amount)} · ${k.installments}x`}
                     summary={
-                      <span className="tabular-nums">Sisa {formatRupiah(k.remaining_balance)}</span>
+                      <span className="tabular-nums">{t("keuangan.pay.sisa")} {formatRupiah(k.remaining_balance)}</span>
                     }
                     status={<StatusText tone={tone}>{androidLabel(k.status)}</StatusText>}
                   >
-                    <p>Alasan: {k.reason}</p>
-                    {k.approved_by_name ? <p>Oleh: {k.approved_by_name}</p> : null}
+                    <p>{t("keuangan.pay.alasanLabel")} {k.reason}</p>
+                    {k.approved_by_name ? <p>{t("keuangan.pay.olehLabel")} {k.approved_by_name}</p> : null}
                     {canSupervise && k.status === "pending" ? (
                       <AndroidActions
                         actions={[
                           {
                             id: `verify-kasbon-${k.id}`,
-                            label: "Verifikasi",
-                            ariaLabel: "Verifikasi Danru",
+                            label: t("keuangan.pay.verifikasi"),
+                            ariaLabel: t("keuangan.pay.verifikasiDanru"),
                             icon: <Check className="h-4 w-4" />,
                             tone: "safe" as const,
                             fullWidth: true,
@@ -572,8 +571,8 @@ export default function PayrollPage() {
                         actions={[
                           {
                             id: `approve-kasbon-${k.id}`,
-                            label: "Setujui",
-                            ariaLabel: "Setujui Final",
+                            label: t("keuangan.setujui"),
+                            ariaLabel: t("keuangan.pay.setujuiFinal"),
                             icon: <Check className="h-4 w-4" />,
                             tone: "primary",
                             onClick: () =>
@@ -581,7 +580,7 @@ export default function PayrollPage() {
                           },
                           {
                             id: `reject-kasbon-${k.id}`,
-                            label: "Tolak",
+                            label: t("keuangan.tolak"),
                             icon: <X className="h-4 w-4" />,
                             tone: "alert" as const,
                             onClick: () =>
@@ -597,14 +596,14 @@ export default function PayrollPage() {
           ) : (
             <div className="space-y-2">
               <p className="py-2 text-sm text-[var(--lp-ink-soft)]">
-                Belum ada pengajuan kasbon. Guard dapat mengajukan dari tombol Kasbon di atas.
+                {t("keuangan.pay.belumAdaKasbon")}
               </p>
               <AndroidActions
                 actions={[
                   {
                     id: "request-kasbon-empty",
-                    label: "Ajukan Kasbon",
-                    ariaLabel: "Ajukan Kasbon",
+                    label: t("keuangan.ajukanKasbon"),
+                    ariaLabel: t("keuangan.ajukanKasbon"),
                     icon: <Plus className="h-4 w-4" />,
                     tone: "amber",
                     onClick: () => setKasbonOpen(true),
@@ -617,9 +616,9 @@ export default function PayrollPage() {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>Pengajuan & Saldo Kasbon (Persetujuan Bertingkat)</CardTitle>
+            <CardTitle>{t("keuangan.pay.kasbonJudul")}</CardTitle>
             <CardDescription>
-              Alur: Pengajuan → Persetujuan Danru/Supervisor → Persetujuan Final HRD/Admin Perusahaan
+              {t("keuangan.pay.kasbonAlur")}
             </CardDescription>
           </CardHeader>
           <CardContent className="divide-y divide-[var(--lp-line)]">
@@ -632,10 +631,10 @@ export default function PayrollPage() {
                   <p className="font-semibold">
                     {k.full_name} ·{" "}
                     <span className="font-mono tabular-nums">{formatRupiah(k.amount)}</span> (
-                    {k.installments}x cicilan)
+                    {t("keuangan.pay.xCicilan", { n: k.installments })})
                   </p>
                   <p className="mt-0.5 text-[var(--lp-ink-soft)]">
-                    Sisa saldo:{" "}
+                    {t("keuangan.pay.sisaSaldo")}{" "}
                     <strong className="font-mono tabular-nums">
                       {formatRupiah(k.remaining_balance)}
                     </strong>{" "}
@@ -666,7 +665,7 @@ export default function PayrollPage() {
                         })
                       }
                     >
-                      Verifikasi Danru
+                      {t("keuangan.pay.verifikasiDanru")}
                     </Button>
                   )}
                   {isHrAdmin &&
@@ -680,7 +679,7 @@ export default function PayrollPage() {
                           }
                         >
                           <Check className="h-3.5 w-3.5" />
-                          <span>Setujui Final</span>
+                          <span>{t("keuangan.pay.setujuiFinal")}</span>
                         </Button>
                         <Button
                           size="sm"
@@ -691,7 +690,7 @@ export default function PayrollPage() {
                           }
                         >
                           <X className="h-3.5 w-3.5" />
-                          <span>Tolak</span>
+                          <span>{t("keuangan.tolak")}</span>
                         </Button>
                       </>
                     )}
@@ -706,7 +705,7 @@ export default function PayrollPage() {
       <Dialog
         open={Boolean(slipModal)}
         onOpenChange={(v) => !v && setSlipModal(null)}
-        title={`${IS_ANDROID_BUILD ? "Slip" : "Slip Gaji"} — ${slipModal?.full_name || ""}`}
+        title={`${IS_ANDROID_BUILD ? t("keuangan.pay.slip") : t("keuangan.slipGaji")} — ${slipModal?.full_name || ""}`}
         maxWidthClass="max-w-lg"
       >
         {slipModal && (
@@ -714,26 +713,26 @@ export default function PayrollPage() {
             <div className="rounded-lg border border-[var(--lp-line)] p-4 space-y-2">
               <div className="flex justify-between font-semibold border-b border-[var(--lp-line)] pb-2">
                 <span>{slipModal.full_name}</span>
-                <span className="font-mono">Periode {activePeriod?.period_month}</span>
+                <span className="font-mono">{t("keuangan.periode")} {activePeriod?.period_month}</span>
               </div>
               <div className="flex justify-between">
-                <span>Gaji Pokok</span>
+                <span>{t("keuangan.gajiPokok")}</span>
                 <span className="font-mono tabular-nums">{formatRupiah(slipModal.base_salary)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Tunjangan & Makan/Transport</span>
+                <span>{t("keuangan.pay.tunjanganMakan")}</span>
                 <span className="font-mono tabular-nums">{formatRupiah(slipModal.allowances)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Lembur</span>
+                <span>{t("keuangan.lembur")}</span>
                 <span className="font-mono tabular-nums">{formatRupiah(slipModal.overtime_pay)}</span>
               </div>
               <div className="flex justify-between text-[var(--lp-amber-ink)]">
-                <span>Potongan Terlambat / Alpa</span>
+                <span>{t("keuangan.pay.potTerlambatAlpa")}</span>
                 <span className="font-mono tabular-nums">-{formatRupiah(slipModal.late_deduction)}</span>
               </div>
               <div className="flex justify-between text-[var(--lp-amber-ink)]">
-                <span>BPJS Kesehatan & TK (Porsi Karyawan)</span>
+                <span>{t("keuangan.pay.bpjsPorsiKaryawan")}</span>
                 <span className="font-mono tabular-nums">-{formatRupiah(slipModal.bpjs_employee)}</span>
               </div>
               <div className="flex justify-between text-[var(--lp-amber-ink)]">
@@ -743,22 +742,22 @@ export default function PayrollPage() {
                 <span className="font-mono tabular-nums">-{formatRupiah(slipModal.pph21_ter)}</span>
               </div>
               <div className="flex justify-between text-[var(--lp-alert-ink)]">
-                <span>Cicilan Kasbon</span>
+                <span>{t("keuangan.pay.cicilanKasbon")}</span>
                 <span className="font-mono tabular-nums">-{formatRupiah(slipModal.kasbon_deduction)}</span>
               </div>
               <div className="flex justify-between border-t border-[var(--lp-line)] pt-2 text-sm font-bold text-[var(--lp-safe-ink)]">
-                <span>Total Diterima (Take Home Pay)</span>
+                <span>{t("keuangan.pay.totalDiterima")}</span>
                 <span className="font-mono tabular-nums">{formatRupiah(slipModal.net_salary)}</span>
               </div>
               <p className="text-sm text-[var(--lp-ink-soft)] pt-1">
-                Kontribusi BPJS Perusahaan: {formatRupiah(slipModal.bpjs_company)} · PTKP:{" "}
+                {t("keuangan.pay.kontribusiBpjs")} {formatRupiah(slipModal.bpjs_company)} · PTKP:{" "}
                 {slipModal.ptkp_status}
               </p>
             </div>
             <div className="no-print flex justify-end gap-2">
               <Button size="sm" onClick={() => window.print()}>
                 <Printer className="h-4 w-4" />
-                <span>Cetak Slip PDF</span>
+                <span>{t("keuangan.pay.cetakSlipPdf")}</span>
               </Button>
             </div>
           </div>
@@ -769,12 +768,12 @@ export default function PayrollPage() {
       <Dialog
         open={kasbonOpen}
         onOpenChange={setKasbonOpen}
-        title={IS_ANDROID_BUILD ? "Kasbon" : "Ajukan Kasbon Personel"}
+        title={IS_ANDROID_BUILD ? t("keuangan.kasbon") : t("keuangan.pay.ajukanKasbonPersonel")}
       >
         <div className="space-y-3 text-sm">
           <div>
             <label className="mb-1 block font-medium">
-              {IS_ANDROID_BUILD ? "Nominal (Rp)" : "Nominal (Rp, maks Rp 10.000.000)"}
+              {IS_ANDROID_BUILD ? t("keuangan.nominalRp") : t("keuangan.pay.nominalMaks")}
             </label>
             <Input
               type="number"
@@ -784,33 +783,33 @@ export default function PayrollPage() {
           </div>
           <div>
             <label className="mb-1 block font-medium">
-              {IS_ANDROID_BUILD ? "Tenor (bln)" : "Tenor Cicilan Otomatis (Bulan)"}
+              {IS_ANDROID_BUILD ? t("keuangan.pay.tenorBln") : t("keuangan.pay.tenorOtomatis")}
             </label>
             <Select value={kasbonInst} onChange={(e) => setKasbonInst(e.target.value)}>
-              <option value="1">1x Potong Gaji</option>
-              <option value="2">2x Cicilan</option>
-              <option value="3">3x Cicilan</option>
-              <option value="6">6x Cicilan</option>
+              <option value="1">{t("keuangan.pay.potongSekali")}</option>
+              <option value="2">{t("keuangan.pay.nxCicilan", { n: 2 })}</option>
+              <option value="3">{t("keuangan.pay.nxCicilan", { n: 3 })}</option>
+              <option value="6">{t("keuangan.pay.nxCicilan", { n: 6 })}</option>
             </Select>
           </div>
           <div>
-            <label className="mb-1 block font-medium">{IS_ANDROID_BUILD ? "Alasan" : "Keperluan"}</label>
+            <label className="mb-1 block font-medium">{IS_ANDROID_BUILD ? t("keuangan.pay.alasan") : t("keuangan.keperluan")}</label>
             <Input
-              placeholder={IS_ANDROID_BUILD ? "Alasan..." : "Alasan pengajuan kasbon..."}
+              placeholder={IS_ANDROID_BUILD ? t("keuangan.pay.alasanPh") : t("keuangan.pay.alasanPengajuanPh")}
               value={kasbonReason}
               onChange={(e) => setKasbonReason(e.target.value)}
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" size="sm" onClick={() => setKasbonOpen(false)}>
-              Batal
+              {t("keuangan.batal")}
             </Button>
             <Button
               size="sm"
               onClick={() => createKasbonMutation.mutate()}
               disabled={!kasbonReason.trim()}
             >
-              {IS_ANDROID_BUILD ? "Ajukan" : "Ajukan Kasbon"}
+              {IS_ANDROID_BUILD ? t("keuangan.pay.ajukan") : t("keuangan.ajukanKasbon")}
             </Button>
           </div>
         </div>
@@ -820,24 +819,24 @@ export default function PayrollPage() {
       <Dialog
         open={configOpen}
         onOpenChange={setConfigOpen}
-        title={IS_ANDROID_BUILD ? "Tarif BPJS & PPh 21" : "Tabel Konfigurasi BPJS & PPh 21 TER (PMK 168/2023)"}
+        title={IS_ANDROID_BUILD ? t("keuangan.pay.tarifJudulApk") : t("keuangan.pay.tarifJudul")}
         description={
           IS_ANDROID_BUILD
-            ? "Tarif dari tabel basis data."
-            : "Tarif disimpan dalam tabel basis data dan dapat disesuaikan sewaktu-waktu tanpa ubah kode."
+            ? t("keuangan.pay.tarifDescApk")
+            : t("keuangan.pay.tarifDesc")
         }
         maxWidthClass="max-w-3xl"
       >
         <div className="space-y-6 text-sm">
           <div>
-            <h4 className="font-semibold mb-2">Konfigurasi BPJS Kesehatan & Ketenagakerjaan</h4>
+            <h4 className="font-semibold mb-2">{t("keuangan.pay.konfigBpjs")}</h4>
             <table className="w-full text-left">
               <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
                 <tr>
-                  <th className="py-1.5">Program</th>
-                  <th className="py-1.5 text-right">Porsi Karyawan</th>
-                  <th className="py-1.5 text-right">Porsi Perusahaan</th>
-                  <th className="py-1.5 text-right">Batas Upah (Cap)</th>
+                  <th className="py-1.5">{t("keuangan.pay.program")}</th>
+                  <th className="py-1.5 text-right">{t("keuangan.pay.porsiKaryawan")}</th>
+                  <th className="py-1.5 text-right">{t("keuangan.pay.porsiPerusahaan")}</th>
+                  <th className="py-1.5 text-right">{t("keuangan.pay.batasUpah")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--lp-line)]">
@@ -851,7 +850,7 @@ export default function PayrollPage() {
                       {(b.company_rate * 100).toFixed(2)}%
                     </td>
                     <td className="py-2 text-right font-mono">
-                      {b.wage_cap ? formatRupiah(b.wage_cap) : "Tanpa Batas"}
+                      {b.wage_cap ? formatRupiah(b.wage_cap) : t("keuangan.pay.tanpaBatas")}
                     </td>
                   </tr>
                 ))}
@@ -860,33 +859,33 @@ export default function PayrollPage() {
           </div>
 
           <div>
-            <h4 className="font-semibold mb-2">Matriks Tarif Efektif PPh 21 (TER A / B / C)</h4>
+            <h4 className="font-semibold mb-2">{t("keuangan.pay.matriksTer")}</h4>
             <div className="max-h-60 overflow-y-auto border border-[var(--lp-line)] rounded-lg">
               <table className="w-full text-left">
                 <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)] bg-[var(--lp-line-soft)]">
                   <tr>
-                    <th className="px-3 py-1.5">Kat.</th>
-                    <th className="px-3 py-1.5">Penghasilan Bruto</th>
-                    <th className="px-3 py-1.5 text-right">Tarif (%)</th>
+                    <th className="px-3 py-1.5">{t("keuangan.pay.kat")}</th>
+                    <th className="px-3 py-1.5">{t("keuangan.pay.penghasilanBruto")}</th>
+                    <th className="px-3 py-1.5 text-right">{t("keuangan.pay.tarifPersen")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--lp-line)]">
-                  {data?.terConfigs.map((t) => (
-                    <tr key={t.id}>
-                      <td className="px-3 py-1.5 font-mono font-bold">TER {t.ter_category}</td>
+                  {data?.terConfigs.map((ter) => (
+                    <tr key={ter.id}>
+                      <td className="px-3 py-1.5 font-mono font-bold">TER {ter.ter_category}</td>
                       <td className="px-3 py-1.5 font-mono tabular-nums">
-                        {formatRupiah(t.min_gross)} –{" "}
-                        {t.max_gross ? formatRupiah(t.max_gross) : "∞"}
+                        {formatRupiah(ter.min_gross)} –{" "}
+                        {ter.max_gross ? formatRupiah(ter.max_gross) : "∞"}
                       </td>
                       <td className="px-3 py-1.5 text-right">
                         <input
                           type="number"
                           step="0.25"
-                          defaultValue={t.rate_percent}
+                          defaultValue={ter.rate_percent}
                           onBlur={(e) => {
                             const val = Number(e.target.value);
-                            if (val !== t.rate_percent) {
-                              updateTerRateMutation.mutate({ id: t.id, ratePercent: val });
+                            if (val !== ter.rate_percent) {
+                              updateTerRateMutation.mutate({ id: ter.id, ratePercent: val });
                             }
                           }}
                           className="w-20 rounded border border-[var(--lp-line)] bg-transparent px-2 py-0.5 text-right font-mono"

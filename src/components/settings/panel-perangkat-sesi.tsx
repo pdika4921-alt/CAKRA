@@ -33,6 +33,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 interface SesiPerangkat {
   sessionId: string;
@@ -60,22 +61,23 @@ interface SesiResponse {
   items: SesiPerangkat[];
 }
 
-const LABEL_KESIAPAN: Record<string, string> = {
-  notifikasi: "Notifikasi",
-  lokasiSelalu: 'Lokasi "Selalu"',
-  optimasiBateraiMati: "Hemat baterai mati",
-  autostart: "Mulai otomatis",
-  dikunciDiAplikasiTerbaru: "Aplikasi dikunci",
+const LABEL_KESIAPAN: Record<string, KunciTeks> = {
+  notifikasi: "akun.kesiapanNotifikasi",
+  lokasiSelalu: "akun.kesiapanLokasiSelalu",
+  optimasiBateraiMati: "akun.kesiapanHematBaterai",
+  autostart: "akun.kesiapanAutostart",
+  dikunciDiAplikasiTerbaru: "akun.kesiapanDikunci",
 };
 
-const LABEL_CARA_LOGIN: Record<string, string> = {
-  password: "Kata sandi",
-  otp: "Kode OTP",
-  refresh: "Perpanjangan token",
+const LABEL_CARA_LOGIN: Record<string, KunciTeks> = {
+  password: "akun.caraSandi",
+  otp: "akun.caraOtp",
+  refresh: "akun.caraRefresh",
 };
 
 export default function PanelPerangkatSesi() {
   const { user, can } = useAuth();
+  const { t } = useBahasa();
   const qc = useQueryClient();
   const bolehKelola = can("users.manage");
   const [filterPengguna, setFilterPengguna] = useState<string>("0");
@@ -109,14 +111,14 @@ export default function PanelPerangkatSesi() {
       }),
     onSuccess: () => {
       setPesan({
-        teks: "Perangkat dipaksa logout. Aplikasi di perangkat itu kembali ke layar login saat mencoba menyambung.",
+        teks: t("akun.sesiDipaksaLogout"),
         tone: "ok",
       });
       void qc.invalidateQueries({ queryKey: ["sesi-perangkat"] });
     },
     onError: (err) =>
       setPesan({
-        teks: err instanceof Error ? err.message : "Gagal memaksa logout.",
+        teks: err instanceof Error ? err.message : t("akun.sesiGagalPaksa"),
         tone: "error",
       }),
   });
@@ -130,14 +132,14 @@ export default function PanelPerangkatSesi() {
     onSuccess: (hasil) => {
       const jumlah = (hasil as { jumlahSesi?: number })?.jumlahSesi ?? 0;
       setPesan({
-        teks: `${jumlah} perangkat dipaksa logout.`,
+        teks: t("akun.sesiJumlahDipaksa", { n: jumlah }),
         tone: "ok",
       });
       void qc.invalidateQueries({ queryKey: ["sesi-perangkat"] });
     },
     onError: (err) =>
       setPesan({
-        teks: err instanceof Error ? err.message : "Gagal memaksa logout.",
+        teks: err instanceof Error ? err.message : t("akun.sesiGagalPaksa"),
         tone: "error",
       }),
   });
@@ -148,12 +150,12 @@ export default function PanelPerangkatSesi() {
     <Wrapper jumlah={items.length}>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-[180px] flex-1 flex-col gap-1">
-          <span className="text-xs font-medium text-[var(--lp-ink-soft)]">Pengguna</span>
+          <span className="text-xs font-medium text-[var(--lp-ink-soft)]">{t("akun.sesiPengguna")}</span>
           <Select
             value={filterPengguna}
             onChange={(e) => setFilterPengguna(e.target.value)}
           >
-            <option value="0">Semua pengguna ({items.length} perangkat)</option>
+            <option value="0">{t("akun.sesiSemuaPengguna", { n: items.length })}</option>
             {daftarPengguna.map(([id, nama]) => (
               <option key={id} value={String(id)}>
                 {nama}
@@ -163,7 +165,7 @@ export default function PanelPerangkatSesi() {
         </label>
         <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
           <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
-          <span>Segarkan</span>
+          <span>{t("akun.sesiSegarkan")}</span>
         </Button>
         {bolehKelola && filterPengguna !== "0" && (
           <Button
@@ -173,7 +175,7 @@ export default function PanelPerangkatSesi() {
             onClick={() => paksaLogoutPengguna.mutate(Number(filterPengguna))}
           >
             <LogOut className="h-4 w-4" aria-hidden="true" />
-            <span>Paksa Logout Semua Perangkat</span>
+            <span>{t("akun.sesiPaksaSemua")}</span>
           </Button>
         )}
       </div>
@@ -192,18 +194,18 @@ export default function PanelPerangkatSesi() {
       )}
 
       {isLoading && (
-        <p className="text-sm text-[var(--lp-ink-soft)]">Memuat daftar perangkat…</p>
+        <p className="text-sm text-[var(--lp-ink-soft)]">{t("akun.sesiMemuat")}</p>
       )}
 
       {error && (
         <p className="text-sm text-[var(--lp-alert-ink)]" role="alert">
-          {error instanceof Error ? error.message : "Gagal memuat daftar perangkat."}
+          {error instanceof Error ? error.message : t("akun.sesiGagalMemuat")}
         </p>
       )}
 
       {!isLoading && !error && itemsTampil.length === 0 && (
         <p className="text-sm text-[var(--lp-ink-soft)]">
-          Belum ada perangkat dengan sesi aktif.
+          {t("akun.sesiKosong")}
         </p>
       )}
 
@@ -227,30 +229,30 @@ export default function PanelPerangkatSesi() {
                   <p className="mt-0.5 text-xs text-[var(--lp-ink-soft)]">
                     {item.namaPengguna}
                     {item.versiOs ? ` · Android ${item.versiOs}` : ""}
-                    {item.versiAplikasi ? ` · Aplikasi ${item.versiAplikasi}` : ""}
+                    {item.versiAplikasi ? ` · ${t("akun.sesiAplikasi", { versi: item.versiAplikasi })}` : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {item.tidakTerhubung ? (
                     <StatusText tone="amber">
                       <WifiOff className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
-                      Tidak terhubung
+                      {t("akun.sesiTidakTerhubung")}
                       {item.menitSejakHeartbeat !== null
-                        ? ` (${item.menitSejakHeartbeat} menit)`
+                        ? ` ${t("akun.sesiMenit", { n: item.menitSejakHeartbeat })}`
                         : ""}
                     </StatusText>
                   ) : (
-                    <StatusText tone="emerald">Terhubung</StatusText>
+                    <StatusText tone="emerald">{t("akun.sesiTerhubung")}</StatusText>
                   )}
                   {item.pushTerdaftar ? (
                     <StatusText tone="emerald">
                       <BellRing className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
-                      Push aktif
+                      {t("akun.sesiPushAktif")}
                     </StatusText>
                   ) : (
                     <StatusText tone="amber">
                       <BellOff className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
-                      Push belum terdaftar
+                      {t("akun.sesiPushBelum")}
                     </StatusText>
                   )}
                 </div>
@@ -258,29 +260,29 @@ export default function PanelPerangkatSesi() {
 
               <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs text-[var(--lp-ink-soft)] sm:grid-cols-2">
                 <div className="flex gap-1">
-                  <dt>Login:</dt>
+                  <dt>{t("akun.sesiLogin")}</dt>
                   <dd>
-                    {LABEL_CARA_LOGIN[String(item.caraLogin)] ?? item.caraLogin ?? "-"} ·{" "}
+                    {LABEL_CARA_LOGIN[String(item.caraLogin)] ? t(LABEL_CARA_LOGIN[String(item.caraLogin)]) : item.caraLogin ?? "-"} ·{" "}
                     {formatTimestampTz(item.dibuatPada)}
                   </dd>
                 </div>
                 <div className="flex gap-1">
-                  <dt>Terakhir aktif:</dt>
+                  <dt>{t("akun.sesiTerakhirAktif")}</dt>
                   <dd>{formatTimestampTz(item.terakhirAktif)}</dd>
                 </div>
               </dl>
 
               {belumSiap.length > 0 && (
                 <p className="mt-2 text-xs text-[var(--lp-ink-soft)]">
-                  Kesiapan HP belum lengkap:{" "}
+                  {t("akun.sesiKesiapanBelum")}{" "}
                   <strong className="text-[var(--lp-ink)]">
-                    {belumSiap.map(([id]) => LABEL_KESIAPAN[id] ?? id).join(", ")}
+                    {belumSiap.map(([id]) => (LABEL_KESIAPAN[id] ? t(LABEL_KESIAPAN[id]) : id)).join(", ")}
                   </strong>
                 </p>
               )}
               {item.kesiapanPerangkat === null && (
                 <p className="mt-2 text-xs text-[var(--lp-ink-soft)]">
-                  Perangkat belum mengirim hasil Pemeriksaan Kesiapan HP.
+                  {t("akun.sesiBelumKirimKesiapan")}
                 </p>
               )}
 
@@ -292,13 +294,13 @@ export default function PanelPerangkatSesi() {
                     disabled={paksaLogoutSesi.isPending}
                     title={
                       iniPerangkatSaya
-                        ? "Ini salah satu perangkat Anda sendiri — Anda akan ikut keluar."
-                        : "Keluarkan perangkat ini dari aplikasi"
+                        ? t("akun.sesiPerangkatSendiri")
+                        : t("akun.sesiKeluarkan")
                     }
                     onClick={() => paksaLogoutSesi.mutate(item.sessionId)}
                   >
                     <LogOut className="h-4 w-4" aria-hidden="true" />
-                    <span>Paksa Logout{iniPerangkatSaya ? " (perangkat Anda)" : ""}</span>
+                    <span>{t("akun.sesiPaksaLogout")}{iniPerangkatSaya ? t("akun.sesiPerangkatAnda") : ""}</span>
                   </Button>
                 </div>
               )}
@@ -308,9 +310,9 @@ export default function PanelPerangkatSesi() {
       </div>
 
       <p className="text-xs text-[var(--lp-ink-soft)]">
-        Perangkat ditandai <strong>Tidak terhubung</strong> bila tidak mengirim tanda
-        hidup lebih dari {data?.batasTidakTerhubungMenit ?? "—"} menit. Batas ini diatur
-        di Pengaturan Bertingkat (<code>sesi.batas_tidak_terhubung_menit</code>).
+        {t("akun.sesiCatatanAwal")} <strong>{t("akun.sesiTidakTerhubung")}</strong>{" "}
+        {t("akun.sesiCatatanTengah", { menit: data?.batasTidakTerhubungMenit ?? "—" })}{" "}
+        (<code>sesi.batas_tidak_terhubung_menit</code>).
       </p>
     </Wrapper>
   );
@@ -323,13 +325,13 @@ function DesktopWrapper({
   children: React.ReactNode;
   jumlah: number;
 }) {
+  const { t } = useBahasa();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Perangkat &amp; Sesi Login</CardTitle>
+        <CardTitle>{t("akun.sesiJudul")}</CardTitle>
         <CardDescription>
-          {jumlah} perangkat dengan sesi aktif. Paksa Logout mencabut token perangkat
-          sehingga tidak dapat memperpanjang sesinya lagi.
+          {t("akun.sesiDeskripsi", { n: jumlah })}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">{children}</CardContent>
@@ -344,10 +346,11 @@ function AndroidWrapper({
   children: React.ReactNode;
   jumlah: number;
 }) {
+  const { t } = useBahasa();
   return (
     <AndroidCompactCard
-      title="Perangkat & Sesi"
-      description={`${jumlah} perangkat aktif.`}
+      title={t("akun.sesiJudulRingkas")}
+      description={t("akun.sesiAktifRingkas", { n: jumlah })}
     >
       <div className="space-y-3">{children}</div>
     </AndroidCompactCard>

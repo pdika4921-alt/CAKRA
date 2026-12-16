@@ -22,6 +22,7 @@ import {
 } from "@/lib/payroll-slip";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { BULAN_PANJANG } from "@/lib/tanggal-id";
+import { useBahasa } from "@/lib/bahasa";
 
 function formatThousands(raw: string): string {
   const digits = String(raw ?? "").replace(/[^\d]/g, "");
@@ -136,6 +137,13 @@ export default function PayrollV2Page() {
   const navigate = useNavigate();
   const { sites, selectedCompanyId, companies, can } = useAuth();
   const qc = useQueryClient();
+  const { t, bahasa, locale } = useBahasa();
+  /* Nama bulan di LAYAR mengikuti bahasa; slip/berkas resmi tetap memakai monthName (Indonesia). */
+  const bulanUi = (m: string | number) => {
+    if (bahasa === "id") return monthName(m);
+    const idx = Math.max(1, Math.min(12, Number(m))) - 1;
+    return new Date(Date.UTC(2000, idx, 1)).toLocaleDateString(locale, { month: "long", timeZone: "UTC" });
+  };
 
   const [bulan, setBulan] = useState(String(new Date().getMonth() + 1));
   const [tahun, setTahun] = useState(String(new Date().getFullYear()));
@@ -201,6 +209,7 @@ export default function PayrollV2Page() {
 
   const periodLabel = (p?: PayrollPeriod | null) => p ? `${monthName(p.bulan)} ${p.tahun}` : `${monthName(bulan)} ${tahun}`;
   const currentPeriodLabel = periodLabel(period);
+  const currentPeriodLabelUi = period ? `${bulanUi(period.bulan)} ${period.tahun}` : `${bulanUi(bulan)} ${tahun}`;
   const periodText = period ? `${String(period.tahun)}/${String(period.bulan).padStart(2, "0")}` : `${tahun}/${String(bulan).padStart(2, "0")}`;
 
   const filteredDetails = useMemo(() => {
@@ -235,8 +244,8 @@ export default function PayrollV2Page() {
   const saveComponentsMutation = useMutation({
     mutationFn: async (payload: { detailId: number; items: Array<{ kode: string; nama: string; tipe: "PENDAPATAN"|"POTONGAN"; jumlah: number; urutan: number }> }) =>
       apiFetch(`/api/payroll/v2/details/${payload.detailId}/components`, { method: "PUT", body: JSON.stringify({ items: payload.items }) }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] }); qc.invalidateQueries({ queryKey: ["payroll-v2-ringkasan"] }); setEditTarget(null); setDownloadState({ tone: "success", message: "Komponen gaji berhasil disimpan." }); },
-    onError: (e: any) => setDownloadState({ tone: "error", message: e?.message || "Gagal menyimpan komponen gaji." }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] }); qc.invalidateQueries({ queryKey: ["payroll-v2-ringkasan"] }); setEditTarget(null); setDownloadState({ tone: "success", message: t("keuangan.pv2.komponenDisimpan") }); },
+    onError: (e: any) => setDownloadState({ tone: "error", message: e?.message || t("keuangan.pv2.gagalSimpanKomponen") }),
   });
   const settingsMutation = useMutation({
     mutationFn: (payload: Partial<PayrollSettings>) => apiFetch("/api/payroll/v2/settings", { method: "PUT", body: JSON.stringify(payload) }),
@@ -299,11 +308,11 @@ export default function PayrollV2Page() {
       const { slip, meta } = buildSlip(detail);
       const filename = payrollSlipFilename(slip, currentPeriodLabel, format);
       const saved = format === "pdf"
-        ? await downloadPdf({ filename, blob: await createPayrollSlipPdf(slip, meta), title: `Slip Gaji ${detail.full_name}` })
-        : await (() => { const csv = payrollSlipCsv(slip, meta); return downloadCsv({ filename, headers: csv.headers, rows: csv.rows, title: `Slip Gaji ${detail.full_name}` }); })();
-      setDownloadState({ tone: "success", message: `${saved.filename} berhasil dibuat (${saved.location}).` });
+        ? await downloadPdf({ filename, blob: await createPayrollSlipPdf(slip, meta), title: t("keuangan.slipGajiNama", { nama: detail.full_name }) })
+        : await (() => { const csv = payrollSlipCsv(slip, meta); return downloadCsv({ filename, headers: csv.headers, rows: csv.rows, title: t("keuangan.slipGajiNama", { nama: detail.full_name }) }); })();
+      setDownloadState({ tone: "success", message: t("keuangan.pv2.berkasDibuat", { nama: saved.filename, lokasi: saved.location }) });
     } catch (error) {
-      setDownloadState({ tone: "error", message: `Gagal mengunduh slip: ${error instanceof Error ? error.message : "terjadi kesalahan"}` });
+      setDownloadState({ tone: "error", message: t("keuangan.pv2.gagalUnduhSlip", { pesan: error instanceof Error ? error.message : t("keuangan.terjadiKesalahan") }) });
     } finally { setDownloadingSlip(null); }
   };
 
@@ -333,9 +342,9 @@ export default function PayrollV2Page() {
       const link = document.createElement("a");
       link.href = url; link.download = `payroll_template_${bulan}_${tahun}.xlsx`; document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      setDownloadState({ tone: "success", message: "Template Excel payroll berhasil diunduh." });
+      setDownloadState({ tone: "success", message: t("keuangan.pv2.templateDiunduh") });
     } catch (error) {
-      setDownloadState({ tone: "error", message: `Gagal mengunduh template: ${error instanceof Error ? error.message : "terjadi kesalahan"}` });
+      setDownloadState({ tone: "error", message: t("keuangan.pv2.gagalUnduhTemplate", { pesan: error instanceof Error ? error.message : t("keuangan.terjadiKesalahan") }) });
     }
   };
 
@@ -347,14 +356,14 @@ export default function PayrollV2Page() {
   const editTotalPotongan = sumItems(editDeductions);
   const editTHP = editTotalPendapatan - editTotalPotongan;
 
-  const statusLabel = period?.status === "PUBLISHED" ? "Terbit" : period?.status === "FINAL" ? "Final (Terkunci)" : "Draft";
+  const statusLabel = period?.status === "PUBLISHED" ? t("keuangan.pv2.statusTerbit") : period?.status === "FINAL" ? t("keuangan.pv2.statusFinal") : t("keuangan.pv2.statusDraft");
 
   /* Angka periode aktif untuk blok ringkasan diambil dari tabel detail yang
      sedang tampil, bukan dari endpoint tren, supaya kartu di atas dan daftar
      karyawan di bawahnya tidak pernah menunjukkan dua angka berbeda. */
   const ringkasanPeriode = useMemo(
     () => ({
-      label: currentPeriodLabel,
+      label: currentPeriodLabelUi,
       statusLabel,
       jumlahKaryawan: metrics.totalKaryawan,
       totalPendapatan: metrics.totalPendapatan,
@@ -362,7 +371,7 @@ export default function PayrollV2Page() {
       totalTHP: metrics.totalTHP,
       jamLembur: metrics.jamLembur,
     }),
-    [currentPeriodLabel, statusLabel, metrics],
+    [currentPeriodLabelUi, statusLabel, metrics],
   );
 
   const printPreview = () => {
@@ -373,6 +382,12 @@ export default function PayrollV2Page() {
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
     return d.toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
+  };
+  const formatDateUi = (value?: string | null) => {
+    if (!value) return "-";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
+    return d.toLocaleDateString(locale, { day: "2-digit", month: "long", year: "numeric" });
   };
 
   const previewSlip = previewTarget ? buildSlip(previewTarget) : null;
@@ -428,20 +443,20 @@ export default function PayrollV2Page() {
       <div className="lp-no-print space-y-4">
         {IS_ANDROID_BUILD ? (
           <div className="lp-payroll-nilai-apk">
-            <section className="lp-set-hero lp-payroll-nilai-hero" aria-label="Penggajian">
+            <section className="lp-set-hero lp-payroll-nilai-hero" aria-label={t("keuangan.pv2.penggajian")}>
               <span className="lp-set-hero-ring" aria-hidden="true" />
               <span className="lp-set-hero-icon" aria-hidden="true">{payrollTab === 'nilai' ? <Settings /> : <Wallet />}</span>
               <div className="lp-set-hero-copy">
-                <small>PENGGAJIAN</small>
-                <strong>{payrollTab === 'nilai' ? 'Pengaturan Nilai' : 'Kelola Payroll'}</strong>
-                <span>{payrollTab === 'nilai' ? 'Atur acuan nominal gaji' : 'Kelola pendapatan, potongan & slip gaji'}</span>
+                <small>{t("keuangan.pv2.penggajianCaps")}</small>
+                <strong>{payrollTab === 'nilai' ? t("keuangan.pv2.pengaturanNilai") : t("keuangan.pv2.kelolaPayroll")}</strong>
+                <span>{payrollTab === 'nilai' ? t("keuangan.pv2.aturAcuan") : t("keuangan.pv2.kelolaSub")}</span>
               </div>
               {payrollTab === 'slip' && <span className="lp-payroll-hero-info" aria-hidden="true">i</span>}
             </section>
-            <nav className="lp-set-tabs lp-payroll-nilai-tabs" aria-label="Menu payroll">
-              {[{id:'slip',label:'Slip Gaji'},{id:'nilai',label:'Pengaturan Nilai'}].map((t) => (
-                <button key={t.id} type="button" className={`lp-set-tab ${payrollTab===t.id ? 'is-active' : ''}`} aria-pressed={payrollTab===t.id} onClick={() => setPayrollTab(t.id as 'slip'|'nilai')}>
-                  <span>{t.label}</span>
+            <nav className="lp-set-tabs lp-payroll-nilai-tabs" aria-label={t("keuangan.pv2.menuPayroll")}>
+              {[{id:'slip',label:t("keuangan.slipGaji")},{id:'nilai',label:t("keuangan.pv2.pengaturanNilai")}].map((tab) => (
+                <button key={tab.id} type="button" className={`lp-set-tab ${payrollTab===tab.id ? 'is-active' : ''}`} aria-pressed={payrollTab===tab.id} onClick={() => setPayrollTab(tab.id as 'slip'|'nilai')}>
+                  <span>{tab.label}</span>
                 </button>
               ))}
             </nav>
@@ -449,15 +464,15 @@ export default function PayrollV2Page() {
         ) : (
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">Dashboard Payroll</h1>
-              <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">Input pendapatan & potongan, lalu cetak slip gaji per karyawan.</p>
+              <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">{t("keuangan.pv2.dashboardPayroll")}</h1>
+              <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">{t("keuangan.pv2.dashboardSub")}</p>
             </div>
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-1 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1">
-                <button type="button" onClick={() => setPayrollTab('slip')} className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${payrollTab==='slip' ? 'bg-[var(--lp-navy)] text-[var(--lp-surface)]' : 'text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]'}`}>Slip Gaji</button>
-                <button type="button" onClick={() => setPayrollTab('nilai')} className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${payrollTab==='nilai' ? 'bg-[var(--lp-navy)] text-[var(--lp-surface)]' : 'text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]'}`}>Pengaturan Nilai</button>
+                <button type="button" onClick={() => setPayrollTab('slip')} className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${payrollTab==='slip' ? 'bg-[var(--lp-navy)] text-[var(--lp-surface)]' : 'text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]'}`}>{t("keuangan.slipGaji")}</button>
+                <button type="button" onClick={() => setPayrollTab('nilai')} className={`rounded-md px-3 py-1.5 text-sm font-medium cursor-pointer ${payrollTab==='nilai' ? 'bg-[var(--lp-navy)] text-[var(--lp-surface)]' : 'text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]'}`}>{t("keuangan.pv2.pengaturanNilai")}</button>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings className="mr-1 h-4 w-4" />Acuan Nominal</Button>
+              <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings className="mr-1 h-4 w-4" />{t("keuangan.pv2.acuanNominal")}</Button>
             </div>
           </div>
         )}
@@ -467,8 +482,8 @@ export default function PayrollV2Page() {
         )}
         {(settingsError || periodsError || detailsError) && (
           <div role="alert" className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-alert-soft,#fee2e2)] px-3 py-2 text-xs text-[var(--lp-alert-ink)]">
-            <p className="font-semibold">Data payroll gagal dimuat</p>
-            <p className="mt-0.5">{(settingsErrorObj as Error | null)?.message || "Periksa koneksi/API payroll."}</p>
+            <p className="font-semibold">{t("keuangan.pv2.gagalMuat")}</p>
+            <p className="mt-0.5">{(settingsErrorObj as Error | null)?.message || t("keuangan.pv2.periksaKoneksi")}</p>
           </div>
         )}
 
@@ -479,8 +494,8 @@ export default function PayrollV2Page() {
             ) : (
               <Card>
                 <CardHeader className="p-4 pb-2">
-                  <CardTitle className="text-sm font-semibold">Pengaturan Nilai Payroll</CardTitle>
-                  <CardDescription>Atur acuan nominal, rumus, dan nilai gaji per PT/lokasi. Tampilan mengikuti gaya pengaturan.</CardDescription>
+                  <CardTitle className="text-sm font-semibold">{t("keuangan.pv2.pengaturanNilaiPayroll")}</CardTitle>
+                  <CardDescription>{t("keuangan.pv2.pengaturanNilaiDesc")}</CardDescription>
                 </CardHeader>
                 <CardContent className="p-4 pt-0">
                   <TieredSettingsPanel onlyGroups={["Payroll"]} />
@@ -492,30 +507,30 @@ export default function PayrollV2Page() {
           <div className="lp-payroll-slip-apk">
             <div className="lp-pay-sum-grid">
               <div className="lp-pay-sum-card">
-                <div className="lp-pay-sum-top"><span className="lp-pay-sum-ico is-maroon"><Users /></span><span className="lp-pay-sum-label">Total Karyawan</span></div>
+                <div className="lp-pay-sum-top"><span className="lp-pay-sum-ico is-maroon"><Users /></span><span className="lp-pay-sum-label">{t("keuangan.pv2.totalKaryawan")}</span></div>
                 <div className="lp-pay-sum-value">{metrics.totalKaryawan}</div>
-                <div className="lp-pay-sum-sub">Periode aktif</div>
+                <div className="lp-pay-sum-sub">{t("keuangan.pv2.periodeAktif")}</div>
               </div>
               <div className="lp-pay-sum-card">
-                <div className="lp-pay-sum-top"><span className="lp-pay-sum-ico is-green"><Wallet /></span><span className="lp-pay-sum-label">Total Pendapatan</span></div>
+                <div className="lp-pay-sum-top"><span className="lp-pay-sum-ico is-green"><Wallet /></span><span className="lp-pay-sum-label">{t("keuangan.totalPendapatan")}</span></div>
                 <div className="lp-pay-sum-value is-green">{formatRupiah(metrics.totalPendapatan)}</div>
-                <div className="lp-pay-sum-sub">Akumulasi gaji kotor</div>
+                <div className="lp-pay-sum-sub">{t("keuangan.pv2.akumulasiKotor")}</div>
               </div>
               <div className="lp-pay-sum-card">
-                <div className="lp-pay-sum-top"><span className="lp-pay-sum-ico is-amber"><ShieldAlert /></span><span className="lp-pay-sum-label">Total Potongan</span></div>
+                <div className="lp-pay-sum-top"><span className="lp-pay-sum-ico is-amber"><ShieldAlert /></span><span className="lp-pay-sum-label">{t("keuangan.totalPotongan")}</span></div>
                 <div className="lp-pay-sum-value is-red">{formatRupiah(metrics.totalPotongan)}</div>
-                <div className="lp-pay-sum-sub">Akumulasi potongan</div>
+                <div className="lp-pay-sum-sub">{t("keuangan.pv2.akumulasiPotongan")}</div>
               </div>
               <div className="lp-pay-sum-card is-highlight">
-                <div className="lp-pay-sum-top"><span className="lp-pay-sum-ico is-maroon"><Calculator /></span><span className="lp-pay-sum-label">Total Gaji Bersih (THP)</span></div>
+                <div className="lp-pay-sum-top"><span className="lp-pay-sum-ico is-maroon"><Calculator /></span><span className="lp-pay-sum-label">{t("keuangan.pv2.totalBersihThp")}</span></div>
                 <div className="lp-pay-sum-value is-maroon">{formatRupiah(metrics.totalTHP)}</div>
-                <div className="lp-pay-sum-sub">Pendapatan - Potongan</div>
+                <div className="lp-pay-sum-sub">{t("keuangan.pv2.pendapatanMinusPotongan")}</div>
               </div>
             </div>
 
             <div className="lp-pay-status-pill">
               <Lock className="lp-pay-status-lock" aria-hidden="true" />
-              <span><b>Status Payroll:</b> {statusLabel} <span className="lp-pay-status-dot">•</span> {periodText}</span>
+              <span><b>{t("keuangan.pv2.statusPayroll")}</b> {statusLabel} <span className="lp-pay-status-dot">•</span> {periodText}</span>
             </div>
 
             <PayrollRingkasan
@@ -530,16 +545,16 @@ export default function PayrollV2Page() {
               <div className="lp-pay-filter-head">
                 <span className="lp-pay-filter-head-ico"><Filter /></span>
                 <div>
-                  <h3 className="lp-pay-filter-title">Filter &amp; Periode Payroll</h3>
-                  <p className="lp-pay-filter-sub">Atur &amp; cari data karyawan dengan cepat</p>
+                  <h3 className="lp-pay-filter-title">{t("keuangan.pv2.filterPeriode")}</h3>
+                  <p className="lp-pay-filter-sub">{t("keuangan.pv2.filterSubApk")}</p>
                 </div>
               </div>
 
               <div className="lp-pay-field">
-                <label className="lp-pay-label"><Building2 /> Perusahaan (PT)</label>
+                <label className="lp-pay-label"><Building2 /> {t("keuangan.pv2.perusahaanPt")}</label>
                 <div className="lp-pay-select-wrap">
                   <select className="lp-pay-select" value={String(selectedCompanyId || "")} disabled>
-                    <option value={String(selectedCompanyId || "")}>{selectedCompany?.name || companyProfile?.name || "Perusahaan aktif"}</option>
+                    <option value={String(selectedCompanyId || "")}>{selectedCompany?.name || companyProfile?.name || t("keuangan.pv2.perusahaanAktif")}</option>
                   </select>
                   <span className="lp-pay-caret">▾</span>
                 </div>
@@ -547,20 +562,20 @@ export default function PayrollV2Page() {
 
               <div className="lp-pay-row2">
                 <div className="lp-pay-field">
-                  <label className="lp-pay-label"><Calendar /> Periode Gaji</label>
+                  <label className="lp-pay-label"><Calendar /> {t("keuangan.pv2.periodeGaji")}</label>
                   <div className="lp-pay-select-wrap">
                     <select className="lp-pay-select" value={selectedPeriodId ? String(selectedPeriodId) : ""} onChange={(e) => setSelectedPeriodId(e.target.value ? Number(e.target.value) : null)}>
-                      <option value="">Pilih periode</option>
-                      {periods.map((p) => <option key={p.id} value={p.id}>{monthName(p.bulan)} {p.tahun} • {p.status}</option>)}
+                      <option value="">{t("keuangan.pv2.pilihPeriode")}</option>
+                      {periods.map((p) => <option key={p.id} value={p.id}>{bulanUi(p.bulan)} {p.tahun} • {p.status}</option>)}
                     </select>
                     <span className="lp-pay-caret">▾</span>
                   </div>
                 </div>
                 <div className="lp-pay-field">
-                  <label className="lp-pay-label"><MapPin /> Lokasi / Site</label>
+                  <label className="lp-pay-label"><MapPin /> {t("keuangan.pv2.lokasiSite")}</label>
                   <div className="lp-pay-select-wrap">
                     <select className="lp-pay-select" value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-                      <option value="">Semua Site</option>
+                      <option value="">{t("keuangan.pv2.semuaSiteApk")}</option>
                       {siteList.map((s: any) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
                     </select>
                     <span className="lp-pay-caret">▾</span>
@@ -569,41 +584,41 @@ export default function PayrollV2Page() {
               </div>
 
               <div className="lp-pay-field">
-                <label className="lp-pay-label"><Search /> Cari Karyawan</label>
+                <label className="lp-pay-label"><Search /> {t("keuangan.pv2.cariKaryawan")}</label>
                 <div className="lp-pay-search">
                   <Search className="lp-pay-search-ico" />
-                  <input className="lp-pay-search-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari nama atau NIK..." />
+                  <input className="lp-pay-search-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("keuangan.pv2.cariNamaNikPh")} />
                 </div>
               </div>
 
               <div className="lp-pay-actions-row">
                 <button type="button" className="lp-pay-btn-primary" onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>
-                  <Calculator /> <span>{generateMutation.isPending ? "Menghitung..." : "Hitung Periode"}</span>
+                  <Calculator /> <span>{generateMutation.isPending ? t("keuangan.menghitung") : t("keuangan.pv2.hitungPeriode")}</span>
                 </button>
                 <button type="button" className="lp-pay-btn-outline" onClick={() => finalizeMutation.mutate()} disabled={!selectedPeriodId || period?.status !== "DRAFT" || finalizeMutation.isPending}>
-                  <Lock /> <span>Finalisasi &amp; Kunci</span>
+                  <Lock /> <span>{t("keuangan.pv2.finalisasiKunci")}</span>
                 </button>
               </div>
               <div className="lp-pay-actions-row is-secondary">
                 <button type="button" className="lp-pay-btn-soft" onClick={() => publishMutation.mutate()} disabled={!selectedPeriodId || period?.status !== "FINAL" || publishMutation.isPending}>
-                  <Send /> <span>Terbitkan Slip</span>
+                  <Send /> <span>{t("keuangan.pv2.terbitkanSlip")}</span>
                 </button>
                 <button type="button" className="lp-pay-btn-soft" onClick={downloadPayrollTemplate}>
-                  <FileSpreadsheet /> <span>Template Excel</span>
+                  <FileSpreadsheet /> <span>{t("keuangan.pv2.templateExcel")}</span>
                 </button>
               </div>
             </section>
 
             <section className="lp-pay-list">
               <div className="lp-pay-list-head">
-                <h3 className="lp-pay-list-title">Daftar Payroll Karyawan</h3>
-                <span className="lp-pay-list-badge">{filteredDetails.length} karyawan • {periodText}</span>
+                <h3 className="lp-pay-list-title">{t("keuangan.pv2.daftarPayroll")}</h3>
+                <span className="lp-pay-list-badge">{t("keuangan.pv2.jumlahKaryawan", { n: filteredDetails.length })} • {periodText}</span>
               </div>
 
               {!selectedPeriodId ? (
-                <div className="lp-pay-empty">Belum ada periode dipilih.</div>
+                <div className="lp-pay-empty">{t("keuangan.pv2.belumPilihPeriode")}</div>
               ) : filteredDetails.length === 0 ? (
-                <div className="lp-pay-empty">Tidak ada data karyawan untuk filter ini.</div>
+                <div className="lp-pay-empty">{t("keuangan.pv2.tidakAdaData")}</div>
               ) : (
                 <div className="lp-pay-emp-list">
                   {filteredDetails.map((d) => {
@@ -613,10 +628,10 @@ export default function PayrollV2Page() {
                         <span className="lp-pay-emp-avatar">{inits}</span>
                         <div className="lp-pay-emp-main">
                           <div className="lp-pay-emp-name">{d.full_name}</div>
-                          <div className="lp-pay-emp-meta">{d.nik || "-"} • {d.jabatan || "Karyawan"}</div>
+                          <div className="lp-pay-emp-meta">{d.nik || "-"} • {d.jabatan || t("keuangan.karyawan")}</div>
                         </div>
                         <div className="lp-pay-emp-side">
-                          <div className="lp-pay-emp-att">{d.total_hadir} hari • Lembur {n(d.total_jam_lembur)} jam</div>
+                          <div className="lp-pay-emp-att">{t("keuangan.pv2.hariLemburJam", { hari: d.total_hadir, jam: n(d.total_jam_lembur) })}</div>
                           <div className="lp-pay-emp-amount">{formatRupiah(thpOf(d))}</div>
                         </div>
                       </button>
@@ -637,46 +652,46 @@ export default function PayrollV2Page() {
         {/* Filter + Generate */}
         <Card>
           <CardHeader className="p-4 pb-2">
-            <CardTitle className="text-sm font-semibold">Filter & Periode Payroll</CardTitle>
-            <CardDescription>Pilih PT/perusahaan, periode, dan cari karyawan.</CardDescription>
+            <CardTitle className="text-sm font-semibold">{t("keuangan.pv2.filterPeriode")}</CardTitle>
+            <CardDescription>{t("keuangan.pv2.filterDesc")}</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 p-4 pt-0 md:grid-cols-5">
             <div className="md:col-span-1">
-              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">Perusahaan (PT)</label>
-              <div className="rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface-muted,#f8fafc)] px-3 py-2 text-sm">{selectedCompany?.name || companyProfile?.name || "Perusahaan aktif"}</div>
+              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.perusahaanPt")}</label>
+              <div className="rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface-muted,#f8fafc)] px-3 py-2 text-sm">{selectedCompany?.name || companyProfile?.name || t("keuangan.pv2.perusahaanAktif")}</div>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">Periode Gaji</label>
+              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.periodeGaji")}</label>
               <Select value={selectedPeriodId ? String(selectedPeriodId) : ""} onChange={(e) => setSelectedPeriodId(e.target.value ? Number(e.target.value) : null)}>
-                <option value="">-- Pilih periode --</option>
-                {periods.map((p) => <option key={p.id} value={p.id}>{monthName(p.bulan)} {p.tahun} · {p.status}</option>)}
+                <option value="">{t("keuangan.pv2.pilihPeriodeDash")}</option>
+                {periods.map((p) => <option key={p.id} value={p.id}>{bulanUi(p.bulan)} {p.tahun} · {p.status}</option>)}
               </Select>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">Cari Nama / NIK</label>
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nama atau NIK..." />
+              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.cariNamaNik")}</label>
+              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("keuangan.pv2.namaNikPh")} />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">Bulan / Tahun (generate)</label>
+              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.bulanTahunGenerate")}</label>
               <div className="flex gap-2">
                 <Select value={bulan} onChange={(e) => setBulan(e.target.value)}>
-                  {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
+                  {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((m) => <option key={m} value={m}>{bulanUi(m)}</option>)}
                 </Select>
                 <Input value={tahun} onChange={(e) => setTahun(e.target.value)} className="w-24" />
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">Lokasi/Site</label>
+              <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.lokasiSiteDash")}</label>
               <Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-                <option value="">Semua site</option>
+                <option value="">{t("keuangan.pv2.semuaSite")}</option>
                 {siteList.map((s: any) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
               </Select>
             </div>
             <div className="md:col-span-5 flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>{generateMutation.isPending ? "Menghitung..." : "Generate / Hitung Periode"}</Button>
-              <Button size="sm" variant="outline" onClick={() => finalizeMutation.mutate()} disabled={!selectedPeriodId || period?.status !== "DRAFT" || finalizeMutation.isPending}>Finalisasi & Kunci</Button>
-              <Button size="sm" variant="outline" onClick={() => publishMutation.mutate()} disabled={!selectedPeriodId || period?.status !== "FINAL" || publishMutation.isPending}>Terbitkan Slip</Button>
-              <Button size="sm" variant="ghost" onClick={downloadPayrollTemplate}><Download className="mr-1 h-4 w-4" />Template Excel</Button>
+              <Button size="sm" onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending}>{generateMutation.isPending ? t("keuangan.menghitung") : t("keuangan.pv2.generateHitung")}</Button>
+              <Button size="sm" variant="outline" onClick={() => finalizeMutation.mutate()} disabled={!selectedPeriodId || period?.status !== "DRAFT" || finalizeMutation.isPending}>{t("keuangan.pv2.finalisasiKunci")}</Button>
+              <Button size="sm" variant="outline" onClick={() => publishMutation.mutate()} disabled={!selectedPeriodId || period?.status !== "FINAL" || publishMutation.isPending}>{t("keuangan.pv2.terbitkanSlip")}</Button>
+              <Button size="sm" variant="ghost" onClick={downloadPayrollTemplate}><Download className="mr-1 h-4 w-4" />{t("keuangan.pv2.templateExcel")}</Button>
             </div>
           </CardContent>
         </Card>
@@ -684,27 +699,27 @@ export default function PayrollV2Page() {
         {/* Tabel payroll */}
         <Card>
           <CardHeader className="p-4 pb-2">
-            <CardTitle className="text-sm font-semibold">Daftar Payroll Karyawan</CardTitle>
-            <CardDescription>{period ? `${currentPeriodLabel} · Status: ${period.status} · ${filteredDetails.length} karyawan` : "Pilih/generate periode untuk menampilkan data."}</CardDescription>
+            <CardTitle className="text-sm font-semibold">{t("keuangan.pv2.daftarPayroll")}</CardTitle>
+            <CardDescription>{period ? t("keuangan.pv2.ringkasPeriode", { periode: currentPeriodLabelUi, status: period.status, n: filteredDetails.length }) : t("keuangan.pv2.pilihGenerate")}</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
             {!selectedPeriodId ? (
-              <div className="p-6 text-sm text-[var(--lp-ink-soft)]">Belum ada periode dipilih.</div>
+              <div className="p-6 text-sm text-[var(--lp-ink-soft)]">{t("keuangan.pv2.belumPilihPeriode")}</div>
             ) : filteredDetails.length === 0 ? (
-              <div className="p-6 text-sm text-[var(--lp-ink-soft)]">Tidak ada data karyawan untuk filter ini.</div>
+              <div className="p-6 text-sm text-[var(--lp-ink-soft)]">{t("keuangan.pv2.tidakAdaData")}</div>
             ) : (
               <div className="overflow-auto">
                 <table className="w-full min-w-[980px] text-sm">
                   <thead className="bg-[var(--lp-surface-muted,#f8fafc)] text-left text-[11px] uppercase tracking-wide text-[var(--lp-ink-soft)]">
                     <tr>
-                      <th className="px-3 py-2">Karyawan</th>
-                      <th className="px-3 py-2">NIK / Jabatan</th>
-                      <th className="px-3 py-2">Hadir</th>
-                      <th className="px-3 py-2 text-right">Pendapatan</th>
-                      <th className="px-3 py-2 text-right">Potongan</th>
-                      <th className="px-3 py-2 text-right">Gaji Bersih (THP)</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2">Aksi</th>
+                      <th className="px-3 py-2">{t("keuangan.karyawan")}</th>
+                      <th className="px-3 py-2">{t("keuangan.pv2.nikJabatan")}</th>
+                      <th className="px-3 py-2">{t("keuangan.pv2.hadir")}</th>
+                      <th className="px-3 py-2 text-right">{t("keuangan.pendapatan")}</th>
+                      <th className="px-3 py-2 text-right">{t("keuangan.potongan")}</th>
+                      <th className="px-3 py-2 text-right">{t("keuangan.pv2.gajiBersihThp")}</th>
+                      <th className="px-3 py-2">{t("keuangan.status")}</th>
+                      <th className="px-3 py-2">{t("keuangan.aksi")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -712,15 +727,15 @@ export default function PayrollV2Page() {
                       <tr key={d.id} className="border-t border-[var(--lp-line)] align-top">
                         <td className="px-3 py-2 font-medium text-[var(--lp-ink)]">{d.full_name}<div className="text-[11px] font-normal text-[var(--lp-ink-soft)]">{d.lokasi_tugas || "-"}</div></td>
                         <td className="px-3 py-2 text-[var(--lp-ink-soft)]"><div>{d.nik || "-"}</div><div className="text-[11px]">{d.jabatan || "-"}</div></td>
-                        <td className="px-3 py-2">{d.total_hadir} hari<div className="text-[11px] text-[var(--lp-ink-soft)]">Lembur {n(d.total_jam_lembur)} jam</div></td>
+                        <td className="px-3 py-2">{t("keuangan.pv2.nHari", { n: d.total_hadir })}<div className="text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.lemburJam", { n: n(d.total_jam_lembur) })}</div></td>
                         <td className="px-3 py-2 text-right text-green-700">{formatRupiah(pendapatanOf(d))}</td>
                         <td className="px-3 py-2 text-right text-red-700">{formatRupiah(potonganOf(d))}</td>
                         <td className="px-3 py-2 text-right font-semibold text-[var(--lp-brand)]">{formatRupiah(thpOf(d))}</td>
                         <td className="px-3 py-2"><span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${period?.status === "PUBLISHED" ? "bg-green-100 text-green-800" : period?.status === "FINAL" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}`}>{period?.status || "DRAFT"}</span></td>
                         <td className="px-3 py-2">
                           <div className="flex flex-wrap gap-1.5">
-                            <Button size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => openEdit(d)} disabled={period?.status !== "DRAFT" || !can("payroll.manage")}><Pencil className="mr-1 h-3.5 w-3.5" />Input / Edit</Button>
-                            <Button size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => setPreviewTarget(d)}><Eye className="mr-1 h-3.5 w-3.5" />Preview & Print</Button>
+                            <Button size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => openEdit(d)} disabled={period?.status !== "DRAFT" || !can("payroll.manage")}><Pencil className="mr-1 h-3.5 w-3.5" />{t("keuangan.pv2.inputEdit")}</Button>
+                            <Button size="sm" variant="outline" className="h-8 px-2 text-xs" onClick={() => setPreviewTarget(d)}><Eye className="mr-1 h-3.5 w-3.5" />{t("keuangan.pv2.previewPrint")}</Button>
                             <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => void exportSlip(d, "pdf")} disabled={downloadingSlip === `${d.id}-pdf`}><Download className="mr-1 h-3.5 w-3.5" />PDF</Button>
                           </div>
                         </td>
@@ -736,69 +751,69 @@ export default function PayrollV2Page() {
       </div>
 
       {/* Dialog edit komponen */}
-      <Dialog open={!!editTarget} onOpenChange={(v) => { if (!v) setEditTarget(null); }} title={`Input / Edit Komponen Gaji${editTarget ? ` - ${editTarget.full_name}` : ""}`} description="Isi nominal pendapatan dan potongan. Total dihitung otomatis.">
+      <Dialog open={!!editTarget} onOpenChange={(v) => { if (!v) setEditTarget(null); }} title={`${t("keuangan.pv2.editKomponenJudul")}${editTarget ? ` - ${editTarget.full_name}` : ""}`} description={t("keuangan.pv2.editKomponenDesc")}>
         {editTarget && (
           <div className="space-y-4">
             <div className="grid gap-3 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface-muted,#f8fafc)] p-3 text-sm md:grid-cols-2">
               <div>
-                <p className="text-[11px] text-[var(--lp-ink-soft)]">Biodata Karyawan (dari master PT)</p>
+                <p className="text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.biodata")}</p>
                 <p className="font-semibold text-[var(--lp-ink)]">{editTarget.full_name}</p>
-                <p className="text-xs text-[var(--lp-ink-soft)]">NIK: {editTarget.nik || "-"} · {editTarget.jabatan || "-"}</p>
-                <p className="text-xs text-[var(--lp-ink-soft)]">Tgl mulai kerja: {formatDateId(editTarget.join_date)}</p>
-                <p className="text-xs text-[var(--lp-ink-soft)]">Gaji pokok default: {formatRupiah(editTarget.gaji_pokok)}</p>
+                <p className="text-xs text-[var(--lp-ink-soft)]">{t("keuangan.pv2.nikLabel")} {editTarget.nik || "-"} · {editTarget.jabatan || "-"}</p>
+                <p className="text-xs text-[var(--lp-ink-soft)]">{t("keuangan.pv2.tglMulaiKerja")} {formatDateUi(editTarget.join_date)}</p>
+                <p className="text-xs text-[var(--lp-ink-soft)]">{t("keuangan.pv2.gajiPokokDefault")} {formatRupiah(editTarget.gaji_pokok)}</p>
               </div>
               <div>
-                <p className="text-[11px] text-[var(--lp-ink-soft)]">Rangkuman Kehadiran (referensi)</p>
+                <p className="text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.rangkumanKehadiran")}</p>
                 <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-[var(--lp-ink-soft)]">
-                  <span>Hadir: <b className="text-[var(--lp-ink)]">{n(editTarget.total_hadir)} hari</b></span>
-                  <span>Terlambat: <b className="text-[var(--lp-ink)]">{n(editTarget.kali_terlambat)} kali</b></span>
-                  <span>Tidak hadir: <b className="text-[var(--lp-ink)]">{n(editTarget.hari_tidak_hadir)} hari</b></span>
-                  <span>Pulang cepat: <b className="text-[var(--lp-ink)]">{n(editTarget.kali_pulang_cepat)} kali</b></span>
-                  <span>Cuti/Izin/Sakit: <b className="text-[var(--lp-ink)]">{n(editTarget.hari_cuti)}/{n(editTarget.hari_izin)}/{n(editTarget.hari_sakit)}</b></span>
-                  <span>Lembur: <b className="text-[var(--lp-ink)]">{n(editTarget.total_jam_lembur)} jam</b></span>
+                  <span>{t("keuangan.pv2.hadirLabel")} <b className="text-[var(--lp-ink)]">{t("keuangan.pv2.nHari", { n: n(editTarget.total_hadir) })}</b></span>
+                  <span>{t("keuangan.pv2.terlambatLabel")} <b className="text-[var(--lp-ink)]">{t("keuangan.pv2.nKali", { n: n(editTarget.kali_terlambat) })}</b></span>
+                  <span>{t("keuangan.pv2.tidakHadirLabel")} <b className="text-[var(--lp-ink)]">{t("keuangan.pv2.nHari", { n: n(editTarget.hari_tidak_hadir) })}</b></span>
+                  <span>{t("keuangan.pv2.pulangCepatLabel")} <b className="text-[var(--lp-ink)]">{t("keuangan.pv2.nKali", { n: n(editTarget.kali_pulang_cepat) })}</b></span>
+                  <span>{t("keuangan.pv2.cutiIzinSakitLabel")} <b className="text-[var(--lp-ink)]">{n(editTarget.hari_cuti)}/{n(editTarget.hari_izin)}/{n(editTarget.hari_sakit)}</b></span>
+                  <span>{t("keuangan.pv2.lemburLabel")} <b className="text-[var(--lp-ink)]">{t("keuangan.pv2.nJam", { n: n(editTarget.total_jam_lembur) })}</b></span>
                 </div>
               </div>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="rounded-lg border border-green-200 bg-green-50/40 p-3">
-                <div className="mb-2 flex items-center justify-between"><h4 className="text-sm font-semibold text-green-800">Pendapatan</h4><Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setEditEarnings((arr) => [...arr, { id: uid(), nama: "", tipe: "PENDAPATAN", jumlah: "0" }])}>+ Tambah item</Button></div>
+                <div className="mb-2 flex items-center justify-between"><h4 className="text-sm font-semibold text-green-800">{t("keuangan.pendapatan")}</h4><Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setEditEarnings((arr) => [...arr, { id: uid(), nama: "", tipe: "PENDAPATAN", jumlah: "0" }])}>{t("keuangan.pv2.tambahItem")}</Button></div>
                 <div className="space-y-2">
                   {editEarnings.map((it, idx) => (
                     <div key={it.id} className="grid grid-cols-[1fr_140px_32px] items-center gap-2">
-                      <Input value={it.nama} disabled={it.locked} onChange={(e) => setEditEarnings((arr) => arr.map((x) => x.id === it.id ? { ...x, nama: e.target.value } : x))} placeholder="Nama pendapatan" className="h-9" />
+                      <Input value={it.nama} disabled={it.locked} onChange={(e) => setEditEarnings((arr) => arr.map((x) => x.id === it.id ? { ...x, nama: e.target.value } : x))} placeholder={t("keuangan.pv2.namaPendapatanPh")} className="h-9" />
                       <RupiahInput value={it.jumlah} onChange={(raw) => setEditEarnings((arr) => arr.map((x) => x.id === it.id ? { ...x, jumlah: raw } : x))} className="h-9" />
-                      <button type="button" className="text-xs text-red-600 disabled:opacity-30" disabled={it.locked} onClick={() => setEditEarnings((arr) => arr.filter((x) => x.id !== it.id))} aria-label="Hapus">✕</button>
+                      <button type="button" className="text-xs text-red-600 disabled:opacity-30" disabled={it.locked} onClick={() => setEditEarnings((arr) => arr.filter((x) => x.id !== it.id))} aria-label={t("keuangan.hapus")}>✕</button>
                     </div>
                   ))}
                 </div>
-                <div className="mt-3 flex items-center justify-between border-t border-green-200 pt-2 text-sm font-semibold text-green-800"><span>Total Pendapatan</span><span>{formatRupiah(editTotalPendapatan)}</span></div>
+                <div className="mt-3 flex items-center justify-between border-t border-green-200 pt-2 text-sm font-semibold text-green-800"><span>{t("keuangan.totalPendapatan")}</span><span>{formatRupiah(editTotalPendapatan)}</span></div>
               </div>
 
               <div className="rounded-lg border border-red-200 bg-red-50/40 p-3">
-                <div className="mb-2 flex items-center justify-between"><h4 className="text-sm font-semibold text-red-800">Potongan</h4><Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setEditDeductions((arr) => [...arr, { id: uid(), nama: "", tipe: "POTONGAN", jumlah: "0" }])}>+ Tambah item</Button></div>
+                <div className="mb-2 flex items-center justify-between"><h4 className="text-sm font-semibold text-red-800">{t("keuangan.potongan")}</h4><Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setEditDeductions((arr) => [...arr, { id: uid(), nama: "", tipe: "POTONGAN", jumlah: "0" }])}>{t("keuangan.pv2.tambahItem")}</Button></div>
                 <div className="space-y-2">
                   {editDeductions.map((it) => (
                     <div key={it.id} className="grid grid-cols-[1fr_140px_32px] items-center gap-2">
-                      <Input value={it.nama} disabled={it.locked} onChange={(e) => setEditDeductions((arr) => arr.map((x) => x.id === it.id ? { ...x, nama: e.target.value } : x))} placeholder="Nama potongan" className="h-9" />
+                      <Input value={it.nama} disabled={it.locked} onChange={(e) => setEditDeductions((arr) => arr.map((x) => x.id === it.id ? { ...x, nama: e.target.value } : x))} placeholder={t("keuangan.pv2.namaPotonganPh")} className="h-9" />
                       <RupiahInput value={it.jumlah} onChange={(raw) => setEditDeductions((arr) => arr.map((x) => x.id === it.id ? { ...x, jumlah: raw } : x))} className="h-9" />
-                      <button type="button" className="text-xs text-red-600 disabled:opacity-30" disabled={it.locked} onClick={() => setEditDeductions((arr) => arr.filter((x) => x.id !== it.id))} aria-label="Hapus">✕</button>
+                      <button type="button" className="text-xs text-red-600 disabled:opacity-30" disabled={it.locked} onClick={() => setEditDeductions((arr) => arr.filter((x) => x.id !== it.id))} aria-label={t("keuangan.hapus")}>✕</button>
                     </div>
                   ))}
                 </div>
-                <div className="mt-3 flex items-center justify-between border-t border-red-200 pt-2 text-sm font-semibold text-red-800"><span>Total Potongan</span><span>{formatRupiah(editTotalPotongan)}</span></div>
+                <div className="mt-3 flex items-center justify-between border-t border-red-200 pt-2 text-sm font-semibold text-red-800"><span>{t("keuangan.totalPotongan")}</span><span>{formatRupiah(editTotalPotongan)}</span></div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--lp-line)] bg-white p-3">
               <div>
-                <p className="text-xs text-[var(--lp-ink-soft)]">Gaji Bersih (Take Home Pay)</p>
+                <p className="text-xs text-[var(--lp-ink-soft)]">{t("keuangan.pv2.gajiBersihTakeHome")}</p>
                 <p className={`text-xl font-bold ${editTHP < 0 ? "text-red-700" : "text-[var(--lp-brand)]"}`}>{formatRupiah(editTHP)}</p>
-                {editTHP < 0 && <p className="text-[11px] text-red-700">Total potongan melebihi pendapatan. Periksa kembali nominal.</p>}
+                {editTHP < 0 && <p className="text-[11px] text-red-700">{t("keuangan.pv2.potonganMelebihi")}</p>}
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setEditTarget(null)}>Batal</Button>
-                <Button onClick={saveEdit} disabled={saveComponentsMutation.isPending || editTHP < 0}>{saveComponentsMutation.isPending ? "Menyimpan..." : "Simpan Komponen Gaji"}</Button>
+                <Button variant="outline" onClick={() => setEditTarget(null)}>{t("keuangan.batal")}</Button>
+                <Button onClick={saveEdit} disabled={saveComponentsMutation.isPending || editTHP < 0}>{saveComponentsMutation.isPending ? t("keuangan.menyimpan") : t("keuangan.pv2.simpanKomponen")}</Button>
               </div>
             </div>
           </div>
@@ -806,13 +821,13 @@ export default function PayrollV2Page() {
       </Dialog>
 
       {/* Preview / Print Slip */}
-      <Dialog open={!!previewTarget} onOpenChange={(v) => { if (!v) setPreviewTarget(null); }} title={`Preview & Print Slip Gaji${previewTarget ? ` - ${previewTarget.full_name}` : ""}`} maxWidthClass="max-w-6xl">
+      <Dialog open={!!previewTarget} onOpenChange={(v) => { if (!v) setPreviewTarget(null); }} title={`${t("keuangan.pv2.previewSlipJudul")}${previewTarget ? ` - ${previewTarget.full_name}` : ""}`} maxWidthClass="max-w-6xl">
         {previewSlip && previewTarget && (
           <div className="space-y-3">
             <div className="lp-no-print flex flex-wrap gap-2">
-              <Button size="sm" onClick={printPreview}><Printer className="mr-1 h-4 w-4" />Cetak Slip Gaji</Button>
-              <Button size="sm" variant="outline" onClick={() => void exportSlip(previewTarget, "pdf")} disabled={downloadingSlip === `${previewTarget.id}-pdf`}><Download className="mr-1 h-4 w-4" />Download PDF</Button>
-              <Button size="sm" variant="ghost" onClick={() => void exportSlip(previewTarget, "csv")} disabled={downloadingSlip === `${previewTarget.id}-csv`}>Download CSV</Button>
+              <Button size="sm" onClick={printPreview}><Printer className="mr-1 h-4 w-4" />{t("keuangan.pv2.cetakSlip")}</Button>
+              <Button size="sm" variant="outline" onClick={() => void exportSlip(previewTarget, "pdf")} disabled={downloadingSlip === `${previewTarget.id}-pdf`}><Download className="mr-1 h-4 w-4" />{t("keuangan.pv2.downloadPdf")}</Button>
+              <Button size="sm" variant="ghost" onClick={() => void exportSlip(previewTarget, "csv")} disabled={downloadingSlip === `${previewTarget.id}-csv`}>{t("keuangan.pv2.downloadCsv")}</Button>
             </div>
 
             <div className="lp-slip-print-area">
@@ -820,7 +835,7 @@ export default function PayrollV2Page() {
                 <div className="lp-slip-header">
                   <div style={{display:'flex', gap:14, alignItems:'flex-start'}}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img className="lp-slip-logo" src={previewSlip.meta.companyLogoUrl || companyProfile?.logo_url || "/gambar/logo111.png"} alt="Logo perusahaan" onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} />
+                    <img className="lp-slip-logo" src={previewSlip.meta.companyLogoUrl || companyProfile?.logo_url || "/gambar/logo111.png"} alt={t("keuangan.pv2.logoPerusahaan")} onError={(e)=>{ (e.currentTarget as HTMLImageElement).style.display='none'; }} />
                     <div>
                       <div className="lp-slip-company-name">{previewSlip.meta.companyName || "Nama PT"}</div>
                       <div className="lp-slip-muted">{previewSlip.meta.companyAddress || "Alamat perusahaan"}</div>
@@ -900,15 +915,15 @@ export default function PayrollV2Page() {
       </Dialog>
 
       {/* Settings dialog (simple) */}
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen} title="Pengaturan Acuan Nominal Payroll">
+      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen} title={t("keuangan.pv2.acuanJudul")}>
         {settings && (
           <div className="space-y-3">
             {([
-              ["hari_kerja_standar","Hari Kerja Standar","hari"],
-              ["tarif_lembur_default","Tarif Lembur Default","Rp"],
-              ["persen_bpjs_kesehatan","BPJS Kesehatan","%"],
-              ["persen_bpjs_tk","BPJS Ketenagakerjaan","%"],
-              ["batas_maksimal_kasbon_persen","Batas Kasbon","% gaji"],
+              ["hari_kerja_standar",t("keuangan.pv2.hariKerjaStandar"),t("keuangan.pv2.satuanHari")],
+              ["tarif_lembur_default",t("keuangan.pv2.tarifLemburDefault"),"Rp"],
+              ["persen_bpjs_kesehatan",t("keuangan.pv2.bpjsKesehatan"),"%"],
+              ["persen_bpjs_tk",t("keuangan.pv2.bpjsTk"),"%"],
+              ["batas_maksimal_kasbon_persen",t("keuangan.pv2.batasKasbon"),t("keuangan.pv2.persenGaji")],
             ] as const).map(([key, label, suffix]) => (
               <label key={key} className="block">
                 <span className="mb-1 block text-xs font-medium text-[var(--lp-ink-soft)]">{label}</span>
@@ -921,8 +936,8 @@ export default function PayrollV2Page() {
               </label>
             ))}
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => setSettingsOpen(false)}>Tutup</Button>
-              <Button onClick={() => settings && settingsMutation.mutate(settings)} disabled={settingsMutation.isPending}>{settingsMutation.isPending ? "Menyimpan..." : "Simpan"}</Button>
+              <Button variant="outline" onClick={() => setSettingsOpen(false)}>{t("keuangan.tutup")}</Button>
+              <Button onClick={() => settings && settingsMutation.mutate(settings)} disabled={settingsMutation.isPending}>{settingsMutation.isPending ? t("keuangan.menyimpan") : t("keuangan.simpan")}</Button>
             </div>
           </div>
         )}

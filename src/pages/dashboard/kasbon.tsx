@@ -9,6 +9,7 @@ import { apiFetch } from "@/lib/api";
 import { MENU_HOME_PATH } from "@/lib/platform";
 import { useAuth } from "@/lib/auth-context";
 import { formatRupiah } from "@/lib/format";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 interface KasbonRow {
   id: number;
@@ -32,18 +33,30 @@ interface KasbonResponse {
   usedThisMonth: number;
 }
 
-const statusMeta: Record<string, { label: string; tone: string }> = {
-  pending: { label: "Menunggu Persetujuan", tone: "pending" },
-  supervisor_approved: { label: "Disetujui Supervisor", tone: "approved" },
-  approved: { label: "Disetujui", tone: "approved" },
-  settled: { label: "Terpotong Payroll", tone: "approved" },
-  rejected: { label: "Ditolak", tone: "rejected" },
+/** Label disimpan sebagai kunci kamus; diterjemahkan saat render. */
+const statusMeta: Record<string, { label: KunciTeks; tone: string }> = {
+  pending: { label: "keuangan.kas.statusPending", tone: "pending" },
+  supervisor_approved: { label: "keuangan.kas.statusSupervisor", tone: "approved" },
+  approved: { label: "keuangan.kas.statusApproved", tone: "approved" },
+  settled: { label: "keuangan.kas.statusSettled", tone: "approved" },
+  rejected: { label: "keuangan.kas.statusRejected", tone: "rejected" },
 };
+
+/* Nilai option dikirim ke server sebagai teks alasan, jadi tetap Indonesia;
+   hanya label yang tampil yang diterjemahkan. */
+const KEPERLUAN: Array<{ nilai: string; label: KunciTeks }> = [
+  { nilai: "Kebutuhan keluarga", label: "keuangan.kas.kebutuhanKeluarga" },
+  { nilai: "Kesehatan", label: "keuangan.kas.kesehatan" },
+  { nilai: "Pendidikan", label: "keuangan.kas.pendidikan" },
+  { nilai: "Keperluan mendesak", label: "keuangan.kas.mendesak" },
+  { nilai: "Lainnya", label: "keuangan.kas.lainnya" },
+];
 
 export default function KasbonPage() {
   const navigate = useNavigate();
   const { selectedCompanyId, user, can } = useAuth();
   const qc = useQueryClient();
+  const { t, locale } = useBahasa();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [installments, setInstallments] = useState("1");
@@ -63,9 +76,9 @@ export default function KasbonPage() {
   const numericAmount = Number(amount) || 0;
   const validation =
     numericAmount > remaining
-      ? `Maksimal pengajuan ${formatRupiah(remaining)}`
+      ? t("keuangan.kas.maksimal", { nominal: formatRupiah(remaining) })
       : numericAmount < 1
-        ? "Masukkan nominal kasbon"
+        ? t("keuangan.kas.masukkanNominal")
         : "";
 
   const create = useMutation({
@@ -104,46 +117,45 @@ export default function KasbonPage() {
           type="button"
           className="lp-kasbon-back"
           onClick={() => navigate(MENU_HOME_PATH)}
-          aria-label="Kembali"
+          aria-label={t("keuangan.kembali")}
         >
           <ArrowLeft />
         </button>
         <div>
-          <h1>Kasbon</h1>
-          <p>Pengajuan &amp; Riwayat Kasbon</p>
+          <h1>{t("keuangan.kasbon")}</h1>
+          <p>{t("keuangan.kas.sub")}</p>
         </div>
       </header>
 
       <section className="lp-kasbon-limit">
-        <span>Sisa Plafon Kasbon (Max 40% Gaji Pokok)</span>
+        <span>{t("keuangan.kas.sisaPlafon")}</span>
         <strong>{formatRupiah(remaining)}</strong>
         <div>
           <span>
-            Terpakai Bulan Ini <b>{formatRupiah(used)}</b>
+            {t("keuangan.kas.terpakai")} <b>{formatRupiah(used)}</b>
           </span>
           <span>
-            Gaji Pokok <b>{formatRupiah(data?.baseSalary || 0)}</b>
+            {t("keuangan.gajiPokok")} <b>{formatRupiah(data?.baseSalary || 0)}</b>
           </span>
         </div>
       </section>
 
       <button className="lp-kasbon-primary" type="button" onClick={() => setOpen(true)}>
-        <Plus /> Ajukan Kasbon
+        <Plus /> {t("keuangan.ajukanKasbon")}
       </button>
 
       {canApproveKasbon ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          <p className="font-semibold">Persetujuan kasbon ada di menu Approval</p>
+          <p className="font-semibold">{t("keuangan.kas.approvalJudul")}</p>
           <p className="mt-1 text-xs">
-            Agar tidak dobel, tombol setujui/tolak dipindahkan ke menu Approval.
-            Di sana atasan dapat memilih nominal dan tenor yang disetujui.
+            {t("keuangan.kas.approvalIsi")}
           </p>
           <button
             type="button"
             onClick={() => navigate("/dashboard/approval")}
             className="mt-2 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
           >
-            Buka Menu Approval
+            {t("keuangan.kas.bukaApproval")}
           </button>
         </div>
       ) : null}
@@ -157,8 +169,8 @@ export default function KasbonPage() {
             onClick={() => setHistoryOpen((value) => !value)}
           >
             <span>
-              <strong>Riwayat &amp; Status Pengajuan</strong>
-              <small>{rows.length} pengajuan · ketuk untuk lihat rincian</small>
+              <strong>{t("keuangan.kas.riwayatJudul")}</strong>
+              <small>{t("keuangan.kas.riwayatSub", { n: rows.length })}</small>
             </span>
             <b>{rows.length}</b>
             <ChevronDown aria-hidden="true" />
@@ -177,25 +189,25 @@ export default function KasbonPage() {
                   <article className="lp-kasbon-item" key={k.id}>
                     <div className="lp-kasbon-item-main">
                       <div className="lp-kasbon-item-line">
-                        <h3>{k.reason || "Keperluan kasbon"}</h3>
+                        <h3>{k.reason || t("keuangan.kas.keperluanKasbon")}</h3>
                         <span className={`lp-kasbon-status lp-kasbon-status--${meta.tone}`}>
                           {meta.tone === "pending" ? <Clock3 /> : null}
-                          {meta.label}
+                          {t(meta.label)}
                         </span>
                       </div>
                       <strong>{formatRupiah(k.amount)}</strong>
                       <p>
-                        {new Intl.DateTimeFormat("id-ID", {
+                        {new Intl.DateTimeFormat(locale, {
                           dateStyle: "medium",
                           timeStyle: "short",
                         }).format(new Date(k.created_at))}{" "}
-                        · {k.installments}x cicilan
+                        · {t("keuangan.pay.xCicilan", { n: k.installments })}
                         {nominalDisetujui > 0
-                          ? ` · Disetujui ${formatRupiah(nominalDisetujui)} (${cicilanDisetujui}x, ${formatRupiah(perPeriode)}/periode)`
+                          ? ` · ${t("keuangan.kas.disetujuiRinci", { nominal: formatRupiah(nominalDisetujui), n: cicilanDisetujui, perPeriode: formatRupiah(perPeriode) })}`
                           : ""}
                       </p>
                       {k.approved_by_name ? (
-                        <small>Diverifikasi oleh {k.approved_by_name}</small>
+                        <small>{t("keuangan.kas.diverifikasiOleh", { nama: k.approved_by_name })}</small>
                       ) : null}
                     </div>
                   </article>
@@ -208,9 +220,9 @@ export default function KasbonPage() {
         <section className="lp-kasbon-history">
           <div className="lp-kasbon-empty">
             <FileText />
-            <h3>Belum ada pengajuan kasbon</h3>
+            <h3>{t("keuangan.kas.kosongJudul")}</h3>
             <p>
-              Ajukan kasbon untuk kebutuhan mendesak. Status dan potongan Payroll akan tampil di sini.
+              {t("keuangan.kas.kosongIsi")}
             </p>
           </div>
         </section>
@@ -219,23 +231,23 @@ export default function KasbonPage() {
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title="Ajukan Kasbon"
-        description="Pengajuan baru akan berstatus Menunggu Persetujuan."
+        title={t("keuangan.ajukanKasbon")}
+        description={t("keuangan.kas.dialogDesc")}
       >
         <div className="lp-kasbon-form">
           <label>
-            Nominal (Rp)
+            {t("keuangan.nominalRp")}
             <Input
               type="number"
               min="1"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              placeholder="Contoh: 1000000"
+              placeholder={t("keuangan.kas.contohNominal")}
             />
           </label>
           {validation && amount ? <p className="lp-kasbon-error">{validation}</p> : null}
           <label>
-            Jumlah cicilan
+            {t("keuangan.kas.jumlahCicilan")}
             <Input
               type="number"
               min="1"
@@ -244,30 +256,30 @@ export default function KasbonPage() {
             />
           </label>
           <label>
-            Keperluan
+            {t("keuangan.keperluan")}
             <select value={reason} onChange={(e) => setReason(e.target.value)}>
-              <option value="">Pilih keperluan</option>
-              <option>Kebutuhan keluarga</option>
-              <option>Kesehatan</option>
-              <option>Pendidikan</option>
-              <option>Keperluan mendesak</option>
-              <option>Lainnya</option>
+              <option value="">{t("keuangan.kas.pilihKeperluan")}</option>
+              {KEPERLUAN.map((k) => (
+                <option key={k.nilai} value={k.nilai}>
+                  {t(k.label)}
+                </option>
+              ))}
             </select>
           </label>
           <label>
-            Catatan (opsional)
+            {t("keuangan.kas.catatanOpsional")}
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Tambahkan catatan"
+              placeholder={t("keuangan.kas.tambahCatatan")}
             />
           </label>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setOpen(false)}>
-              Batal
+              {t("keuangan.batal")}
             </Button>
             <Button onClick={submit} disabled={Boolean(validation) || !reason || create.isPending}>
-              {create.isPending ? "Mengirim..." : "Ajukan Sekarang"}
+              {create.isPending ? t("keuangan.kas.mengirim") : t("keuangan.kas.ajukanSekarang")}
             </Button>
           </div>
         </div>

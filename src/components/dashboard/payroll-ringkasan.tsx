@@ -36,6 +36,7 @@ import {
 import { Clock, Coins, TrendingUp, Users, Wallet } from "lucide-react";
 import { formatRupiah } from "@/lib/format";
 import { BULAN_SINGKAT } from "@/lib/tanggal-id";
+import { t as terjemah, useBahasa } from "@/lib/bahasa";
 
 /** Gaji bersih (THP). Dipakai konsisten di kedua grafik. */
 const WARNA_BERSIH = "#B5282A";
@@ -85,19 +86,26 @@ interface Props {
   tanpaKpi?: boolean;
 }
 
-function labelPeriode(t: { bulan: string; tahun: number }) {
+function labelPeriode(t: { bulan: string; tahun: number }, bahasa: string, locale: string) {
   const idx = Math.max(1, Math.min(12, Number(t.bulan))) - 1;
-  return `${BULAN_SINGKAT[idx] || t.bulan} ${String(t.tahun).slice(2)}`;
+  const nama =
+    bahasa === "id"
+      ? BULAN_SINGKAT[idx]
+      : new Date(Date.UTC(2000, idx, 1)).toLocaleDateString(locale, { month: "short", timeZone: "UTC" });
+  return `${nama || t.bulan} ${String(t.tahun).slice(2)}`;
 }
 
-/** "Rp 4,1 jt" — hanya untuk label sumbu, supaya tidak saling tumpuk. */
+/**
+ * "Rp 4,1 jt" — hanya untuk label sumbu, supaya tidak saling tumpuk. Akhiran
+ * (M/jt/rb) mengikuti bahasa aktif; dipanggil saat render, bukan di level modul.
+ */
 function singkatRupiah(nilai: number) {
   const x = Number(nilai) || 0;
   const tanda = x < 0 ? "-" : "";
   const a = Math.abs(x);
-  if (a >= 1_000_000_000) return `${tanda}Rp ${(a / 1_000_000_000).toFixed(1).replace(".", ",")} M`;
-  if (a >= 1_000_000) return `${tanda}Rp ${(a / 1_000_000).toFixed(1).replace(".", ",")} jt`;
-  if (a >= 1_000) return `${tanda}Rp ${Math.round(a / 1_000)} rb`;
+  if (a >= 1_000_000_000) return `${tanda}Rp ${(a / 1_000_000_000).toFixed(1).replace(".", ",")} ${terjemah("keuangan.ring.miliar")}`;
+  if (a >= 1_000_000) return `${tanda}Rp ${(a / 1_000_000).toFixed(1).replace(".", ",")} ${terjemah("keuangan.ring.juta")}`;
+  if (a >= 1_000) return `${tanda}Rp ${Math.round(a / 1_000)} ${terjemah("keuangan.ring.ribu")}`;
   return `${tanda}Rp ${a}`;
 }
 
@@ -129,6 +137,7 @@ function KartuAngka({
 }
 
 function Petunjuk({ active, payload, label }: any) {
+  const { t } = useBahasa();
   if (!active || !Array.isArray(payload) || payload.length === 0) return null;
   const total = payload.reduce((s: number, p: any) => s + (Number(p?.value) || 0), 0);
   return (
@@ -142,7 +151,7 @@ function Petunjuk({ active, payload, label }: any) {
         </p>
       ))}
       <p className="lp-pay-tip-total">
-        <span>Total pendapatan</span>
+        <span>{t("keuangan.ring.totalPendapatanKecil")}</span>
         <b>{formatRupiah(total)}</b>
       </p>
     </div>
@@ -157,19 +166,20 @@ export default function PayrollRingkasan({
   tanpaKpi = false,
 }: Props) {
   const [tabelTren, setTabelTren] = useState(false);
+  const { t, bahasa, locale } = useBahasa();
 
   const dataTrenPenuh = useMemo(
     () =>
       tren.map((t) => ({
         ...t,
-        label: labelPeriode(t),
+        label: labelPeriode(t, bahasa, locale),
         /* Potongan tidak pernah digambar melebihi pendapatan: bila slip sempat
            minus, tumpukannya akan terbaca aneh. Dijepit di 0 agar grafik tetap
            jujur terhadap sumbu, sedangkan angka aslinya tetap di tabel. */
         bersih: Math.max(0, Number(t.total_thp) || 0),
         potongan: Math.max(0, Number(t.total_potongan) || 0),
       })),
-    [tren],
+    [tren, bahasa, locale],
   );
 
   /**
@@ -195,13 +205,13 @@ export default function PayrollRingkasan({
     const hasil = utama.map((k) => ({ nama: k.nama, tipe: k.tipe, jumlah: Number(k.jumlah) || 0 }));
     if (sisa.length > 0) {
       hasil.push({
-        nama: `Lain-lain (${sisa.length} komponen)`,
+        nama: t("keuangan.ring.lainLain", { n: sisa.length }),
         tipe: sisa.every((k) => k.tipe === "POTONGAN") ? "POTONGAN" : "PENDAPATAN",
         jumlah: sisa.reduce((s, k) => s + (Number(k.jumlah) || 0), 0),
       });
     }
     return hasil;
-  }, [komposisi]);
+  }, [komposisi, t, bahasa]);
 
   const adaTren = dataTren.some((d) => d.bersih > 0 || d.potongan > 0);
   const adaKomposisi = dataKomposisi.length > 0;
@@ -219,40 +229,40 @@ export default function PayrollRingkasan({
       <div className="lp-pay-kpi-grid">
         <KartuAngka
           ikon={<Wallet />}
-          label="Total Gaji Bersih"
+          label={t("keuangan.ring.totalGajiBersih")}
           nilai={formatRupiah(periodeAktif.totalTHP)}
           catatan={`${periodeAktif.label} · ${periodeAktif.statusLabel}`}
           aksen={WARNA_BERSIH}
         />
         <KartuAngka
           ikon={<Coins />}
-          label="Total Pendapatan"
+          label={t("keuangan.totalPendapatan")}
           nilai={formatRupiah(periodeAktif.totalPendapatan)}
-          catatan="Gaji kotor sebelum potongan"
+          catatan={t("keuangan.ring.gajiKotor")}
           aksen="#8A5A00"
         />
         <KartuAngka
           ikon={<Users />}
-          label="Karyawan Digaji"
+          label={t("keuangan.ring.karyawanDigaji")}
           nilai={String(periodeAktif.jumlahKaryawan)}
-          catatan="Pada periode aktif"
+          catatan={t("keuangan.ring.padaPeriodeAktif")}
           aksen="#1F4E79"
         />
         <KartuAngka
           ikon={<Clock />}
-          label="Rata-rata Lembur"
-          nilai={`${rataLembur.toFixed(1).replace(".", ",")} jam`}
-          catatan={`Total ${periodeAktif.jamLembur.toFixed(1).replace(".", ",")} jam terbobot`}
+          label={t("keuangan.ring.rataLembur")}
+          nilai={t("keuangan.pv2.nJam", { n: rataLembur.toFixed(1).replace(".", ",") })}
+          catatan={t("keuangan.ring.totalJamTerbobot", { n: periodeAktif.jamLembur.toFixed(1).replace(".", ",") })}
           aksen="#1F7A5A"
         />
         <KartuAngka
           ikon={<TrendingUp />}
-          label="Total Potongan"
+          label={t("keuangan.totalPotongan")}
           nilai={formatRupiah(periodeAktif.totalPotongan)}
           catatan={
             periodeAktif.totalPendapatan > 0
-              ? `${Math.round((periodeAktif.totalPotongan / periodeAktif.totalPendapatan) * 100)}% dari pendapatan`
-              : "Belum ada pendapatan"
+              ? t("keuangan.ring.persenDariPendapatan", { n: Math.round((periodeAktif.totalPotongan / periodeAktif.totalPendapatan) * 100) })
+              : t("keuangan.ring.belumAdaPendapatan")
           }
           aksen={WARNA_POTONGAN}
         />
@@ -260,13 +270,13 @@ export default function PayrollRingkasan({
       )}
 
       <div className="lp-pay-chart-grid">
-        <section className="lp-pay-chart-card" aria-label="Tren gaji antar periode">
+        <section className="lp-pay-chart-card" aria-label={t("keuangan.ring.trenAria")}>
           <header className="lp-pay-chart-head">
             <div>
-              <h3>Gaji bersih dan potongan per periode</h3>
+              <h3>{t("keuangan.ring.trenJudul")}</h3>
               <p>
-                Tinggi balok = total pendapatan periode itu.{" "}
-                {rapat ? "6 periode terakhir" : "Maksimal 12 periode terakhir"}; tabel memuat semuanya.
+                {t("keuangan.ring.tinggiBalok")}{" "}
+                {rapat ? t("keuangan.ring.enamTerakhir") : t("keuangan.ring.maks12")}{t("keuangan.ring.tabelMemuat")}
               </p>
             </div>
             <button
@@ -275,35 +285,35 @@ export default function PayrollRingkasan({
               aria-pressed={tabelTren}
               onClick={() => setTabelTren((v) => !v)}
             >
-              {tabelTren ? "Lihat grafik" : "Lihat tabel"}
+              {tabelTren ? t("keuangan.ring.lihatGrafik") : t("keuangan.ring.lihatTabel")}
             </button>
           </header>
 
           <ul className="lp-pay-legend">
             <li>
               <span style={{ background: WARNA_BERSIH }} aria-hidden="true" />
-              Gaji bersih (THP)
+              {t("keuangan.ring.gajiBersihThp")}
             </li>
             <li>
               <span style={{ background: WARNA_POTONGAN }} aria-hidden="true" />
-              Potongan
+              {t("keuangan.potongan")}
             </li>
           </ul>
 
           {!adaTren ? (
             <p className="lp-pay-chart-empty">
-              Belum ada periode payroll yang berisi data. Buat periode lebih dulu, angkanya akan muncul di sini.
+              {t("keuangan.ring.trenKosong")}
             </p>
           ) : tabelTren ? (
             <div className="lp-pay-table-wrap">
               <table className="lp-pay-table">
                 <thead>
                   <tr>
-                    <th scope="col">Periode</th>
-                    <th scope="col">Karyawan</th>
-                    <th scope="col">Pendapatan</th>
-                    <th scope="col">Potongan</th>
-                    <th scope="col">Gaji bersih</th>
+                    <th scope="col">{t("keuangan.periode")}</th>
+                    <th scope="col">{t("keuangan.karyawan")}</th>
+                    <th scope="col">{t("keuangan.pendapatan")}</th>
+                    <th scope="col">{t("keuangan.potongan")}</th>
+                    <th scope="col">{t("keuangan.ring.gajiBersih")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -348,7 +358,7 @@ export default function PayrollRingkasan({
                   {/* stroke putih 2px = celah permukaan antar segmen tumpukan */}
                   <Bar
                     dataKey="bersih"
-                    name="Gaji bersih (THP)"
+                    name={t("keuangan.ring.gajiBersihThp")}
                     stackId="gaji"
                     fill={WARNA_BERSIH}
                     stroke="#ffffff"
@@ -356,7 +366,7 @@ export default function PayrollRingkasan({
                   />
                   <Bar
                     dataKey="potongan"
-                    name="Potongan"
+                    name={t("keuangan.potongan")}
                     stackId="gaji"
                     fill={WARNA_POTONGAN}
                     stroke="#ffffff"
@@ -369,28 +379,28 @@ export default function PayrollRingkasan({
           )}
         </section>
 
-        <section className="lp-pay-chart-card" aria-label="Komposisi komponen gaji">
+        <section className="lp-pay-chart-card" aria-label={t("keuangan.ring.komposisiAria")}>
           <header className="lp-pay-chart-head">
             <div>
-              <h3>Komponen gaji periode {periodeAktif.label}</h3>
-              <p>Jumlah seluruh karyawan per komponen, terbesar di atas.</p>
+              <h3>{t("keuangan.ring.komposisiJudul", { periode: periodeAktif.label })}</h3>
+              <p>{t("keuangan.ring.komposisiSub")}</p>
             </div>
           </header>
 
           <ul className="lp-pay-legend">
             <li>
               <span style={{ background: WARNA_BERSIH }} aria-hidden="true" />
-              Pendapatan
+              {t("keuangan.pendapatan")}
             </li>
             <li>
               <span style={{ background: WARNA_POTONGAN }} aria-hidden="true" />
-              Potongan
+              {t("keuangan.potongan")}
             </li>
           </ul>
 
           {!adaKomposisi ? (
             <p className="lp-pay-chart-empty">
-              Periode ini belum punya rincian komponen. Buat atau hitung ulang slip untuk mengisinya.
+              {t("keuangan.ring.komposisiKosong")}
             </p>
           ) : (
             <div style={{ height: tinggiKomposisi }}>
@@ -422,7 +432,7 @@ export default function PayrollRingkasan({
                   <Tooltip
                     formatter={(v: any, _n: any, item: any) => [
                       formatRupiah(Number(v) || 0),
-                      item?.payload?.tipe === "POTONGAN" ? "Potongan" : "Pendapatan",
+                      item?.payload?.tipe === "POTONGAN" ? t("keuangan.potongan") : t("keuangan.pendapatan"),
                     ]}
                     cursor={{ fill: "rgba(181,40,42,.06)" }}
                     wrapperStyle={{ pointerEvents: "none", outline: "none" }}

@@ -21,6 +21,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
+import { kompresFoto, namaFotoJpg } from "@/lib/kompres-foto";
 import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -30,6 +31,7 @@ import {
 } from "@/lib/device-location";
 import { formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
+import { useBahasa } from "@/lib/bahasa";
 
 interface PatrolResponse {
   checkpoints: Array<{
@@ -130,6 +132,7 @@ async function buatPendeteksi(format: string[]): Promise<{
 
 export default function PatrolsPage() {
   const navigate = useNavigate();
+  const { t } = useBahasa();
   const [searchParams] = useSearchParams();
   const { user, sites, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const qc = useQueryClient();
@@ -307,7 +310,7 @@ export default function PatrolsPage() {
     try {
       setCpLocation(await getCurrentDeviceLocation());
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : "Gagal membaca lokasi perangkat.");
+      setLocationError(error instanceof Error ? error.message : t("patroli.gagalBacaLokasi"));
     } finally {
       setCpLocationLoading(false);
     }
@@ -350,7 +353,7 @@ export default function PatrolsPage() {
 
   const createCpMutation = useMutation({
     mutationFn: () => {
-      if (!cpLocation) return Promise.reject(new Error("Lokasi checkpoint wajib diisi."));
+      if (!cpLocation) return Promise.reject(new Error(t("patroli.lokasiCheckpointWajib")));
       return apiFetch("/api/checkpoints", {
         method: "POST",
         body: JSON.stringify({
@@ -372,7 +375,7 @@ export default function PatrolsPage() {
       qc.invalidateQueries({ queryKey: ["patrols"] });
     },
     onError: (error) =>
-      setLocationError(error instanceof Error ? error.message : "Gagal menyimpan checkpoint."),
+      setLocationError(error instanceof Error ? error.message : t("patroli.gagalSimpanCheckpoint")),
   });
 
   const syncOfflineMutation = useMutation({
@@ -428,7 +431,7 @@ export default function PatrolsPage() {
         },
       ]);
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : "Gagal membaca lokasi perangkat.");
+      setLocationError(error instanceof Error ? error.message : t("patroli.gagalBacaLokasi"));
     }
   };
 
@@ -574,7 +577,7 @@ export default function PatrolsPage() {
                     // yang berulang tidak membanjiri layar.
                     lastRejectedQrRef.current = raw;
                     setQrWarning(
-                      "Kode tidak dikenali atau bukan checkpoint site ini. Checkpoint tidak ditandai. Pindai kode resmi Cakra Guard.",
+                      t("patroli.kodeTidakDikenali"),
                     );
                   }
                 })
@@ -598,12 +601,12 @@ export default function PatrolsPage() {
         const nama = e instanceof Error ? e.name : "";
         setGalatKamera(
           nama === "NotAllowedError"
-            ? "Izin kamera belum diberikan. Buka Pengaturan HP > Aplikasi > Cakra Guard > Izin > Kamera."
+            ? t("patroli.kameraIzin")
             : nama === "NotFoundError"
-              ? "Kamera tidak ditemukan di perangkat ini."
+              ? t("patroli.kameraTidakAda")
               : nama === "NotReadableError"
-                ? "Kamera sedang dipakai aplikasi lain. Tutup aplikasi kamera lain lalu coba lagi."
-                : "Kamera tidak dapat dibuka. Coba tutup dan buka ulang layar ini.",
+                ? t("patroli.kameraDipakai")
+                : t("patroli.kameraGagal"),
         );
       }
     };
@@ -625,16 +628,16 @@ export default function PatrolsPage() {
 
   const patrolStatusLabel = (status: string) =>
     status === "on_time"
-      ? "Tepat waktu"
+      ? t("patroli.statusTepatWaktu")
       : status === "late"
-        ? "Terlambat"
+        ? t("patroli.terlambat")
         : status === "location_invalid"
-          ? "GPS tidak valid"
+          ? t("patroli.statusGpsTidakValid")
           : androidLabel(status);
 
   const androidOfflineAction: AndroidActionItem = {
     id: "toggle-offline",
-    label: patrolOffline ? "Mode Offline: ON" : "Mode Offline: OFF",
+    label: patrolOffline ? t("patroli.modeOfflineOn") : t("patroli.modeOfflineOff"),
     icon: patrolOffline ? <WifiOff className="h-4 w-4" /> : <Wifi className="h-4 w-4" />,
     tone: patrolOffline ? "primary" : "secondary",
     onClick: () => setOfflineMode((v) => !v),
@@ -646,7 +649,7 @@ export default function PatrolsPage() {
       ? [
           {
             id: "print-qr",
-            label: "Cetak QR",
+            label: t("patroli.cetakQr"),
             icon: <Printer className="h-4 w-4" />,
             tone: "secondary" as const,
             onClick: () => setPrintQrModal(true),
@@ -657,7 +660,7 @@ export default function PatrolsPage() {
       ? [
           {
             id: "add-checkpoint",
-            label: "Buat Barcode",
+            label: t("patroli.buatBarcodeJudul"),
             icon: <Plus className="h-4 w-4" />,
             tone: "primary" as const,
             onClick: () => setNewCpOpen(true),
@@ -672,14 +675,14 @@ export default function PatrolsPage() {
       <Dialog
         open={printQrModal}
         onOpenChange={setPrintQrModal}
-        title="Lembar Cetak QR Checkpoint (PDF)"
+        title={t("patroli.lembarCetakQr")}
         maxWidthClass="max-w-3xl"
       >
         <div className="space-y-4">
           <div className="no-print flex justify-end">
             <Button size="sm" onClick={() => window.print()}>
               <Printer className="h-4 w-4" />
-              <span>Cetak / Simpan PDF</span>
+              <span>{t("patroli.cetakSimpanPdf")}</span>
             </Button>
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -696,7 +699,7 @@ export default function PatrolsPage() {
                   <p className="font-semibold mt-0.5">{cp.name}</p>
                   <p className="text-[var(--lp-ink-soft)] mt-1">{cp.site_name}</p>
                   <p className="text-sm text-[var(--lp-ink-soft)] mt-1">
-                    Pindai menggunakan Cakra Guard
+                    {t("patroli.pindaiDenganCakra")}
                   </p>
                 </div>
               </div>
@@ -709,7 +712,7 @@ export default function PatrolsPage() {
       <Dialog
         open={newCpOpen}
         onOpenChange={setNewCpOpen}
-        title={IS_ANDROID_BUILD ? "Buat Barcode" : "Buat Barcode / QR Checkpoint"}
+        title={IS_ANDROID_BUILD ? t("patroli.buatBarcodeJudul") : t("patroli.buatBarcodeQr")}
       >
         <div className="space-y-3 text-sm">
           <div>
@@ -725,7 +728,7 @@ export default function PatrolsPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block font-medium">
-                {IS_ANDROID_BUILD ? "Kode" : "Kode Checkpoint"}
+                {IS_ANDROID_BUILD ? t("patroli.kode") : t("patroli.kodeCheckpoint")}
               </label>
               <Input
                 placeholder="CP-SCBD-05"
@@ -735,7 +738,7 @@ export default function PatrolsPage() {
             </div>
             <div>
               <label className="mb-1 block font-medium">
-                {IS_ANDROID_BUILD ? "Radius (m)" : "Radius Validasi (meter)"}
+                {IS_ANDROID_BUILD ? t("patroli.radiusM") : t("patroli.radiusValidasi")}
               </label>
               <Input
                 type="number"
@@ -746,10 +749,10 @@ export default function PatrolsPage() {
           </div>
           <div>
             <label className="mb-1 block font-medium">
-              {IS_ANDROID_BUILD ? "Nama" : "Nama Lokasi Checkpoint"}
+              {IS_ANDROID_BUILD ? t("patroli.nama") : t("patroli.namaLokasiCheckpoint")}
             </label>
             <Input
-              placeholder={IS_ANDROID_BUILD ? "Contoh: Ruang Server" : "Contoh: Ruang Server Lantai 3"}
+              placeholder={IS_ANDROID_BUILD ? t("patroli.contohNama") : t("patroli.contohNamaWeb")}
               value={cpName}
               onChange={(e) => setCpName(e.target.value)}
             />
@@ -757,7 +760,7 @@ export default function PatrolsPage() {
           <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-paper)] p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium">
-                {IS_ANDROID_BUILD ? "GPS" : "Koordinat Checkpoint (GPS Perangkat)"}
+                {IS_ANDROID_BUILD ? "GPS" : t("patroli.koordinatCheckpoint")}
               </span>
               <Button
                 type="button"
@@ -768,7 +771,7 @@ export default function PatrolsPage() {
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
-                  {cpLocationLoading ? "Mencari..." : IS_ANDROID_BUILD ? "Ambil" : "Ambil Ulang"}
+                  {cpLocationLoading ? t("patroli.mencari") : IS_ANDROID_BUILD ? t("patroli.ambil") : t("patroli.ambilUlang")}
                 </span>
               </Button>
             </div>
@@ -779,7 +782,7 @@ export default function PatrolsPage() {
               </p>
             ) : (
               <p className="mt-2 text-[var(--lp-ink-soft)]">
-                {cpLocationLoading ? "Mengambil koordinat GPS..." : "Lokasi belum tersedia."}
+                {cpLocationLoading ? t("patroli.mengambilGps") : t("patroli.lokasiBelumTersedia")}
               </p>
             )}
             {locationError && (
@@ -790,14 +793,14 @@ export default function PatrolsPage() {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" size="sm" onClick={() => setNewCpOpen(false)}>
-              Batal
+              {t("patroli.batal")}
             </Button>
             <Button
               size="sm"
               onClick={() => createCpMutation.mutate()}
               disabled={!cpCode || !cpName || !cpLocation || createCpMutation.isPending}
             >
-              Buat Barcode &amp; Simpan
+              {t("patroli.buatBarcodeSimpan")}
             </Button>
           </div>
         </div>
@@ -818,10 +821,10 @@ export default function PatrolsPage() {
         filename: `QR-${cp.code}.png`,
         data: blob,
         mime: "image/png",
-        title: `QR Checkpoint ${cp.name}`,
+        title: t("patroli.qrCheckpointJudul", { nama: cp.name }),
       });
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : "Gagal membagikan QR.");
+      setLocationError(error instanceof Error ? error.message : t("patroli.gagalBagikanQr"));
     } finally {
       setSharingQrId(null);
     }
@@ -832,12 +835,12 @@ export default function PatrolsPage() {
     return (
       <div className="lp-barcode-page">
         <AndroidTopBar
-          title="Barcode Checkpoint"
-          subtitle="Buat & bagikan QR titik patroli"
+          title={t("patroli.barcodeCheckpoint")}
+          subtitle={t("patroli.barcodeSub")}
           actions={
             <button type="button" className="lp-topbar-action" onClick={() => setNewCpOpen(true)}>
               <Plus aria-hidden="true" />
-              <span>Buat</span>
+              <span>{t("patroli.buat")}</span>
             </button>
           }
         />
@@ -847,8 +850,8 @@ export default function PatrolsPage() {
             <QrCode />
           </span>
           <div>
-            <strong>{checkpoints.length} checkpoint</strong>
-            <small>Tempel QR di tiap titik. Petugas memindainya dari menu Buat Laporan Patroli.</small>
+            <strong>{t("patroli.nCheckpoint", { jumlah: checkpoints.length })}</strong>
+            <small>{t("patroli.tempelQr")}</small>
           </div>
         </section>
 
@@ -859,23 +862,23 @@ export default function PatrolsPage() {
         {checkpoints.length === 0 ? (
           <div className="lp-barcode-empty">
             <QrCode aria-hidden="true" />
-            <p>Belum ada barcode checkpoint di site ini.</p>
+            <p>{t("patroli.belumAdaBarcode")}</p>
             <button type="button" className="lp-topbar-action" onClick={() => setNewCpOpen(true)}>
-              <Plus aria-hidden="true" /> Buat Barcode Pertama
+              <Plus aria-hidden="true" /> {t("patroli.buatBarcodePertama")}
             </button>
           </div>
         ) : (
-          <ul className="lp-barcode-list" aria-label="Daftar barcode checkpoint">
+          <ul className="lp-barcode-list" aria-label={t("patroli.daftarBarcode")}>
             {checkpoints.map((cp) => (
               <li key={cp.id} className="lp-barcode-card">
                 <div className="lp-barcode-qr">
-                  {qrImages[cp.id] ? <img src={qrImages[cp.id]} alt={`QR ${cp.code}`} /> : <span>Memuat…</span>}
+                  {qrImages[cp.id] ? <img src={qrImages[cp.id]} alt={`QR ${cp.code}`} /> : <span>{t("patroli.memuat")}</span>}
                 </div>
                 <div className="lp-barcode-info">
                   <span className="lp-barcode-code">{cp.code}</span>
                   <strong>{cp.name}</strong>
                   <small>
-                    <MapPin aria-hidden="true" /> {cp.site_name} · radius {cp.radius_m} m
+                    <MapPin aria-hidden="true" /> {cp.site_name} · {t("patroli.radiusNilai", { m: cp.radius_m })}
                   </small>
                   <button
                     type="button"
@@ -884,7 +887,7 @@ export default function PatrolsPage() {
                     disabled={sharingQrId === cp.id}
                   >
                     <Share2 aria-hidden="true" />
-                    {sharingQrId === cp.id ? "Menyiapkan…" : "Simpan / Bagikan QR"}
+                    {sharingQrId === cp.id ? t("patroli.menyiapkan") : t("patroli.simpanBagikanQr")}
                   </button>
                 </div>
               </li>
@@ -934,14 +937,16 @@ export default function PatrolsPage() {
       setPhotoUploading(true);
       try {
         const formData = new FormData();
-        formData.append("photos", file);
+        // Foto kamera dikompres dulu: foto mentah 3–8 MB ditolak server (> 5 MB)
+        // atau melewati batas waktu, dan tampil sebagai "Tidak dapat menjangkau server".
+        formData.append("photos", await kompresFoto(file), namaFotoJpg(file, "foto-patroli.jpg"));
         const result = await apiFetch<{ urls: string[] }>("/api/uploads", {
           method: "POST",
           body: formData,
         });
         if (result.urls?.length) setReportPhoto(result.urls[0]);
       } catch (error) {
-        setLocationError(error instanceof Error ? error.message : "Gagal mengunggah foto lapang.");
+        setLocationError(error instanceof Error ? error.message : t("patroli.gagalUnggahFoto"));
       } finally {
         setPhotoUploading(false);
         event.target.value = "";
@@ -951,9 +956,7 @@ export default function PatrolsPage() {
     const handleSubmit = async () => {
       const cp = detectedCp;
       if (!cp || !detectedQrPayload) {
-        setLocationError(
-          "Checkpoint wajib dipindai melalui QR code yang valid. Foto lapang tidak menggantikan hasil scan QR.",
-        );
+        setLocationError(t("patroli.wajibScanQr"));
         return;
       }
       /*
@@ -962,17 +965,15 @@ export default function PatrolsPage() {
         (aplikasi versi lama tidak boleh bisa melewatinya).
       */
       if ((cpConfig?.wajibFotoArea ?? true) && !reportPhoto) {
-        setLocationError("Foto lapangan wajib diambil sebelum laporan patroli dikirim.");
+        setLocationError(t("patroli.wajibFoto"));
         return;
       }
       if (cpConfig?.wajibCatatan && !reportNotes.trim()) {
-        setLocationError("Catatan wajib diisi sebelum laporan patroli dikirim.");
+        setLocationError(t("patroli.wajibCatatan"));
         return;
       }
       if (patrolOffline && cpConfig?.izinkanOffline === false) {
-        setLocationError(
-          "Scan offline dinonaktifkan admin untuk lokasi ini. Sambungkan internet lalu kirim ulang.",
-        );
+        setLocationError(t("patroli.offlineDimatikan"));
         return;
       }
       setSubmitting(true);
@@ -1011,9 +1012,7 @@ export default function PatrolsPage() {
           setReportNotes("");
           setReportPhoto(null);
           setJustSubmittedIds((prev) => [...prev, cp.id]);
-          setSubmitSuccess(
-            `Laporan Pos ${cp.code} - ${cp.name} tersimpan di perangkat (mode offline). Akan dikirim otomatis saat online.`,
-          );
+          setSubmitSuccess(t("patroli.tersimpanOffline", { kode: cp.code, nama: cp.name }));
           qc.invalidateQueries({ queryKey: ["patrols"] });
           qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
           return;
@@ -1048,14 +1047,13 @@ export default function PatrolsPage() {
           memunculkan pesan, bukan diam-diam dianggap berhasil.
         */
         const PESAN_TOLAK: Record<string, string> = {
-          qr_required: "QR checkpoint belum dipindai. Pindai QR resmi Cakra Guard lebih dulu.",
-          qr_invalid: "QR checkpoint tidak valid atau tidak cocok. Pindai ulang QR yang benar.",
-          location_invalid: "Lokasi GPS perangkat tidak valid. Aktifkan GPS lalu coba lagi.",
-          photo_required: "Foto area wajib diambil sebelum laporan dikirim (diatur admin).",
-          selfie_required: "Selfie wajib diambil sebelum laporan dikirim (diatur admin).",
-          notes_required: "Catatan wajib diisi sebelum laporan dikirim (diatur admin).",
-          offline_disabled:
-            "Scan offline dinonaktifkan admin untuk lokasi ini. Laporan harus dikirim saat online.",
+          qr_required: t("patroli.tolakQrRequired"),
+          qr_invalid: t("patroli.tolakQrInvalid"),
+          location_invalid: t("patroli.tolakLokasi"),
+          photo_required: t("patroli.tolakFoto"),
+          selfie_required: t("patroli.tolakSelfie"),
+          notes_required: t("patroli.tolakCatatan"),
+          offline_disabled: t("patroli.tolakOffline"),
         };
         const rejected = response.results?.find(
           (result) => result.status && result.status !== "on_time" && result.status !== "late" &&
@@ -1065,12 +1063,10 @@ export default function PatrolsPage() {
           const kode = String(rejected.status);
           if (kode === "too_soon") {
             const menit = Math.ceil(Number(rejected.tungguDetik || 0) / 60);
-            throw new Error(
-              `Checkpoint ini baru saja dicatat. Tunggu sekitar ${menit} menit sebelum memindai lagi.`,
-            );
+            throw new Error(t("patroli.terlaluCepat", { menit }));
           }
           throw new Error(
-            PESAN_TOLAK[kode] || `Laporan ditolak server (${kode}). Hubungi admin bila berulang.`,
+            PESAN_TOLAK[kode] || t("patroli.ditolakServer", { kode }),
           );
         }
         const savedStatus = response.results?.[0]?.status;
@@ -1081,13 +1077,13 @@ export default function PatrolsPage() {
         setJustSubmittedIds((prev) => [...prev, cp.id]);
         setSubmitSuccess(
           savedStatus === "out_of_radius"
-            ? `Laporan Pos ${cp.code} - ${cp.name} berhasil tersimpan. Catatan: posisi GPS di luar radius checkpoint.`
-            : `Laporan Pos ${cp.code} - ${cp.name} berhasil tersimpan.`,
+            ? t("patroli.tersimpanLuarRadius", { kode: cp.code, nama: cp.name })
+            : t("patroli.tersimpan", { kode: cp.code, nama: cp.name }),
         );
         qc.invalidateQueries({ queryKey: ["patrols"] });
         qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
       } catch (error) {
-        setLocationError(error instanceof Error ? error.message : "Gagal mengirim laporan.");
+        setLocationError(error instanceof Error ? error.message : t("patroli.gagalKirimLaporan"));
       } finally {
         setSubmitting(false);
       }
@@ -1099,22 +1095,22 @@ export default function PatrolsPage() {
           <button
             type="button"
             className="lp-patrol-back"
-            aria-label="Kembali"
+            aria-label={t("patroli.kembali")}
             onClick={() => navigate(MENU_HOME_PATH)}
           >
             <ArrowLeft aria-hidden="true" />
           </button>
-          <h1 className="lp-patrol-title">Buat Laporan Patroli</h1>
+          <h1 className="lp-patrol-title">{t("patroli.buatLaporan")}</h1>
           <span className="lp-patrol-progress-badge">
-            {completedCount}/{totalCount} Pos Selesai
+            {t("patroli.posSelesai", { selesai: completedCount, total: totalCount })}
           </span>
         </header>
 
         {activeRound ? (
-          <section className={`lp-patrol-round ${activeRound.kind === "command" ? "is-command" : ""}`} aria-label="Ronde patroli aktif">
+          <section className={`lp-patrol-round ${activeRound.kind === "command" ? "is-command" : ""}`} aria-label={t("patroli.rondeAktif")}>
             <div className="lp-patrol-round-head">
               <strong>{roundTitle(activeRound)}</strong>
-              <span>Selesai sebelum {hhmm(activeRound.windowEnd)}</span>
+              <span>{t("patroli.selesaiSebelumJam", { jam: hhmm(activeRound.windowEnd) })}</span>
             </div>
             {activeRound.note ? <p className="lp-patrol-round-note">{activeRound.note}</p> : null}
             <ol className="lp-patrol-round-steps">
@@ -1128,7 +1124,7 @@ export default function PatrolsPage() {
           </section>
         ) : upcomingRound ? (
           <p className="lp-patrol-round-next">
-            {roundTitle(upcomingRound)} berikutnya pukul {hhmm(upcomingRound.plannedStart)}
+            {t("patroli.rondeBerikutnya", { judul: roundTitle(upcomingRound), jam: hhmm(upcomingRound.plannedStart) })}
           </p>
         ) : null}
 
@@ -1156,12 +1152,12 @@ export default function PatrolsPage() {
               onClick={gantiKamera}
               aria-label={
                 kamera === "belakang"
-                  ? "Ganti ke kamera depan"
-                  : "Ganti ke kamera belakang"
+                  ? t("patroli.gantiKameraDepan")
+                  : t("patroli.gantiKameraBelakang")
               }
             >
               <SwitchCamera aria-hidden="true" />
-              <span>{kamera === "belakang" ? "Kamera Depan" : "Kamera Belakang"}</span>
+              <span>{kamera === "belakang" ? t("patroli.kameraDepan") : t("patroli.kameraBelakang")}</span>
             </button>
           ) : null}
           <div className="lp-patrol-scan-frame">
@@ -1182,32 +1178,32 @@ export default function PatrolsPage() {
                 lastRejectedQrRef.current = null;
               }}
             >
-              Scan Ulang QR
+              {t("patroli.scanUlang")}
             </button>
           ) : null}
           <span className={`lp-patrol-detected ${detectedCp ? "is-found" : ""}`}>
             {detectedCp
-              ? `Pos ${detectedCp.code} - ${detectedCp.name} Terdeteksi ✓`
-              : "Arahkan Kamera ke QR Checkpoint..."}
+              ? t("patroli.posTerdeteksi", { kode: detectedCp.code, nama: detectedCp.name })
+              : t("patroli.arahkanKamera")}
           </span>
           <p className="lp-patrol-qr-note">
-            Checkpoint hanya terbaca dari scan QR yang cocok. Foto lapang tidak menggantikan scan QR.
+            {t("patroli.catatanQr")}
           </p>
           <p className="lp-patrol-kamera-info">
             {galatKamera
               ? galatKamera
               : kameraSiap
-                ? `Kamera ${kamera === "depan" ? "depan" : "belakang"} aktif${
-                    bolehGantiKamera ? "" : " (penggantian kamera dinonaktifkan admin)"
+                ? `${kamera === "depan" ? t("patroli.kameraDepanAktif") : t("patroli.kameraBelakangAktif")}${
+                    bolehGantiKamera ? "" : t("patroli.gantiKameraDimatikan")
                   }${
                     // Kejujuran soal kemampuan perangkat: bila admin menyalakan
                     // barcode 1D tetapi HP ini tidak mendukungnya, katakan
                     // apa adanya daripada membiarkan petugas mencoba terus.
                     formatAktif.length > 1 && !satuDimensiDidukung
-                      ? " - perangkat ini hanya dapat memindai QR"
+                      ? t("patroli.hanyaQr")
                       : ""
                   }`
-                : "Menyiapkan kamera..."}
+                : t("patroli.menyiapkanKamera")}
           </p>
         </div>
 
@@ -1219,35 +1215,35 @@ export default function PatrolsPage() {
 
         {/* Form Laporan Cepat */}
         <div className="lp-patrol-form-card">
-          <p className="lp-patrol-form-label">Status Kondisi</p>
+          <p className="lp-patrol-form-label">{t("patroli.statusKondisi")}</p>
           <div className="lp-patrol-status-pills">
             <button
               type="button"
               className={`lp-patrol-pill is-green ${reportStatus === "safe" ? "is-active" : ""}`}
               onClick={() => setReportStatus("safe")}
             >
-              Aman
+              {t("patroli.aman")}
             </button>
             <button
               type="button"
               className={`lp-patrol-pill is-yellow ${reportStatus === "attention" ? "is-active" : ""}`}
               onClick={() => setReportStatus("attention")}
             >
-              Perhatian
+              {t("patroli.perhatian")}
             </button>
             <button
               type="button"
               className={`lp-patrol-pill is-red ${reportStatus === "incident" ? "is-active" : ""}`}
               onClick={() => setReportStatus("incident")}
             >
-              Insiden
+              {t("patroli.insiden")}
             </button>
           </div>
 
-          <p className="lp-patrol-form-label">Catatan Lapangan</p>
+          <p className="lp-patrol-form-label">{t("patroli.catatanLapangan")}</p>
           <textarea
             className="lp-patrol-notes"
-            placeholder="Situasi sekitar gerbang timur kondusif..."
+            placeholder={t("patroli.contohCatatan")}
             value={reportNotes}
             onChange={(e) => setReportNotes(e.target.value)}
             rows={3}
@@ -1259,7 +1255,7 @@ export default function PatrolsPage() {
             onClick={() => photoInputRef.current?.click()}
             disabled={photoUploading}
           >
-            {photoUploading ? "Mengunggah..." : reportPhoto ? "Foto lapang terlampir" : "+ Ambil Foto Lapang (Wajib)"}
+            {photoUploading ? t("patroli.mengunggah") : reportPhoto ? t("patroli.fotoTerlampir") : t("patroli.ambilFoto")}
           </button>
           <input
             ref={photoInputRef}
@@ -1268,22 +1264,21 @@ export default function PatrolsPage() {
             capture="environment"
             onChange={(e) => void handlePhotoUpload(e)}
             style={{ position: "absolute", opacity: 0, width: 0, height: 0, pointerEvents: "none" }}
-            aria-label="Ambil foto lapang dari kamera"
+            aria-label={t("patroli.ambilFotoAria")}
           />
           <p className="lp-patrol-photo-help">
-            Foto lapang wajib diambil langsung dari kamera HP, bukan dari galeri. Foto tidak
-            menggantikan validasi scan QR checkpoint.
+            {t("patroli.bantuanFoto")}
           </p>
           {reportPhoto && (
             <div style={{ position: "relative", width: 80, height: 80, marginTop: 4 }}>
               <img
                 src={mediaUrl(reportPhoto)}
-                alt="Foto lapang"
+                alt={t("patroli.fotoLapang")}
                 style={{ width: 80, height: 80, objectFit: "cover", borderRadius: 8 }}
               />
               <button
                 type="button"
-                aria-label="Hapus foto"
+                aria-label={t("patroli.hapusFoto")}
                 onClick={() => setReportPhoto(null)}
                 style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: 0, background: "#dc2626", color: "#fff", cursor: "pointer" }}
               >
@@ -1300,7 +1295,7 @@ export default function PatrolsPage() {
         ) : null}
         {submitSuccess ? (
           <p className="lp-patrol-success" role="status">
-            ✓ {submitSuccess} Progres: {completedCount}/{totalCount} pos selesai. Lanjut scan pos berikutnya.
+            ✓ {submitSuccess} {t("patroli.progres", { selesai: completedCount, total: totalCount })}
           </p>
         ) : null}
 
@@ -1310,11 +1305,11 @@ export default function PatrolsPage() {
           onClick={() => void handleSubmit()}
           disabled={submitting || photoUploading || !detectedCp || !reportPhoto}
         >
-          {submitting ? "Mengirim..." : "Kirim Laporan Patroli"}
+          {submitting ? t("patroli.mengirimTitik") : t("patroli.kirimLaporan")}
         </button>
         {!reportPhoto ? (
           <p className="lp-patrol-photo-help" role="note">
-            Tombol kirim aktif setelah QR checkpoint terpindai dan foto lapangan diambil.
+            {t("patroli.tombolKirimAktif")}
           </p>
         ) : null}
 
@@ -1327,36 +1322,35 @@ export default function PatrolsPage() {
     <div className="space-y-6">
       {IS_ANDROID_BUILD ? (
         <AndroidPageHeader
-          title="Patroli"
-          description="Checkpoint, rute & offline."
+          title={t("patroli.patroli")}
+          description={t("patroli.patroliSub")}
           actions={<AndroidActions className="no-print" actions={androidHeaderActions} />}
         />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
-              Master Checkpoint QR, Rute & Sinkronisasi Offline
+              {t("patroli.judulWeb")}
             </h1>
             <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
-              Cetak plakat QR Code unik per titik, kelola interval rute, dan uji sinkronisasi batch
-              idempoten.
+              {t("patroli.subWeb")}
             </p>
           </div>
           <div className="no-print flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => setOfflineMode((v) => !v)}>
               {patrolOffline ? <WifiOff className="h-4 w-4" /> : <Wifi className="h-4 w-4" />}
-              <span>{patrolOffline ? "Mode Offline: ON" : "Mode Offline: OFF"}</span>
+              <span>{patrolOffline ? t("patroli.modeOfflineOn") : t("patroli.modeOfflineOff")}</span>
             </Button>
             {canCreateBarcode && (
               <Button variant="outline" size="sm" onClick={() => setPrintQrModal(true)}>
                 <Printer className="h-4 w-4" />
-                <span>Cetak QR PDF</span>
+                <span>{t("patroli.cetakQrPdf")}</span>
               </Button>
             )}
             {canCreateBarcode && (
               <Button size="sm" onClick={() => setNewCpOpen(true)}>
                 <Plus className="h-4 w-4" />
-                <span>Buat Barcode</span>
+                <span>{t("patroli.buatBarcodeJudul")}</span>
               </Button>
             )}
           </div>
@@ -1365,7 +1359,7 @@ export default function PatrolsPage() {
 
       {patrolOffline ? (
         <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-navy-soft)] p-3 text-sm text-[var(--lp-navy)]" role="status">
-          Mode offline aktif — hasil scan disimpan ke antrean lokal dan tersinkron saat online.
+          {t("patroli.modeOfflineAktif")}
         </div>
       ) : null}
 
@@ -1373,8 +1367,8 @@ export default function PatrolsPage() {
       {can("patrols.self") &&
         (IS_ANDROID_BUILD ? (
           <AndroidCompactCard
-            title="Antrean offline"
-            description={`${offlineQueue.length} scan siap sinkron.`}
+            title={t("patroli.antreanOffline")}
+            description={t("patroli.siapSinkron", { jumlah: offlineQueue.length })}
             actions={
               <AndroidActions
                 actions={[
@@ -1387,7 +1381,7 @@ export default function PatrolsPage() {
                   },
                   {
                     id: "sync",
-                    label: syncOfflineMutation.isPending ? "Sinkron..." : "Sinkronkan",
+                    label: syncOfflineMutation.isPending ? t("patroli.sinkronProses") : t("patroli.sinkronkan"),
                     icon: <RefreshCw className="h-4 w-4" />,
                     tone: "primary",
                     disabled: offlineQueue.length === 0 || syncOfflineMutation.isPending,
@@ -1403,24 +1397,24 @@ export default function PatrolsPage() {
               </p>
             ) : null}
             {offlineQueue.length ? (
-              <AndroidCompactList label="Antrean scan offline">
+              <AndroidCompactList label={t("patroli.antreanScanOffline")}>
                 {offlineQueue.map((item) => (
                   <AndroidCompactItem
                     key={item.idempotencyKey}
                     title={item.checkpointName}
                     meta={item.scannedAt}
-                    summary="Lokal · GPS"
+                    summary={t("patroli.lokalGps")}
                   >
-                    <p>Kunci: {item.idempotencyKey}</p>
+                    <p>{t("patroli.kunci", { kunci: item.idempotencyKey })}</p>
                     <p>
                       GPS: {item.lat.toFixed(5)}, {item.lng.toFixed(5)} · ±{item.accuracyM ?? "-"} m
                     </p>
-                    <p>Catatan: {item.notes}</p>
+                    <p>{t("patroli.catatanNilai", { catatan: item.notes })}</p>
                   </AndroidCompactItem>
                 ))}
               </AndroidCompactList>
             ) : (
-              <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada antrean offline.</p>
+              <p className="py-2 text-sm text-[var(--lp-ink-soft)]">{t("patroli.belumAdaAntrean")}</p>
             )}
           </AndroidCompactCard>
         ) : (
@@ -1429,16 +1423,15 @@ export default function PatrolsPage() {
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <WifiOff className="h-4 w-4 text-[var(--lp-amber-ink)]" />
-                  <span>Antrean Offline-First & Idempotency (GPS Perangkat)</span>
+                  <span>{t("patroli.antreanJudulWeb")}</span>
                 </CardTitle>
                 <CardDescription>
-                  Simpan hasil scan lokal tanpa koneksi, lalu sinkronkan batch dengan kunci unik
-                  idempotency agar tidak terduplikasi.
+                  {t("patroli.antreanSubWeb")}
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={() => void queueOfflineScan()}>
-                  + Tambah Scan Lokasi ({offlineQueue.length})
+                  {t("patroli.tambahScan", { jumlah: offlineQueue.length })}
                 </Button>
                 <Button
                   size="sm"
@@ -1446,7 +1439,7 @@ export default function PatrolsPage() {
                   onClick={() => syncOfflineMutation.mutate(offlineQueue)}
                 >
                   <RefreshCw className="h-4 w-4" />
-                  <span>Sinkronkan Sekarang</span>
+                  <span>{t("patroli.sinkronkanSekarang")}</span>
                 </Button>
               </div>
             </CardHeader>
@@ -1460,14 +1453,14 @@ export default function PatrolsPage() {
 
       {IS_ANDROID_BUILD ? (
         <>
-          <AndroidCompactCard title="Checkpoint" description="Detail: QR & kode.">
+          <AndroidCompactCard title="Checkpoint" description={t("patroli.detailQr")}>
             {data?.checkpoints.length ? (
-              <AndroidCompactList label="Daftar checkpoint">
+              <AndroidCompactList label={t("patroli.daftarCheckpoint")}>
                 {data.checkpoints.map((cp) => (
                   <AndroidCompactItem
                     key={cp.id}
                     title={`${cp.code} · ${cp.name}`}
-                    meta={`${cp.site_name} · Radius ${cp.radius_m}m`}
+                    meta={`${cp.site_name} · ${t("patroli.radiusSingkat", { m: cp.radius_m })}`}
                     leading={
                       qrImages[cp.id] ? (
                         <img
@@ -1485,26 +1478,26 @@ export default function PatrolsPage() {
                         className="h-28 w-28 rounded-[var(--lp-radius-control)] border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1"
                       />
                     ) : null}
-                    <p>Kode QR: {cp.qr_secret}</p>
+                    <p>{t("patroli.kodeQr", { kode: cp.qr_secret })}</p>
                   </AndroidCompactItem>
                 ))}
               </AndroidCompactList>
             ) : (
-              <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada checkpoint.</p>
+              <p className="py-2 text-sm text-[var(--lp-ink-soft)]">{t("patroli.belumAdaCheckpoint")}</p>
             )}
           </AndroidCompactCard>
 
           {data?.routes.length ? (
-            <AndroidCompactCard title="Rute patroli" description="Interval & toleransi.">
-              <AndroidCompactList label="Daftar rute patroli">
+            <AndroidCompactCard title={t("patroli.rutePatroli")} description={t("patroli.intervalToleransi")}>
+              <AndroidCompactList label={t("patroli.daftarRute")}>
                 {data.routes.map((route) => (
                   <AndroidCompactItem
                     key={route.id}
                     title={route.name}
-                    meta={`${route.site_name} · tiap ${route.interval_minutes} menit`}
-                    summary={`${route.checkpoint_ids.split(",").filter(Boolean).length} checkpoint`}
+                    meta={`${route.site_name} · ${t("patroli.tiapMenit", { menit: route.interval_minutes })}`}
+                    summary={t("patroli.nCheckpoint", { jumlah: route.checkpoint_ids.split(",").filter(Boolean).length })}
                   >
-                    <p>Toleransi: {route.tolerance_minutes} menit.</p>
+                    <p>{t("patroli.toleransi", { menit: route.tolerance_minutes })}</p>
                   </AndroidCompactItem>
                 ))}
               </AndroidCompactList>
@@ -1520,7 +1513,7 @@ export default function PatrolsPage() {
                   <span className="font-mono font-semibold text-[var(--lp-safe-ink)]">
                     {cp.code}
                   </span>
-                  <span>Radius {cp.radius_m}m</span>
+                  <span>{t("patroli.radiusSingkat", { m: cp.radius_m })}</span>
                 </div>
                 <CardTitle className="text-sm">{cp.name}</CardTitle>
                 <CardDescription>{cp.site_name}</CardDescription>
@@ -1545,10 +1538,10 @@ export default function PatrolsPage() {
       {IS_ANDROID_BUILD ? (
         data?.logs.length ? (
           <AndroidCompactCard
-            title="Log aktivitas patroli"
-            description="Detail: catatan & kunci."
+            title={t("patroli.logAktivitas")}
+            description={t("patroli.detailCatatanKunci")}
           >
-            <AndroidCompactList label="Daftar aktivitas patroli">
+            <AndroidCompactList label={t("patroli.daftarAktivitas")}>
               {data.logs.map((log) => {
                 const tone = (
                   log.status === "on_time"
@@ -1562,12 +1555,12 @@ export default function PatrolsPage() {
                     key={log.id}
                     title={`${log.checkpoint_code} · ${log.checkpoint_name}`}
                     meta={`${log.guard_name} · ${formatTimestampTz(log.scanned_at, timezone)}`}
-                    summary={<span className="tabular-nums">{log.distance_m}m dari CP</span>}
+                    summary={<span className="tabular-nums">{t("patroli.dariCp", { m: log.distance_m })}</span>}
                     status={<StatusText tone={tone}>{patrolStatusLabel(log.status)}</StatusText>}
                   >
                     <p>Site: {log.site_name}</p>
-                    <p>Catatan: {log.notes || "-"}</p>
-                    <p>Kunci: {log.idempotency_key}</p>
+                    <p>{t("patroli.catatanNilai", { catatan: log.notes || "-" })}</p>
+                    <p>{t("patroli.kunci", { kunci: log.idempotency_key })}</p>
                   </AndroidCompactItem>
                 );
               })}
@@ -1577,20 +1570,18 @@ export default function PatrolsPage() {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>Log Aktivitas Patroli</CardTitle>
-            <CardDescription>
-              Riwayat pemindaian QR, jarak validasi GPS, dan kunci idempotency
-            </CardDescription>
+            <CardTitle>{t("patroli.logAktivitasJudul")}</CardTitle>
+            <CardDescription>{t("patroli.logAktivitasSub")}</CardDescription>
           </CardHeader>
           <CardContent className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
                 <tr>
-                  <th className="py-2 pr-4 font-medium">Waktu Scan ({timezone})</th>
-                  <th className="py-2 pr-4 font-medium">Petugas</th>
+                  <th className="py-2 pr-4 font-medium">{t("patroli.waktuScan", { zona: timezone })}</th>
+                  <th className="py-2 pr-4 font-medium">{t("patroli.petugas")}</th>
                   <th className="py-2 pr-4 font-medium">Checkpoint</th>
-                  <th className="py-2 pr-4 font-medium">Jarak GPS</th>
-                  <th className="py-2 pr-4 font-medium">Catatan</th>
+                  <th className="py-2 pr-4 font-medium">{t("patroli.jarakGps")}</th>
+                  <th className="py-2 pr-4 font-medium">{t("patroli.catatan")}</th>
                   <th className="py-2 font-medium text-right">Status</th>
                 </tr>
               </thead>
@@ -1620,12 +1611,12 @@ export default function PatrolsPage() {
                         }
                       >
                         {log.status === "on_time"
-                          ? "Tepat Waktu"
+                          ? t("patroli.tepatWaktu")
                           : log.status === "late"
-                            ? "Terlambat"
+                            ? t("patroli.terlambat")
                             : log.status === "location_invalid"
-                              ? "GPS Tidak Valid"
-                              : "Luar Radius"}
+                              ? t("patroli.gpsTidakValid")
+                              : t("patroli.luarRadius")}
                       </StatusText>
                     </td>
                   </tr>

@@ -229,6 +229,12 @@ cek(`tidak ada nama bulan yang dipotong slice${pelanggarPotong.length ? ` (${pel
 console.log("\n--- Pratinjau: jumlah hari selalu terbaca admin (Modul 4) ---");
 // ---------------------------------------------------------------------------
 const planner = readFileSync(join("src", "components", "shifts", "shift-pattern-planner.tsx"), "utf8");
+/* Teks layar sudah dwibahasa: komponen memanggil t("kunci") dan kalimat
+   Indonesianya ada di kamus. Uji teks memeriksa KEDUANYA. */
+const kamusShift = readFileSync(join("src", "lib", "bahasa", "modul", "shift.ts"), "utf8");
+const kamusUmumId = readFileSync(join("src", "lib", "bahasa", "id.ts"), "utf8");
+const kamusBerisi = (kamus: string, kunci: string, pola: RegExp) =>
+  new RegExp(`"${kunci.replace(/\./g, "\\.")}":\\s*"[^"]*${pola.source}`).test(kamus);
 const css = readFileSync(join("src", "shift-planner.css"), "utf8");
 cek("kolom personel sticky 104px (tetap)", /min-width:\s*104px;\s*max-width:\s*104px/.test(css), true);
 cek("tabel bisa digeser mendatar", /\.lp-planner-grid-wrap\s*\{[^}]*overflow-x:\s*auto/.test(css), true);
@@ -239,7 +245,8 @@ cek("tidak ada slice pada dates saat render", /dates\.slice\(/.test(planner), fa
 // walau kolom paling kanan harus digeser.
 cek(
   "pratinjau menyebut jumlah kolom tanggal",
-  /dates\.length\} kolom tanggal/.test(planner),
+  /t\("shift\.pratinjauKolom", \{\s*jumlah: dates\.length,/.test(planner) &&
+    kamusBerisi(kamusShift, "shift.pratinjauKolom", /\{jumlah\} kolom tanggal/),
   true,
 );
 cek("tabel punya caption untuk pembaca layar", /lp-planner-grid-cap/.test(planner), true);
@@ -320,7 +327,12 @@ cek(
   /disabled=\{customCycle\.length >= MAKS_SIKLUS_KUSTOM\}/.test(planner),
   true,
 );
-cek("panjang siklus ditampilkan ke admin", /Panjang siklus:/.test(planner), true);
+cek(
+  "panjang siklus ditampilkan ke admin",
+  /t\("shift\.panjangSiklus"\)\} <strong>\{customCycle\.length\}<\/strong>/.test(planner) &&
+    kamusBerisi(kamusShift, "shift.panjangSiklus", /Panjang siklus:/),
+  true,
+);
 // Siklus 31 slot harus bisa mengisi penuh bulan 31 hari tanpa berulang.
 const siklus31 = Array.from({ length: 31 }, (_, i) =>
   i % 3 === 0 ? "PAGI" : i % 3 === 1 ? "SIANG" : "MALAM",
@@ -386,12 +398,13 @@ console.log("\n--- Modul 4: hari tanpa jadwal disebut 'Belum dijadwalkan' ---");
 const absensi = readFileSync(join("src", "pages", "dashboard", "attendance.tsx"), "utf8");
 cek(
   "kartu 7 hari memakai 'Belum dijadwalkan', bukan 'Libur'",
-  /status:\s*"Belum dijadwalkan"/.test(absensi),
+  /status:\s*t\("absen\.belumDijadwalkan"\)/.test(absensi) &&
+    /"absen\.belumDijadwalkan":\s*"Belum dijadwalkan"/.test(kamusUmumId),
   true,
 );
 cek(
   "tidak lagi menandai hari tanpa roster sebagai Libur",
-  /status:\s*"Libur"/.test(absensi),
+  /status:\s*("Libur"|t\("[\w.]*[lL]ibur"\))/.test(absensi),
   false,
 );
 

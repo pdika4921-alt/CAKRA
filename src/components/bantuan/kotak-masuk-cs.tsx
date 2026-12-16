@@ -15,6 +15,7 @@ import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import { useWs } from "@/lib/ws-context";
 import { formatTimestampTz } from "@/lib/format";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 interface TiketCs {
   id: number;
@@ -44,29 +45,32 @@ interface DetailTiket {
   pesan: PesanCs[];
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  ai: "Dijawab AI",
-  antrean: "Menunggu CS",
-  ditangani: "Ditangani",
-  selesai: "Selesai",
-  ditutup: "Ditutup",
+const STATUS_LABEL: Record<string, KunciTeks> = {
+  ai: "bantuan.statusAi",
+  antrean: "bantuan.statusAntreanCs",
+  ditangani: "bantuan.statusDitangani",
+  selesai: "bantuan.statusSelesai",
+  ditutup: "bantuan.statusDitutup",
 };
 
-const PRIORITAS_LABEL: Record<string, string> = {
-  rendah: "Prioritas rendah",
-  normal: "Prioritas normal",
-  tinggi: "Prioritas tinggi",
+const PRIORITAS_LABEL: Record<string, KunciTeks> = {
+  rendah: "bantuan.prioritasRendah",
+  normal: "bantuan.prioritasNormal",
+  tinggi: "bantuan.prioritasTinggi",
 };
 
-const FILTER: Array<{ id: string; label: string }> = [
-  { id: "antrean", label: "Antrean" },
-  { id: "ditangani", label: "Ditangani" },
-  { id: "selesai", label: "Selesai" },
+const FILTER: Array<{ id: string; label: KunciTeks }> = [
+  { id: "antrean", label: "bantuan.filterAntrean" },
+  { id: "ditangani", label: "bantuan.statusDitangani" },
+  { id: "selesai", label: "bantuan.statusSelesai" },
 ];
 
 export default function KotakMasukCs() {
   const { selectedCompanyId, timezone } = useAuth();
   const { lastEvent } = useWs();
+  const { t } = useBahasa();
+  const labelStatus = (s: string) => (STATUS_LABEL[s] ? t(STATUS_LABEL[s]) : s);
+  const labelPrioritas = (p: string) => (PRIORITAS_LABEL[p] ? t(PRIORITAS_LABEL[p]) : p);
   const qc = useQueryClient();
   const [filter, setFilter] = useState("antrean");
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -119,7 +123,7 @@ export default function KotakMasukCs() {
       void qc.invalidateQueries({ queryKey: ["cs-tiket"] });
     },
     onError: (e: unknown) =>
-      setGalat(e instanceof Error ? e.message : "Balasan gagal dikirim."),
+      setGalat(e instanceof Error ? e.message : t("bantuan.inboxBalasGagal")),
   });
 
   const selesai = useMutation({
@@ -134,7 +138,7 @@ export default function KotakMasukCs() {
       void qc.invalidateQueries({ queryKey: ["cs-tiket"] });
     },
     onError: (e: unknown) =>
-      setGalat(e instanceof Error ? e.message : "Tiket gagal ditutup."),
+      setGalat(e instanceof Error ? e.message : t("bantuan.inboxTutupGagal")),
   });
 
   const tikets = useMemo(() => daftar.data?.tickets ?? [], [daftar.data]);
@@ -142,7 +146,7 @@ export default function KotakMasukCs() {
   return (
     <div className={`lp-cs-inbox ${selectedId ? "is-open" : ""}`}>
       <aside className="lp-cs-inbox-list">
-        <div className="lp-cs-inbox-tabs" role="tablist" aria-label="Status tiket CS">
+        <div className="lp-cs-inbox-tabs" role="tablist" aria-label={t("bantuan.inboxStatusTiket")}>
           {FILTER.map((f) => (
             <button
               key={f.id}
@@ -155,65 +159,65 @@ export default function KotakMasukCs() {
                 setGalat(null);
               }}
             >
-              {f.label}
+              {t(f.label)}
             </button>
           ))}
         </div>
 
         {daftar.isLoading ? (
-          <p className="lp-bantuan-kosong">Memuat tiket...</p>
+          <p className="lp-bantuan-kosong">{t("bantuan.inboxMemuat")}</p>
         ) : null}
         {daftar.error ? (
           <p className="lp-bantuan-galat" role="alert">
-            {daftar.error instanceof Error ? daftar.error.message : "Tiket gagal dimuat."}
+            {daftar.error instanceof Error ? daftar.error.message : t("bantuan.inboxGagalMuat")}
           </p>
         ) : null}
 
         <ul className="lp-cs-inbox-items">
-          {tikets.map((t) => (
-            <li key={t.id}>
+          {tikets.map((tk) => (
+            <li key={tk.id}>
               <button
                 type="button"
-                className={`lp-cs-inbox-item ${selectedId === t.id ? "is-active" : ""}`}
+                className={`lp-cs-inbox-item ${selectedId === tk.id ? "is-active" : ""}`}
                 onClick={() => {
-                  setSelectedId(t.id);
+                  setSelectedId(tk.id);
                   setBalasan("");
                   setGalat(null);
                 }}
               >
                 <span className="lp-cs-inbox-item-top">
-                  <span className="lp-cs-inbox-name">{t.user_name}</span>
-                  <span className={`lp-cs-inbox-status is-${t.status}`}>
-                    {STATUS_LABEL[t.status] ?? t.status}
+                  <span className="lp-cs-inbox-name">{tk.user_name}</span>
+                  <span className={`lp-cs-inbox-status is-${tk.status}`}>
+                    {labelStatus(tk.status)}
                   </span>
                 </span>
                 <span className="lp-cs-inbox-item-sub">
-                  {t.ticket_no} · {t.kategoriLabel}
-                  {t.priority === "tinggi" ? " · Mendesak" : ""}
+                  {tk.ticket_no} · {tk.kategoriLabel}
+                  {tk.priority === "tinggi" ? t("bantuan.inboxMendesak") : ""}
                 </span>
                 <span className="lp-cs-inbox-item-sub">
-                  {t.site_name || "Tanpa lokasi"} · {formatTimestampTz(t.created_at, timezone)}
+                  {tk.site_name || t("bantuan.tanpaLokasi")} · {formatTimestampTz(tk.created_at, timezone)}
                 </span>
               </button>
             </li>
           ))}
           {!daftar.isLoading && !tikets.length ? (
-            <li className="lp-bantuan-kosong">Tidak ada tiket pada filter ini.</li>
+            <li className="lp-bantuan-kosong">{t("bantuan.inboxKosong")}</li>
           ) : null}
         </ul>
       </aside>
 
-      <section className="lp-cs-inbox-thread" aria-label="Percakapan tiket">
+      <section className="lp-cs-inbox-thread" aria-label={t("bantuan.inboxPercakapan")}>
         {!selectedId ? (
           <div className="lp-cs-inbox-placeholder">
             <Headset aria-hidden="true" />
-            <p>Pilih tiket di daftar untuk membaca dan membalas.</p>
+            <p>{t("bantuan.inboxPilih")}</p>
           </div>
         ) : detail.isLoading ? (
-          <p className="lp-bantuan-kosong">Memuat percakapan...</p>
+          <p className="lp-bantuan-kosong">{t("bantuan.inboxMemuatPercakapan")}</p>
         ) : detail.error ? (
           <p className="lp-bantuan-galat" role="alert">
-            {detail.error instanceof Error ? detail.error.message : "Percakapan gagal dimuat."}
+            {detail.error instanceof Error ? detail.error.message : t("bantuan.inboxPercakapanGagal")}
           </p>
         ) : tiketAktif ? (
           <>
@@ -221,7 +225,7 @@ export default function KotakMasukCs() {
               <button
                 type="button"
                 className="lp-bantuan-kembali lp-cs-inbox-back"
-                aria-label="Kembali ke daftar tiket"
+                aria-label={t("bantuan.inboxKembali")}
                 onClick={() => setSelectedId(null)}
               >
                 <ArrowLeft aria-hidden="true" />
@@ -229,14 +233,14 @@ export default function KotakMasukCs() {
               <div className="lp-cs-inbox-thread-title">
                 <strong>{tiketAktif.user_name}</strong>
                 <span>
-                  {tiketAktif.ticket_no} · {STATUS_LABEL[tiketAktif.status] ?? tiketAktif.status}
+                  {tiketAktif.ticket_no} · {labelStatus(tiketAktif.status)}
                   {" · "}
-                  {PRIORITAS_LABEL[tiketAktif.priority] ?? tiketAktif.priority}
+                  {labelPrioritas(tiketAktif.priority)}
                 </span>
                 <span>
-                  {tiketAktif.site_name || "Tanpa lokasi"}
+                  {tiketAktif.site_name || t("bantuan.tanpaLokasi")}
                   {tiketAktif.claimed_by_name
-                    ? ` · Ditangani ${tiketAktif.claimed_by_name}`
+                    ? t("bantuan.inboxDitanganiOleh", { nama: tiketAktif.claimed_by_name })
                     : ""}
                 </span>
               </div>
@@ -246,14 +250,14 @@ export default function KotakMasukCs() {
                   className="lp-cs-inbox-done"
                   disabled={selesai.isPending}
                   onClick={() => {
-                    if (window.confirm("Tutup tiket ini sebagai selesai?")) selesai.mutate();
+                    if (window.confirm(t("bantuan.inboxKonfirmasiSelesai"))) selesai.mutate();
                   }}
                 >
-                  {selesai.isPending ? "Menutup..." : "Tandai selesai"}
+                  {selesai.isPending ? t("bantuan.inboxMenutup") : t("bantuan.inboxTandaiSelesai")}
                 </button>
               ) : (
                 <span className="lp-cs-inbox-closed">
-                  <CheckCheck aria-hidden="true" /> Selesai
+                  <CheckCheck aria-hidden="true" /> {t("bantuan.statusSelesai")}
                 </span>
               )}
             </header>
@@ -281,7 +285,7 @@ export default function KotakMasukCs() {
                   <p>{p.body}</p>
                   {p.attachment_url ? (
                     <a href={mediaUrl(p.attachment_url)} target="_blank" rel="noreferrer">
-                      <img src={mediaUrl(p.attachment_url)} alt="Lampiran foto" loading="lazy" />
+                      <img src={mediaUrl(p.attachment_url)} alt={t("bantuan.lampiranFoto")} loading="lazy" />
                     </a>
                   ) : null}
                 </div>
@@ -305,7 +309,7 @@ export default function KotakMasukCs() {
               >
                 <input
                   className="lp-cs-inbox-input"
-                  placeholder="Tulis balasan sebagai petugas CS..."
+                  placeholder={t("bantuan.inboxPlaceholder")}
                   maxLength={2000}
                   value={balasan}
                   onChange={(e) => setBalasan(e.target.value)}
@@ -314,7 +318,7 @@ export default function KotakMasukCs() {
                   type="submit"
                   className="lp-cs-inbox-send"
                   disabled={!balasan.trim() || balas.isPending}
-                  aria-label="Kirim balasan"
+                  aria-label={t("bantuan.inboxKirim")}
                 >
                   <Send aria-hidden="true" />
                 </button>

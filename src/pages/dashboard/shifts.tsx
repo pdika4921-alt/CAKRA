@@ -26,6 +26,25 @@ import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
+
+/** Status tukar shift dari server (nilai mentah tetap dipakai untuk logika). */
+const LABEL_STATUS_TUKAR: Record<string, KunciTeks> = {
+  pending: "shift.statusMenunggu",
+  approved: "shift.statusDisetujui",
+  rejected: "shift.statusDitolak",
+};
+
+/** Rentang minggu untuk bahasa selain Indonesia ("30 Nov – 6 Dec 2026"). */
+function labelMingguIntl(mulai: string, selesai: string, locale: string) {
+  const tgl = (iso: string, opsi: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, { ...opsi, timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+  return `${tgl(mulai, { day: "numeric", month: "short" })} – ${tgl(selesai, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  })}`;
+}
 
 interface ShiftsResponse {
   shifts: Array<{
@@ -66,7 +85,12 @@ interface ShiftsResponse {
 }
 
 export default function ShiftsPage() {
+  const { t, locale } = useBahasa();
   const { user, sites, selectedCompanyId, selectedSiteId, can } = useAuth();
+  const labelStatusTukar = (status: string) => {
+    const kunci = LABEL_STATUS_TUKAR[status];
+    return kunci ? t(kunci) : androidLabel(status);
+  };
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -88,9 +112,9 @@ export default function ShiftsPage() {
   const handlePlannerApplied = (r: BulkResult) => {
     setPlannerOpen(false);
     setPlannerResult(
-      `Jadwal tersimpan: ${r.created} baru, ${r.updated} diubah, ${r.removed} dihapus` +
-        (r.skipped ? `, ${r.skipped} dilewati (sudah ada)` : "") +
-        (r.locked ? `, ${r.locked} dikunci karena ada pengajuan tukar shift` : "") +
+      t("shift.jadwalTersimpan", { baru: r.created, diubah: r.updated, dihapus: r.removed }) +
+        (r.skipped ? t("shift.tersimpanDilewati", { jumlah: r.skipped }) : "") +
+        (r.locked ? t("shift.tersimpanDikunci", { jumlah: r.locked }) : "") +
         ".",
     );
     qc.invalidateQueries({ queryKey: ["shifts"] });
@@ -118,7 +142,7 @@ export default function ShiftsPage() {
       setRosterOpen(false);
       qc.invalidateQueries({ queryKey: ["shifts"] });
     },
-    onError: (err) => setRosterErr(err instanceof Error ? err.message : "Konflik jadwal"),
+    onError: (err) => setRosterErr(err instanceof Error ? err.message : t("shift.konflikJadwal")),
   });
 
   const createSwapMutation = useMutation({
@@ -156,8 +180,8 @@ export default function ShiftsPage() {
             ? [
                 {
                   id: "add-roster",
-                  label: "Roster +",
-                  ariaLabel: "Tambah roster",
+                  label: t("shift.rosterPlus"),
+                  ariaLabel: t("shift.tambahRosterAria"),
                   icon: <Plus className="h-4 w-4" />,
                   tone: "primary" as const,
                   onClick: () => setRosterOpen(true),
@@ -166,8 +190,8 @@ export default function ShiftsPage() {
             : []),
           {
             id: "request-swap",
-            label: "Tukar",
-            ariaLabel: "Tukar shift",
+            label: t("shift.tukar"),
+            ariaLabel: t("shift.tukarShift"),
             icon: <ArrowLeftRight className="h-4 w-4" />,
             tone: "secondary",
             onClick: () => setSwapOpen(true),
@@ -183,7 +207,13 @@ export default function ShiftsPage() {
     const weekStart = mondayOf(selectedDate);
     const week = Array.from({ length: 7 }, (_, i) => {
       const iso = addDaysIso(weekStart, i);
-      return { iso, name: HARI_SINGKAT[hariKe(iso)], num: Number(iso.slice(8)) };
+      const name =
+        locale === "id-ID"
+          ? HARI_SINGKAT[hariKe(iso)]
+          : new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
+              new Date(`${iso}T00:00:00Z`),
+            );
+      return { iso, name, num: Number(iso.slice(8)) };
     });
     const dayRosters = rosters.filter((r) => r.roster_date === selectedDate);
     const shiftClass = (code: string) => {
@@ -198,9 +228,9 @@ export default function ShiftsPage() {
     return (
       <div className="lp-shift-shell">
         <AndroidTopBar
-          title="Jadwal & Roster Shift"
-          subtitle="Atur jadwal regu & pengajuan tukar shift"
-          backLabel="Kembali ke beranda"
+          title={t("shift.judulAndroid")}
+          subtitle={t("shift.subAndroid")}
+          backLabel={t("shift.kembaliBeranda")}
           onBack={() => navigate(MENU_HOME_PATH)}
         />
 
@@ -210,8 +240,8 @@ export default function ShiftsPage() {
               <CalendarRange />
             </span>
             <span>
-              <strong>Buat Jadwal Berpola</strong>
-              <small>Mingguan / bulanan · 8 jam, 12 jam, 2-2-1, reguler</small>
+              <strong>{t("shift.buatJadwalBerpola")}</strong>
+              <small>{t("shift.ctaBerpolaSub")}</small>
             </span>
             <ChevronRight aria-hidden="true" />
           </button>
@@ -226,18 +256,18 @@ export default function ShiftsPage() {
         <div className="lp-shift-actions">
           {canManage ? (
             <button type="button" className="lp-shift-btn-outline" onClick={() => setRosterOpen(true)}>
-              <Plus aria-hidden="true" /> Roster Satuan
+              <Plus aria-hidden="true" /> {t("shift.rosterSatuan")}
             </button>
           ) : <span />}
           {can("shifts.swap") ? (
             <button type="button" className="lp-shift-btn-outline" onClick={() => setSwapOpen(true)}>
-              <ArrowLeftRight aria-hidden="true" /> Tukar Shift
+              <ArrowLeftRight aria-hidden="true" /> {t("shift.tukarShiftJudul")}
             </button>
           ) : null}
         </div>
 
         <div className="lp-shift-weeknav">
-          <button type="button" aria-label="Minggu sebelumnya" onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}>
+          <button type="button" aria-label={t("shift.mingguSebelumnya")} onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}>
             <ChevronLeft aria-hidden="true" />
           </button>
           {/*
@@ -246,8 +276,12 @@ export default function ShiftsPage() {
             lama "30–6 · November 2026" menyebut bulan yang salah untuk enam
             dari tujuh harinya.
           */}
-          <span>{labelPeriodeSingkat(week[0].iso, week[6].iso)}</span>
-          <button type="button" aria-label="Minggu berikutnya" onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}>
+          <span>
+            {locale === "id-ID"
+              ? labelPeriodeSingkat(week[0].iso, week[6].iso)
+              : labelMingguIntl(week[0].iso, week[6].iso, locale)}
+          </span>
+          <button type="button" aria-label={t("shift.mingguBerikutnya")} onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}>
             <ChevronRight aria-hidden="true" />
           </button>
         </div>
@@ -275,7 +309,7 @@ export default function ShiftsPage() {
         </div>
 
         <div className="lp-shift-roster">
-          <p className="lp-shift-section-title">Roster Aktif · {selectedDate}</p>
+          <p className="lp-shift-section-title">{t("shift.rosterAktif", { tanggal: selectedDate })}</p>
           {dayRosters.length ? (
             <div className="lp-shift-list">
               {dayRosters.map((r) => (
@@ -290,55 +324,55 @@ export default function ShiftsPage() {
             </div>
           ) : (
             <div className="lp-shift-empty">
-              <p>Belum ada roster pada tanggal ini.</p>
-              {canManage ? <button type="button" className="lp-shift-btn-outline" onClick={() => setRosterOpen(true)}>+ Tambah Roster Tanggal Ini</button> : null}
+              <p>{t("shift.belumAdaRosterTanggal")}</p>
+              {canManage ? <button type="button" className="lp-shift-btn-outline" onClick={() => setRosterOpen(true)}>{t("shift.tambahRosterTanggal")}</button> : null}
             </div>
           )}
         </div>
 
         <div className="lp-shift-swap">
-          <p className="lp-shift-section-title">Pengajuan Tukar Shift · Persetujuan Danru</p>
+          <p className="lp-shift-section-title">{t("shift.pengajuanTukarDanru")}</p>
           {pendingSwaps.length ? (
             <div className="lp-shift-list">
               {pendingSwaps.map((sw) => (
                 <div key={sw.id} className="lp-shift-swap-card">
-                  <span className="lp-shift-swap-badge">Menunggu Danru</span>
+                  <span className="lp-shift-swap-badge">{t("shift.menungguDanru")}</span>
                   <p className="lp-shift-swap-title">{sw.requester_name} → {sw.target_name}</p>
                   <p className="lp-shift-roster-meta">{sw.roster_date} · {sw.shift_name}</p>
                   {sw.reason ? <p className="lp-shift-roster-meta">{sw.reason}</p> : null}
                   {canManage ? (
                     <div className="lp-shift-swap-actions">
-                      <button type="button" className="lp-shift-btn-emerald" onClick={() => approveSwapMutation.mutate({ id: sw.id, status: "approved" })}><Check aria-hidden="true" /> Setujui</button>
-                      <button type="button" className="lp-shift-btn-ghost" onClick={() => approveSwapMutation.mutate({ id: sw.id, status: "rejected" })}><X aria-hidden="true" /> Tolak</button>
+                      <button type="button" className="lp-shift-btn-emerald" onClick={() => approveSwapMutation.mutate({ id: sw.id, status: "approved" })}><Check aria-hidden="true" /> {t("shift.setujui")}</button>
+                      <button type="button" className="lp-shift-btn-ghost" onClick={() => approveSwapMutation.mutate({ id: sw.id, status: "rejected" })}><X aria-hidden="true" /> {t("shift.tolak")}</button>
                     </div>
                   ) : null}
                 </div>
               ))}
             </div>
           ) : (
-            <div className="lp-shift-empty"><p>Belum ada antrean tukar shift.</p></div>
+            <div className="lp-shift-empty"><p>{t("shift.belumAdaAntrean")}</p></div>
           )}
         </div>
 
-        <Dialog open={rosterOpen} onOpenChange={setRosterOpen} title="Buat Roster" description="Cegah jadwal ganda.">
+        <Dialog open={rosterOpen} onOpenChange={setRosterOpen} title={t("shift.buatRoster")} description={t("shift.cegahGanda")}>
           <div className="space-y-3 text-sm">
             {rosterErr ? <div className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-surface)] p-2.5 text-[var(--lp-alert-ink)]">{rosterErr}</div> : null}
-            <div><label className="mb-1 block font-medium">Site</label><Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>{sites.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}</Select></div>
-            <div><label className="mb-1 block font-medium">Personel</label><Select value={userId || data?.personnel[0]?.id || ""} onChange={(e) => setUserId(e.target.value)}>{data?.personnel.map((p) => (<option key={p.id} value={p.id}>{p.full_name}</option>))}</Select></div>
+            <div><label className="mb-1 block font-medium">{t("shift.site")}</label><Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>{sites.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}</Select></div>
+            <div><label className="mb-1 block font-medium">{t("shift.personel")}</label><Select value={userId || data?.personnel[0]?.id || ""} onChange={(e) => setUserId(e.target.value)}>{data?.personnel.map((p) => (<option key={p.id} value={p.id}>{p.full_name}</option>))}</Select></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><label className="mb-1 block font-medium">Shift</label><Select value={shiftId} onChange={(e) => setShiftId(e.target.value)}>{shifts.map((sh) => (<option key={sh.id} value={sh.id}>{sh.name} ({sh.start_time})</option>))}</Select></div>
-              <div><label className="mb-1 block font-medium">Tanggal</label><Input type="date" value={rosterDate} onChange={(e) => setRosterDate(e.target.value)} /></div>
+              <div><label className="mb-1 block font-medium">{t("shift.shiftLabel")}</label><Select value={shiftId} onChange={(e) => setShiftId(e.target.value)}>{shifts.map((sh) => (<option key={sh.id} value={sh.id}>{sh.name} ({sh.start_time})</option>))}</Select></div>
+              <div><label className="mb-1 block font-medium">{t("shift.tanggal")}</label><Input type="date" value={rosterDate} onChange={(e) => setRosterDate(e.target.value)} /></div>
             </div>
-            <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setRosterOpen(false)}>Batal</Button><Button size="sm" onClick={() => addRosterMutation.mutate()}>Simpan</Button></div>
+            <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setRosterOpen(false)}>{t("shift.batal")}</Button><Button size="sm" onClick={() => addRosterMutation.mutate()}>{t("shift.simpan")}</Button></div>
           </div>
         </Dialog>
 
-        <Dialog open={swapOpen} onOpenChange={setSwapOpen} title="Tukar Shift">
+        <Dialog open={swapOpen} onOpenChange={setSwapOpen} title={t("shift.tukarShiftJudul")}>
           <div className="space-y-3 text-sm">
-            <div><label className="mb-1 block font-medium">Jadwal</label><Select value={swapRosterId || rosters[0]?.id || ""} onChange={(e) => setSwapRosterId(e.target.value)}>{rosters.map((r) => (<option key={r.id} value={r.id}>{r.roster_date} · {r.full_name} ({r.shift_name})</option>))}</Select></div>
-            <div><label className="mb-1 block font-medium">Pengganti</label><Select value={swapTargetUserId || data?.personnel[0]?.id || ""} onChange={(e) => setSwapTargetUserId(e.target.value)}>{data?.personnel.map((p) => (<option key={p.id} value={p.id}>{p.full_name}</option>))}</Select></div>
-            <div><label className="mb-1 block font-medium">Alasan</label><Input placeholder="Alasan..." value={swapReason} onChange={(e) => setSwapReason(e.target.value)} /></div>
-            <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setSwapOpen(false)}>Batal</Button><Button size="sm" onClick={() => createSwapMutation.mutate()} disabled={!swapReason.trim()}>Ajukan</Button></div>
+            <div><label className="mb-1 block font-medium">{t("shift.jadwal")}</label><Select value={swapRosterId || rosters[0]?.id || ""} onChange={(e) => setSwapRosterId(e.target.value)}>{rosters.map((r) => (<option key={r.id} value={r.id}>{r.roster_date} · {r.full_name} ({r.shift_name})</option>))}</Select></div>
+            <div><label className="mb-1 block font-medium">{t("shift.pengganti")}</label><Select value={swapTargetUserId || data?.personnel[0]?.id || ""} onChange={(e) => setSwapTargetUserId(e.target.value)}>{data?.personnel.map((p) => (<option key={p.id} value={p.id}>{p.full_name}</option>))}</Select></div>
+            <div><label className="mb-1 block font-medium">{t("shift.alasan")}</label><Input placeholder={t("shift.alasanPh")} value={swapReason} onChange={(e) => setSwapReason(e.target.value)} /></div>
+            <div className="flex justify-end gap-2 pt-2"><Button variant="outline" size="sm" onClick={() => setSwapOpen(false)}>{t("shift.batal")}</Button><Button size="sm" onClick={() => createSwapMutation.mutate()} disabled={!swapReason.trim()}>{t("shift.ajukan")}</Button></div>
           </div>
         </Dialog>
 
@@ -361,19 +395,18 @@ export default function ShiftsPage() {
     <div className="space-y-6">
       {IS_ANDROID_BUILD ? (
         <AndroidPageHeader
-          title="Shift"
-          description="Roster & tukar shift."
+          title={t("shift.shiftLabel")}
+          description={t("shift.rosterTukarDesk")}
           actions={<AndroidActions actions={androidHeaderActions} />}
         />
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
-              Jadwal Shift, Roster Bulanan & Tukar Shift
+              {t("shift.judulWeb")}
             </h1>
             <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
-              Deteksi otomatis konflik shift ganda di tanggal sama serta pembatasan jam kerja
-              mingguan.
+              {t("shift.subWeb")}
             </p>
           </div>
 
@@ -381,18 +414,18 @@ export default function ShiftsPage() {
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" onClick={() => setSwapOpen(true)}>
                 <ArrowLeftRight className="h-4 w-4" />
-                <span>Ajukan Tukar Shift</span>
+                <span>{t("shift.ajukanTukarShift")}</span>
               </Button>
               {canManage && (
                 <Button size="sm" variant="outline" onClick={() => setRosterOpen(true)}>
                   <Plus className="h-4 w-4" />
-                  <span>Tambah Roster</span>
+                  <span>{t("shift.tambahRosterJudul")}</span>
                 </Button>
               )}
               {canManage && (
                 <Button size="sm" onClick={() => setPlannerOpen(true)}>
                   <CalendarRange className="h-4 w-4" />
-                  <span>Buat Jadwal Berpola</span>
+                  <span>{t("shift.buatJadwalBerpola")}</span>
                 </Button>
               )}
             </div>
@@ -401,9 +434,9 @@ export default function ShiftsPage() {
       )}
 
       {IS_ANDROID_BUILD ? (
-        <AndroidCompactCard title="Master shift" description="Jam & durasi.">
+        <AndroidCompactCard title={t("shift.masterShift")} description={t("shift.jamDurasi")}>
           {data?.shifts.length ? (
-            <div className="flex flex-wrap gap-1" role="list" aria-label="Daftar master shift">
+            <div className="flex flex-wrap gap-1" role="list" aria-label={t("shift.daftarMasterShift")}>
               {data.shifts.map((sh) => (
                 <span
                   key={sh.id}
@@ -415,7 +448,7 @@ export default function ShiftsPage() {
               ))}
             </div>
           ) : (
-            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada master shift.</p>
+            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">{t("shift.belumAdaMaster")}</p>
           )}
         </AndroidCompactCard>
       ) : (
@@ -427,7 +460,7 @@ export default function ShiftsPage() {
                   <span className="font-mono text-sm font-semibold text-[var(--lp-safe-ink)]">
                     {sh.code}
                   </span>
-                  <span className="font-mono text-sm text-[var(--lp-ink-soft)]">Maks {sh.max_hours} jam</span>
+                  <span className="font-mono text-sm text-[var(--lp-ink-soft)]">{t("shift.maksJam", { jam: sh.max_hours })}</span>
                 </div>
                 <CardTitle className="text-base">{sh.name}</CardTitle>
                 <CardDescription className="font-mono tabular-nums">
@@ -442,11 +475,11 @@ export default function ShiftsPage() {
       {IS_ANDROID_BUILD ? (
         data?.rosters.length ? (
           <AndroidCompactCard
-            title="Roster regu"
-            description="Jadwal per site."
+            title={t("shift.rosterRegu")}
+            description={t("shift.jadwalPerSite")}
           >
           {data?.rosters.length ? (
-            <AndroidCompactList label="Daftar roster regu">
+            <AndroidCompactList label={t("shift.daftarRosterRegu")}>
               {data.rosters.map((r) => (
                 <AndroidCompactItem
                   key={r.id}
@@ -463,30 +496,30 @@ export default function ShiftsPage() {
                     </StatusText>
                   }
                 >
-                  <p>Kode: {r.shift_code}</p>
+                  <p>{t("shift.kode", { kode: r.shift_code })}</p>
                 </AndroidCompactItem>
               ))}
             </AndroidCompactList>
           ) : (
-            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada roster.</p>
+            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">{t("shift.belumAdaRoster")}</p>
           )}
           </AndroidCompactCard>
         ) : null
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>Roster Penugasan Regu</CardTitle>
-            <CardDescription>Jadwal aktif per site beserta verifikasi bentrok jam kerja</CardDescription>
+            <CardTitle>{t("shift.rosterPenugasan")}</CardTitle>
+            <CardDescription>{t("shift.rosterPenugasanSub")}</CardDescription>
           </CardHeader>
           <CardContent className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
                 <tr>
-                  <th className="py-2 pr-4 font-medium">Tanggal</th>
-                  <th className="py-2 pr-4 font-medium">Personel</th>
-                  <th className="py-2 pr-4 font-medium">Site</th>
-                  <th className="py-2 pr-4 font-medium">Shift</th>
-                  <th className="py-2 font-medium text-right">Jam Tugas</th>
+                  <th className="py-2 pr-4 font-medium">{t("shift.tanggal")}</th>
+                  <th className="py-2 pr-4 font-medium">{t("shift.personel")}</th>
+                  <th className="py-2 pr-4 font-medium">{t("shift.site")}</th>
+                  <th className="py-2 pr-4 font-medium">{t("shift.shiftLabel")}</th>
+                  <th className="py-2 font-medium text-right">{t("shift.jamTugas")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--lp-line)]">
@@ -513,11 +546,11 @@ export default function ShiftsPage() {
 
       {IS_ANDROID_BUILD ? (
         <AndroidCompactCard
-          title="Tukar shift"
-          description="Persetujuan Danru."
+          title={t("shift.tukarShift")}
+          description={t("shift.persetujuanDanru")}
         >
           {data?.swaps.length ? (
-            <AndroidCompactList label="Antrean tukar shift">
+            <AndroidCompactList label={t("shift.antreanTukar")}>
               {data.swaps.map((sw) => {
                 const tone = (
                   sw.status === "approved"
@@ -532,15 +565,15 @@ export default function ShiftsPage() {
                     title={`${sw.requester_name} → ${sw.target_name}`}
                     meta={`${sw.roster_date} · ${sw.shift_name}`}
                     summary={sw.reason}
-                    status={<StatusText tone={tone}>{androidLabel(sw.status)}</StatusText>}
+                    status={<StatusText tone={tone}>{labelStatusTukar(sw.status)}</StatusText>}
                   >
-                    {sw.approved_by_name ? <p>Oleh: {sw.approved_by_name}</p> : null}
+                    {sw.approved_by_name ? <p>{t("shift.oleh", { nama: sw.approved_by_name })}</p> : null}
                     {sw.status === "pending" && canManage ? (
                       <AndroidActions
                         actions={[
                           {
                             id: `approve-${sw.id}`,
-                            label: "Setujui",
+                            label: t("shift.setujui"),
                             icon: <Check className="h-4 w-4" />,
                             tone: "primary",
                             onClick: () =>
@@ -548,7 +581,7 @@ export default function ShiftsPage() {
                           },
                           {
                             id: `reject-${sw.id}`,
-                            label: "Tolak",
+                            label: t("shift.tolak"),
                             icon: <X className="h-4 w-4" />,
                             tone: "secondary",
                             onClick: () =>
@@ -564,14 +597,14 @@ export default function ShiftsPage() {
           ) : (
             <div className="space-y-2">
               <p className="py-2 text-sm text-[var(--lp-ink-soft)]">
-                Belum ada antrean tukar shift. Guard dapat mengajukan dari tombol Tukar di atas.
+                {t("shift.belumAdaAntreanGuard")}
               </p>
               <AndroidActions
                 actions={[
                   {
                     id: "request-swap-empty",
-                    label: "Ajukan Tukar",
-                    ariaLabel: "Ajukan tukar shift",
+                    label: t("shift.ajukanTukar"),
+                    ariaLabel: t("shift.ajukanTukarAria"),
                     icon: <ArrowLeftRight className="h-4 w-4" />,
                     tone: "secondary",
                     onClick: () => setSwapOpen(true),
@@ -584,8 +617,8 @@ export default function ShiftsPage() {
       ) : (
         <Card>
           <CardHeader>
-            <CardTitle>Antrean Tukar Shift</CardTitle>
-            <CardDescription>Persetujuan Danru / Supervisor</CardDescription>
+            <CardTitle>{t("shift.antreanTukarJudul")}</CardTitle>
+            <CardDescription>{t("shift.persetujuanDanruSupervisor")}</CardDescription>
           </CardHeader>
           <CardContent className="divide-y divide-[var(--lp-line)]">
             {data?.swaps.map((sw) => (
@@ -609,7 +642,7 @@ export default function ShiftsPage() {
                           : "amber"
                     }
                   >
-                    {sw.status.toUpperCase()}
+                    {labelStatusTukar(sw.status).toUpperCase()}
                   </StatusText>
                   {sw.status === "pending" && canManage && (
                     <>
@@ -619,7 +652,7 @@ export default function ShiftsPage() {
                         onClick={() => approveSwapMutation.mutate({ id: sw.id, status: "approved" })}
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>Setujui</span>
+                        <span>{t("shift.setujui")}</span>
                       </Button>
                       <Button
                         size="sm"
@@ -628,7 +661,7 @@ export default function ShiftsPage() {
                         onClick={() => approveSwapMutation.mutate({ id: sw.id, status: "rejected" })}
                       >
                         <X className="h-3.5 w-3.5" />
-                        <span>Tolak</span>
+                        <span>{t("shift.tolak")}</span>
                       </Button>
                     </>
                   )}
@@ -643,11 +676,11 @@ export default function ShiftsPage() {
       <Dialog
         open={rosterOpen}
         onOpenChange={setRosterOpen}
-        title={IS_ANDROID_BUILD ? "Tambah Roster" : "Tambahkan Jadwal Roster"}
+        title={IS_ANDROID_BUILD ? t("shift.tambahRosterJudul") : t("shift.tambahkanJadwalRoster")}
         description={
           IS_ANDROID_BUILD
-            ? "Cegah jadwal ganda."
-            : "Sistem menolak penugasan ganda pada tanggal yang sama."
+            ? t("shift.cegahGanda")
+            : t("shift.sistemMenolakGanda")
         }
       >
         <div className="space-y-3 text-sm">
@@ -657,7 +690,7 @@ export default function ShiftsPage() {
             </div>
           )}
           <div>
-            <label className="mb-1 block font-medium">Site</label>
+            <label className="mb-1 block font-medium">{t("shift.site")}</label>
             <Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -667,7 +700,7 @@ export default function ShiftsPage() {
             </Select>
           </div>
           <div>
-            <label className="mb-1 block font-medium">Personel</label>
+            <label className="mb-1 block font-medium">{t("shift.personel")}</label>
             <Select
               value={userId || data?.personnel[0]?.id || ""}
               onChange={(e) => setUserId(e.target.value)}
@@ -681,7 +714,7 @@ export default function ShiftsPage() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block font-medium">Shift</label>
+              <label className="mb-1 block font-medium">{t("shift.shiftLabel")}</label>
               <Select value={shiftId} onChange={(e) => setShiftId(e.target.value)}>
                 {data?.shifts.map((sh) => (
                   <option key={sh.id} value={sh.id}>
@@ -691,7 +724,7 @@ export default function ShiftsPage() {
               </Select>
             </div>
             <div>
-              <label className="mb-1 block font-medium">Tanggal</label>
+              <label className="mb-1 block font-medium">{t("shift.tanggal")}</label>
               <Input
                 type="date"
                 value={rosterDate}
@@ -701,10 +734,10 @@ export default function ShiftsPage() {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" size="sm" onClick={() => setRosterOpen(false)}>
-              Batal
+              {t("shift.batal")}
             </Button>
             <Button size="sm" onClick={() => addRosterMutation.mutate()}>
-              {IS_ANDROID_BUILD ? "Simpan" : "Simpan Jadwal"}
+              {IS_ANDROID_BUILD ? t("shift.simpan") : t("shift.simpanJadwal")}
             </Button>
           </div>
         </div>
@@ -714,12 +747,12 @@ export default function ShiftsPage() {
       <Dialog
         open={swapOpen}
         onOpenChange={setSwapOpen}
-        title={IS_ANDROID_BUILD ? "Tukar Shift" : "Ajukan Tukar Shift"}
+        title={IS_ANDROID_BUILD ? t("shift.tukarShiftJudul") : t("shift.ajukanTukarShift")}
       >
         <div className="space-y-3 text-sm">
           <div>
             <label className="mb-1 block font-medium">
-              {IS_ANDROID_BUILD ? "Jadwal" : "Jadwal yang Ditukar"}
+              {IS_ANDROID_BUILD ? t("shift.jadwal") : t("shift.jadwalDitukar")}
             </label>
             <Select
               value={swapRosterId || data?.rosters[0]?.id || ""}
@@ -733,7 +766,7 @@ export default function ShiftsPage() {
             </Select>
           </div>
           <div>
-            <label className="mb-1 block font-medium">Pengganti</label>
+            <label className="mb-1 block font-medium">{t("shift.pengganti")}</label>
             <Select
               value={swapTargetUserId || data?.personnel[0]?.id || ""}
               onChange={(e) => setSwapTargetUserId(e.target.value)}
@@ -746,23 +779,23 @@ export default function ShiftsPage() {
             </Select>
           </div>
           <div>
-            <label className="mb-1 block font-medium">Alasan</label>
+            <label className="mb-1 block font-medium">{t("shift.alasan")}</label>
             <Input
-              placeholder={IS_ANDROID_BUILD ? "Alasan..." : "Alasan tukar shift..."}
+              placeholder={IS_ANDROID_BUILD ? t("shift.alasanPh") : t("shift.alasanTukarPh")}
               value={swapReason}
               onChange={(e) => setSwapReason(e.target.value)}
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" size="sm" onClick={() => setSwapOpen(false)}>
-              Batal
+              {t("shift.batal")}
             </Button>
             <Button
               size="sm"
               onClick={() => createSwapMutation.mutate()}
               disabled={!swapReason.trim()}
             >
-              Ajukan
+              {t("shift.ajukan")}
             </Button>
           </div>
         </div>

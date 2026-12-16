@@ -497,7 +497,7 @@ export default function DashboardLayout() {
     const tangani = (event: Event) => {
       const pesan = (event as CustomEvent<string>).detail;
       setQuickSosError(
-        `Notifikasi "Sedang bertugas" gagal dinyalakan: ${pesan}. Buka aplikasi lalu periksa Kesiapan HP di Profil.`,
+        terjemah("akun.layananGagal", { pesan }),
       );
     };
     window.addEventListener("tugas:layanan-gagal", tangani);
@@ -517,7 +517,7 @@ export default function DashboardLayout() {
       try { sessionStorage.setItem("lp-sos-focus", String(activeSosBanner.id)); } catch {}
       navigate("/dashboard/monitoring");
     } catch (error) {
-      setSosRespondError(error instanceof Error ? error.message : "Respons SOS gagal dikirim. Periksa koneksi lalu coba lagi.");
+      setSosRespondError(error instanceof Error ? error.message : t("akun.sosResponGagal"));
     } finally {
       setSosRespondLoading(false);
     }
@@ -553,7 +553,7 @@ export default function DashboardLayout() {
       data-scrolled={isiDigulir ? "1" : "0"}
     >
       <a href="#konten-dashboard" className="lp-skip">
-        Lewati ke konten dashboard
+        {t("akun.lewatiKonten")}
       </a>
 
       {/* Sidebar desktop — tidak dipakai di APK */}
@@ -570,7 +570,7 @@ export default function DashboardLayout() {
             </Link>
           </div>
 
-          <nav className="space-y-1 p-3" aria-label="Menu dashboard">
+          <nav className="space-y-1 p-3" aria-label={t("akun.menuDashboard")}>
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const active = item.exact
@@ -616,7 +616,7 @@ export default function DashboardLayout() {
             onClick={handleLogout}
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Keluar sesi</span>
+            <span>{t("header.keluarSesi")}</span>
           </Button>
         </div>
       </aside>
@@ -635,7 +635,7 @@ export default function DashboardLayout() {
             id="menu-dashboard-seluler"
             role="dialog"
             aria-modal="true"
-            aria-label="Menu dashboard"
+            aria-label={t("akun.menuDashboard")}
             className="relative z-10 flex w-72 flex-col justify-between border-r border-[var(--lp-line)] bg-[var(--lp-surface)] p-4"
           >
             <div>
@@ -651,15 +651,15 @@ export default function DashboardLayout() {
                   type="button"
                   onClick={closeMobileNav}
                   className="cursor-pointer p-1 text-[var(--lp-ink-soft)] hover:text-[var(--lp-ink)]"
-                  aria-label="Tutup menu"
+                  aria-label={t("akun.tutupMenu")}
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </button>
               </div>
               <p className="mt-3 text-sm text-[var(--lp-ink-soft)]">
-                Masuk sebagai <span className="font-semibold">{roleLabel}</span>
+                {t("akun.masukSebagai")} <span className="font-semibold">{roleLabel}</span>
               </p>
-              <nav className="mt-3 space-y-1" aria-label="Menu dashboard seluler">
+              <nav className="mt-3 space-y-1" aria-label={t("akun.menuDashboardSeluler")}>
                 {visibleNavItems.map((item) => {
                   const Icon = item.icon;
                   const active = item.exact
@@ -691,7 +691,7 @@ export default function DashboardLayout() {
             </div>
             <Button variant="outline" size="sm" onClick={handleLogout}>
               <LogOut className="h-4 w-4" aria-hidden="true" />
-              <span>Keluar sesi</span>
+              <span>{t("header.keluarSesi")}</span>
             </Button>
           </aside>
         </div>
@@ -796,7 +796,7 @@ export default function DashboardLayout() {
                   type="button"
                   onClick={() => setMobileNavOpen(true)}
                   className="cursor-pointer rounded-lg border border-[var(--lp-line)] p-2 text-[var(--lp-navy)] lg:hidden"
-                  aria-label="Buka navigasi dashboard"
+                  aria-label={t("akun.bukaNavigasi")}
                   aria-expanded={mobileNavOpen}
                   aria-controls="menu-dashboard-seluler"
                 >
@@ -804,7 +804,7 @@ export default function DashboardLayout() {
                 </button>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 text-sm text-[var(--lp-ink-soft)]">
-                    <span>Dashboard</span>
+                    <span>{t("akun.dashboard")}</span>
                     <span aria-hidden="true">/</span>
                     <span className="truncate font-medium text-[var(--lp-ink)]">
                       {currentTitle}
@@ -816,7 +816,7 @@ export default function DashboardLayout() {
               <div className="flex flex-wrap items-center gap-2.5">
                 {companies.length > 1 && (
                   <Select
-                    aria-label="Pilih perusahaan"
+                    aria-label={t("header.pilihPerusahaan")}
                     className="w-full sm:w-48"
                     value={selectedCompanyId ?? ""}
                     onChange={(e) => {
@@ -852,7 +852,7 @@ export default function DashboardLayout() {
                 </Select>
 
                 <Select
-                  aria-label="Zona waktu"
+                  aria-label={t("akun.zonaWaktu")}
                   className="hidden w-20 sm:block"
                   value={timezone}
                   onChange={(e) => setTimezone(e.target.value as IndonesiaTimezone)}
@@ -875,7 +875,7 @@ export default function DashboardLayout() {
                       connected ? "bg-[var(--lp-safe)]" : "bg-[var(--lp-amber)]"
                     }`}
                   />
-                  <span>{connected ? "Tersambung" : "Menyambung"}</span>
+                  <span>{connected ? t("akun.tersambung") : t("akun.menyambung")}</span>
                 </span>
 
                 {can("sos.trigger") && (
@@ -912,10 +912,10 @@ export default function DashboardLayout() {
           <div className="no-print mx-4 mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="font-semibold">SOS Anda aktif {activeSenderSos.ticket_no ? `(${activeSenderSos.ticket_no})` : ""}</p>
-                <p className="text-xs">Status: {activeSenderSos.status || "active"} • Penerima: {activeSenderSos.recipient_count ?? "-"} • GPS berkala dikirim.</p>
+                <p className="font-semibold">{t("akun.sosAndaAktif")} {activeSenderSos.ticket_no ? `(${activeSenderSos.ticket_no})` : ""}</p>
+                <p className="text-xs">{t("akun.sosStatusPengirim", { status: activeSenderSos.status || "active", penerima: activeSenderSos.recipient_count ?? "-" })}</p>
               </div>
-              <button type="button" className="lp-btn-secondary" onClick={() => { try { sessionStorage.setItem("lp-sos-focus", String(activeSenderSos.id)); } catch {} navigate("/dashboard/monitoring"); }}>Lihat status</button>
+              <button type="button" className="lp-btn-secondary" onClick={() => { try { sessionStorage.setItem("lp-sos-focus", String(activeSenderSos.id)); } catch {} navigate("/dashboard/monitoring"); }}>{t("akun.lihatStatus")}</button>
             </div>
           </div>
         ) : null}
@@ -930,44 +930,44 @@ export default function DashboardLayout() {
               <span className="lp-sos-modal-icon" aria-hidden="true">
                 <AlertTriangle />
               </span>
-              <p className="lp-sos-modal-eyebrow">ALARM DARURAT</p>
-              <h2 id="lp-sos-modal-title" className="lp-sos-modal-title">SOS Butuh Respons</h2>
+              <p className="lp-sos-modal-eyebrow">{t("akun.alarmDarurat")}</p>
+              <h2 id="lp-sos-modal-title" className="lp-sos-modal-title">{t("akun.sosButuhRespons")}</h2>
               <p className="lp-sos-modal-meta">
                 {activeSosBanner.ticket_no ? `${activeSosBanner.ticket_no} • ` : ""}
-                {(activeSosBanner as any).emergency_type || "Darurat Umum"} • Lv {activeSosBanner.escalation_level || 1}
+                {(activeSosBanner as any).emergency_type || t("akun.daruratUmum")} • Lv {activeSosBanner.escalation_level || 1}
               </p>
               <dl className="lp-sos-modal-info">
-                <div><dt>Petugas</dt><dd>{activeSosBanner.guard_name || "-"}</dd></div>
-                <div><dt>Lokasi</dt><dd>{activeSosBanner.site_name || "-"}</dd></div>
-                {activeSosBanner.note ? <div><dt>Catatan</dt><dd>{activeSosBanner.note}</dd></div> : null}
-                <div><dt>Penerima</dt><dd>{(activeSosBanner as any).recipient_count ?? (activeSosBanner as any).recipients?.length ?? 0} petugas ditargetkan</dd></div>
+                <div><dt>{t("akun.petugas")}</dt><dd>{activeSosBanner.guard_name || "-"}</dd></div>
+                <div><dt>{t("akun.lokasi")}</dt><dd>{activeSosBanner.site_name || "-"}</dd></div>
+                {activeSosBanner.note ? <div><dt>{t("akun.catatan")}</dt><dd>{activeSosBanner.note}</dd></div> : null}
+                <div><dt>{t("akun.penerima")}</dt><dd>{t("akun.petugasDitargetkan", { n: (activeSosBanner as any).recipient_count ?? (activeSosBanner as any).recipients?.length ?? 0 })}</dd></div>
               </dl>
               {(activeSosBanner as any).responders?.length ? (
                 <p className="lp-sos-modal-hint">
                   {(() => {
                     const responders = (activeSosBanner as any).responders || [];
                     const enRoute = responders.filter((r: any) => r.action === "menuju").slice(-1)[0];
-                    return enRoute ? `${enRoute.user_name} sedang menuju lokasi. ` : "";
+                    return enRoute ? t("akun.sedangMenuju", { nama: enRoute.user_name }) : "";
                   })()}
-                  Responder: {(activeSosBanner as any).responders.slice(-2).map((r: any) => `${r.user_name} (${r.action})`).join(", ")}
+                  {t("akun.responder")} {(activeSosBanner as any).responders.slice(-2).map((r: any) => `${r.user_name} (${r.action})`).join(", ")}
                 </p>
               ) : (
-                <p className="lp-sos-modal-hint">Belum ada yang merespons. Alarm tetap berbunyi sampai ada respons.</p>
+                <p className="lp-sos-modal-hint">{t("akun.belumAdaRespons")}</p>
               )}
               <p className="lp-sos-modal-hint" style={{ marginTop: 8, fontSize: 12, opacity: 0.85 }}>
-                Catatan platform: web/PWA tidak bisa menjamin bunyi saat HP silent/background. Android/iOS perlu izin notifikasi prioritas tinggi.
+                {t("akun.catatanPlatform")}
               </p>
               {sosRespondError ? <p className="lp-sos-modal-error" role="alert">{sosRespondError}</p> : null}
               <div className="lp-sos-modal-actions" style={{ display: "grid", gap: 8 }}>
                 <button type="button" className="lp-sos-modal-primary" onClick={() => void handleRespondSos("menuju")} disabled={sosRespondLoading}>
                   <AlertTriangle aria-hidden="true" />
-                  <span>{sosRespondLoading ? "Mengirim..." : "SAYA MERESPONS"}</span>
+                  <span>{sosRespondLoading ? t("akun.mengirimTitik") : t("akun.sayaMerespons")}</span>
                 </button>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                  <button type="button" className="lp-btn-secondary" onClick={() => { try { sessionStorage.setItem("lp-sos-focus", String(activeSosBanner.id)); } catch {} navigate("/dashboard/monitoring"); }} disabled={sosRespondLoading}>Lihat Peta</button>
-                  <button type="button" className="lp-btn-secondary" onClick={callSosSender} disabled={sosRespondLoading || !(activeSosBanner as any)?.guard_phone}>Telepon Pengirim</button>
+                  <button type="button" className="lp-btn-secondary" onClick={() => { try { sessionStorage.setItem("lp-sos-focus", String(activeSosBanner.id)); } catch {} navigate("/dashboard/monitoring"); }} disabled={sosRespondLoading}>{t("akun.lihatPeta")}</button>
+                  <button type="button" className="lp-btn-secondary" onClick={callSosSender} disabled={sosRespondLoading || !(activeSosBanner as any)?.guard_phone}>{t("akun.teleponPengirim")}</button>
                 </div>
-                <button type="button" className="lp-btn-ghost" onClick={() => void handleRespondSos("melihat")} disabled={sosRespondLoading}>Tandai Sudah Melihat</button>
+                <button type="button" className="lp-btn-ghost" onClick={() => void handleRespondSos("melihat")} disabled={sosRespondLoading}>{t("akun.tandaiMelihat")}</button>
               </div>
             </div>
           </div>
@@ -983,12 +983,13 @@ export default function DashboardLayout() {
               <div>
                 <strong className="font-semibold">
                   {IS_ANDROID_BUILD
-                    ? `SOS aktif · Lv ${activeSosBanner.escalation_level}`
-                    : `Alarm SOS${
-                        activeSosBanner.ticket_no ? ` ${activeSosBanner.ticket_no}` : ""
-                      } aktif (eskalasi level ${activeSosBanner.escalation_level})`}
+                    ? t("akun.sosAktifLv", { lv: activeSosBanner.escalation_level ?? "" })
+                    : t("akun.alarmSosAktif", {
+                        tiket: activeSosBanner.ticket_no ? ` ${activeSosBanner.ticket_no}` : "",
+                        lv: activeSosBanner.escalation_level ?? "",
+                      })}
                 </strong>{" "}
-                — {activeSosBanner.guard_name} di {activeSosBanner.site_name}
+                — {t("akun.petugasDiSite", { nama: activeSosBanner.guard_name ?? "", site: activeSosBanner.site_name ?? "" })}
                 {activeSosBanner.note ? ` · ${activeSosBanner.note}` : ""}
               </div>
             </div>
@@ -1015,10 +1016,10 @@ export default function DashboardLayout() {
                 }}
               >
                 {location.pathname === "/dashboard/monitoring"
-                  ? "Lihat Lokasi SOS"
+                  ? t("akun.lihatLokasiSos")
                   : IS_ANDROID_BUILD
-                    ? "Buka Peta"
-                    : "Tangani di peta live"}
+                    ? t("akun.bukaPeta")
+                    : t("akun.tanganiPetaLive")}
               </Button>
             </div>
           </div>
@@ -1064,7 +1065,7 @@ export default function DashboardLayout() {
             className={`lp-android-tabbar ${isLightTabBackground ? "lp-android-tabbar--light" : ""} ${
               location.pathname === "/dashboard" ? "lp-android-tabbar--map" : ""
             }`}
-            aria-label="Navigasi utama APK"
+            aria-label={t("akun.navigasiUtama")}
           >
             {ANDROID_TABS.filter((tab) => tab.to !== "/dashboard/chat" || can("chat.use")).map((tab) => {
               const Icon = tab.icon;

@@ -45,6 +45,7 @@ import { formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { useWs } from "@/lib/ws-context";
 import { SosHoldButton } from "@/components/sos/SosHoldButton";
+import { localeAktif, useBahasa } from "@/lib/bahasa";
 import { closeSos, respondSos, cancelSos } from "@/lib/sos";
 
 function mapToken(name: string, fallback: string): string {
@@ -77,7 +78,7 @@ function formatActivityClock(
 ): string {
   const value = parseTimestamp(isoOrSql);
   if (!value) return "--:--";
-  return new Intl.DateTimeFormat("id-ID", {
+  return new Intl.DateTimeFormat(localeAktif(), {
     timeZone: TIMEZONE_MAP[tz] ?? "Asia/Jakarta",
     hour: "2-digit",
     minute: "2-digit",
@@ -156,13 +157,13 @@ interface MonitoringResponse {
  */
 const BASE_LAYERS = {
   street: {
-    label: "Jalan",
+    labelKey: "monitoring.petaJalan",
     url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     maxZoom: 19,
   },
   satellite: {
-    label: "Satelit",
+    labelKey: "monitoring.petaSatelit",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attribution: "Tiles &copy; Esri &mdash; Sumber: Esri, Maxar, Earthstar Geographics",
     maxZoom: 19,
@@ -182,6 +183,7 @@ export default function MonitoringPage() {
   const { user, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const { lastEvent, setSosAlarmStatus } = useWs();
   const qc = useQueryClient();
+  const { t, bahasa, locale } = useBahasa();
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -250,7 +252,7 @@ export default function MonitoringPage() {
       setSosAlarmStatus(vars.id, vars.status);
       if (vars.status === "resolved") setSosTicketId(null);
     },
-    onError: (err: any) => setSosActionError(err?.message || "Gagal memperbarui SOS."),
+    onError: (err: any) => setSosActionError(err?.message || t("monitoring.gagalPerbaruiSos")),
   });
 
   const sosCancelMutation = useMutation({
@@ -263,7 +265,7 @@ export default function MonitoringPage() {
       qc.invalidateQueries({ queryKey: ["sos-detail"] });
       setSosTicketId(null);
     },
-    onError: (err: any) => setSosActionError(err?.message || "Gagal membatalkan SOS."),
+    onError: (err: any) => setSosActionError(err?.message || t("monitoring.gagalBatalkanSos")),
   });
 
   const [sosTicketId, setSosTicketId] = useState<number | null>(null);
@@ -468,7 +470,7 @@ export default function MonitoringPage() {
       mapRef.current?.setView([location.lat, location.lng], 18);
       qc.invalidateQueries({ queryKey: ["monitoring"] });
     } catch (error) {
-      setLocationError(error instanceof Error ? error.message : "Gagal membagikan lokasi.");
+      setLocationError(error instanceof Error ? error.message : t("monitoring.gagalBagikanLokasi"));
     } finally {
       setLocationLoading(false);
     }
@@ -602,8 +604,8 @@ export default function MonitoringPage() {
         })
           .bindPopup(
             IS_ANDROID_BUILD
-              ? `<strong>${s.name}</strong><br/>Radius ${s.geofence_radius_m}m`
-              : `<strong>${s.name}</strong><br/>Radius Geofence: ${s.geofence_radius_m}m`,
+              ? `<strong>${s.name}</strong><br/>${t("monitoring.radiusM", { m: s.geofence_radius_m })}`
+              : `<strong>${s.name}</strong><br/>${t("monitoring.radiusGeofence", { m: s.geofence_radius_m })}`,
           )
           .addTo(group);
       }
@@ -623,7 +625,7 @@ export default function MonitoringPage() {
             }),
           })
             .bindPopup(
-              `<strong>Checkpoint ${cp.code}</strong><br/>${cp.name} · Radius ${cp.radius_m}m`,
+              `<strong>${t("monitoring.checkpointKode", { kode: cp.code })}</strong><br/>${cp.name} · ${t("monitoring.radiusM", { m: cp.radius_m })}`,
               TACTICAL_POPUP_OPTIONS,
             )
             .addTo(group);
@@ -638,7 +640,7 @@ export default function MonitoringPage() {
           weight: 2,
         })
           .bindPopup(
-            `<strong>${cp.code}</strong><br/>${cp.name} (Radius ${cp.radius_m}m)`,
+            `<strong>${cp.code}</strong><br/>${cp.name} (${t("monitoring.radiusM", { m: cp.radius_m })})`,
           )
           .addTo(group);
       });
@@ -667,7 +669,7 @@ export default function MonitoringPage() {
         .bindPopup(
           IS_ANDROID_BUILD
             ? `<strong>${inc.title}</strong><br/>${inc.status}`
-            : `<strong>Insiden: ${inc.title}</strong><br/>Status: ${inc.status}`,
+            : `<strong>${t("monitoring.insidenJudul", { judul: inc.title })}</strong><br/>${t("monitoring.statusNilai", { status: inc.status })}`,
         )
         .addTo(group);
     }
@@ -678,14 +680,14 @@ export default function MonitoringPage() {
     if (selectedDetail?.trail?.length > 1) {
       const coords = selectedDetail.trail.map((p: any) => [Number(p.lat), Number(p.lng)] as [number, number]).filter((c: any) => Number.isFinite(c[0]) && Number.isFinite(c[1]));
       if (coords.length > 1) {
-        L.polyline(coords, { color: "#dc2626", weight: 4, opacity: 0.85, dashArray: "6 6" }).bindPopup("Trail GPS SOS").addTo(group);
+        L.polyline(coords, { color: "#dc2626", weight: 4, opacity: 0.85, dashArray: "6 6" }).bindPopup(t("monitoring.trailGpsSos")).addTo(group);
       }
     }
     if (selectedDetail?.recipients?.length) {
       for (const r of selectedDetail.recipients as any[]) {
         if (typeof r.lat !== "number" || typeof r.lng !== "number") continue;
         L.circleMarker([r.lat, r.lng], { radius: 7, color: "#0f766e", fillColor: "#14b8a6", fillOpacity: 0.9, weight: 2 })
-          .bindPopup(`<strong>${r.name}</strong><br/>${r.last_action || "penerima"}${r.last_seen ? "<br/>"+new Date(r.last_seen).toLocaleString("id-ID") : ""}`)
+          .bindPopup(`<strong>${r.name}</strong><br/>${r.last_action || t("monitoring.penerimaKecil")}${r.last_seen ? "<br/>"+new Date(r.last_seen).toLocaleString(locale) : ""}`)
           .addTo(group);
       }
     }
@@ -725,7 +727,7 @@ export default function MonitoringPage() {
         weight: isResolved ? 2 : 3,
       })
         .bindPopup(
-          `<strong>${isResolved ? "SOS SELESAI" : "SOS AKTIF"}</strong><br/>${sos.guard_name} (${sos.site_name})<br/><span style="font-family:monospace;font-size:12px">${sos.ticket_no ?? ""}</span>`,
+          `<strong>${isResolved ? t("monitoring.sosSelesaiKapital") : t("monitoring.sosAktifKapital")}</strong><br/>${sos.guard_name} (${sos.site_name})<br/><span style="font-family:monospace;font-size:12px">${sos.ticket_no ?? ""}</span>`,
         )
         .addTo(group);
       sosMarkersRef.current.set(sos.id, marker);
@@ -744,9 +746,9 @@ export default function MonitoringPage() {
           }),
         })
           .bindPopup(
-            `<strong>${g.full_name}</strong><br/>${g.last_activity}<br/>Baterai ${
-              g.battery_level === null ? "—" : `${g.battery_level}%`
-            }`,
+            `<strong>${g.full_name}</strong><br/>${g.last_activity}<br/>${t("monitoring.bateraiNilai", {
+              nilai: g.battery_level === null ? "—" : `${g.battery_level}%`,
+            })}`,
             TACTICAL_POPUP_OPTIONS,
           )
           .addTo(group);
@@ -761,7 +763,7 @@ export default function MonitoringPage() {
         weight: 2,
       })
         .bindPopup(
-          `<strong>${g.full_name}</strong><br/>${g.last_activity}<br/>Baterai: ${g.battery_level === null ? "tidak tersedia" : `${g.battery_level}%`}`,
+          `<strong>${g.full_name}</strong><br/>${g.last_activity}<br/>${t("monitoring.bateraiTitikDua", { nilai: g.battery_level === null ? t("monitoring.tidakTersedia") : `${g.battery_level}%` })}`,
         )
         .addTo(group);
     }
@@ -787,7 +789,7 @@ export default function MonitoringPage() {
           }),
         })
           .bindPopup(
-            `<strong>GPS Anda</strong><br/>${formatDeviceLocation(myLocation)}`,
+            `<strong>${t("monitoring.gpsAnda")}</strong><br/>${formatDeviceLocation(myLocation)}`,
             TACTICAL_POPUP_OPTIONS,
           )
           .addTo(group);
@@ -809,12 +811,12 @@ export default function MonitoringPage() {
           weight: 3,
         })
           .bindPopup(
-            `<strong>Perangkat Anda</strong><br/>${formatDeviceLocation(myLocation)}`,
+            `<strong>${t("monitoring.perangkatAnda")}</strong><br/>${formatDeviceLocation(myLocation)}`,
           )
           .addTo(group);
       }
     }
-  }, [data, showGeofence, showCheckpoints, showPlayback, playbackIdx, myLocation]);
+  }, [data, showGeofence, showCheckpoints, showPlayback, playbackIdx, myLocation, bahasa]);
 
   const canHandleSos = Boolean(user && can("sos.respond"));
   const maxPlayback = data?.patrolPlayback.length || 0;
@@ -836,7 +838,7 @@ export default function MonitoringPage() {
           .map((cp) => ({
             key: `cp-${cp.id}`,
             label: cp.name,
-            meta: `Checkpoint ${cp.code}`,
+            meta: t("monitoring.checkpointKode", { kode: cp.code }),
             lat: cp.lat,
             lng: cp.lng,
           })),
@@ -845,7 +847,7 @@ export default function MonitoringPage() {
           .map((g) => ({
             key: `person-${g.user_id}`,
             label: g.full_name,
-            meta: `Personel · ${g.site_name}`,
+            meta: t("monitoring.personelSite", { site: g.site_name }),
             lat: g.lat,
             lng: g.lng,
           })),
@@ -866,7 +868,7 @@ export default function MonitoringPage() {
   const callSupervisor = () => {
     setContactError(null);
     if (!contactPhone) {
-      setContactError("Nomor Danru / Kepala Pos belum tersedia.");
+      setContactError(t("monitoring.nomorDanruKosong"));
       return;
     }
     window.location.href = `tel:${contactPhone.replace(/[^\d+]/g, "")}`;
@@ -879,12 +881,12 @@ export default function MonitoringPage() {
       time: formatActivityClock(sos.created_at, timezone),
       title:
         sos.status === "resolved"
-          ? "SOS selesai ditangani"
+          ? t("monitoring.sosSelesaiDitangani")
           : sos.status === "en_route"
-            ? "Tim menuju lokasi SOS"
+            ? t("monitoring.timMenujuSos")
             : sos.status === "acknowledged"
-              ? "SOS diterima petugas"
-              : `SOS aktif · Level ${sos.escalation_level}`,
+              ? t("monitoring.sosDiterimaPetugas")
+              : t("monitoring.sosAktifLevel", { level: sos.escalation_level }),
       detail: `${sos.guard_name} · ${sos.site_name}`,
       tone: sos.status === "resolved" ? "safe" : "alert",
     })),
@@ -892,7 +894,7 @@ export default function MonitoringPage() {
       id: `patrol-${entry.id}`,
       at: parseTimestamp(entry.scanned_at),
       time: formatActivityClock(entry.scanned_at, timezone),
-      title: "Patroli sektor tercatat",
+      title: t("monitoring.patroliTercatat"),
       detail: `${entry.guard_name} · ${entry.checkpoint_name}`,
       tone: "safe",
     })),
@@ -900,7 +902,7 @@ export default function MonitoringPage() {
       id: `guard-${guard.user_id}`,
       at: parseTimestamp(guard.updated_at),
       time: formatActivityClock(guard.updated_at, timezone),
-      title: guard.is_online === 1 ? "Personel aktif di sektor" : "Personel offline",
+      title: guard.is_online === 1 ? t("monitoring.personelAktifSektor") : t("monitoring.personelOffline"),
       detail: `${guard.full_name} · ${guard.site_name}`,
       tone: guard.is_online === 1 ? "info" : "neutral",
     })),
@@ -917,17 +919,17 @@ export default function MonitoringPage() {
       <button
         type="button"
         onClick={() => setDeviceStatusOpen(false)}
-        aria-label="Tutup status perangkat"
+        aria-label={t("monitoring.tutupStatusPerangkat")}
         className="lp-android-panel-close"
       >
-        Tutup
+        {t("monitoring.tutup")}
       </button>
       <AndroidCompactCard
-        title="Status perangkat"
-        description={`${onlineGuards}/${data?.guards.length ?? 0} online`}
+        title={t("monitoring.statusPerangkat")}
+        description={t("monitoring.jumlahOnline", { online: onlineGuards, total: data?.guards.length ?? 0 })}
       >
         {data?.guards.length ? (
-          <AndroidCompactList label="Status perangkat petugas">
+          <AndroidCompactList label={t("monitoring.statusPerangkatPetugas")}>
             {data.guards.map((g) => (
               <AndroidCompactItem
                 key={g.user_id}
@@ -939,7 +941,7 @@ export default function MonitoringPage() {
                       className="h-3.5 w-3.5 text-[var(--lp-safe-ink)]"
                       aria-hidden="true"
                     />
-                    Baterai {g.battery_level === null ? "—" : `${g.battery_level}%`}
+                    {t("monitoring.bateraiNilai", { nilai: g.battery_level === null ? "—" : `${g.battery_level}%` })}
                   </span>
                 }
                 status={
@@ -948,14 +950,14 @@ export default function MonitoringPage() {
                   </StatusText>
                 }
               >
-                <p>Aktivitas: {g.last_activity}</p>
-                <p>Update: {formatTimestampTz(g.updated_at, timezone)}</p>
+                <p>{t("monitoring.aktivitasNilai", { nilai: g.last_activity })}</p>
+                <p>{t("monitoring.updateNilai", { nilai: formatTimestampTz(g.updated_at, timezone) })}</p>
               </AndroidCompactItem>
             ))}
           </AndroidCompactList>
         ) : (
           <p className="py-2 text-sm text-[var(--lp-ink-soft)]">
-            Belum ada perangkat petugas.
+            {t("monitoring.belumAdaPerangkat")}
           </p>
         )}
       </AndroidCompactCard>
@@ -971,20 +973,21 @@ export default function MonitoringPage() {
       <button
         type="button"
         onClick={() => setSosQueueOpen(false)}
-        aria-label="Tutup antrean SOS"
+        aria-label={t("monitoring.tutupAntreanSos")}
         className="lp-android-panel-close"
       >
-        Tutup
+        {t("monitoring.tutup")}
       </button>
       <AndroidCompactCard
-        title="Antrean SOS"
-        description={`${activeSosAlerts.length} aktif · ${
-          data?.sosAlerts.length ?? 0
-        } total`}
+        title={t("monitoring.antreanSos")}
+        description={t("monitoring.aktifTotal", {
+          aktif: activeSosAlerts.length,
+          total: data?.sosAlerts.length ?? 0,
+        })}
       >
         <div>
           {data?.sosAlerts.length ? (
-            <AndroidCompactList label="Daftar SOS">
+            <AndroidCompactList label={t("monitoring.daftarSos")}>
               {data.sosAlerts.map((sos) => (
                 <AndroidCompactItem
                   key={sos.id}
@@ -1001,12 +1004,12 @@ export default function MonitoringPage() {
                       }
                     >
                       {sos.status === "active"
-                        ? `Aktif · Lv ${sos.escalation_level}`
+                        ? t("monitoring.aktifLv", { level: sos.escalation_level })
                         : sos.status === "acknowledged"
-                          ? "Diterima"
+                          ? t("monitoring.diterima")
                           : sos.status === "en_route"
-                            ? "Menuju"
-                            : "Selesai"}
+                            ? t("monitoring.menuju")
+                            : t("monitoring.selesai")}
                     </StatusText>
                   }
                   className={
@@ -1025,7 +1028,7 @@ export default function MonitoringPage() {
                   </p>
                   {sos.resolution_note ? (
                     <p className="text-[var(--lp-safe-ink)]">
-                      Oleh: {sos.resolved_by_name} · {sos.resolution_note}
+                      {t("monitoring.olehNilai", { nama: sos.resolved_by_name ?? "", catatan: sos.resolution_note })}
                     </p>
                   ) : null}
                   {sos.status !== "resolved" && canHandleSos ? (
@@ -1037,7 +1040,7 @@ export default function MonitoringPage() {
                             ? [
                                 {
                                   id: `ack-${sos.id}`,
-                                  label: "Terima",
+                                  label: t("monitoring.terima"),
                                   tone: "primary" as const,
                                   onClick: () =>
                                     sosMutation.mutate({
@@ -1051,7 +1054,7 @@ export default function MonitoringPage() {
                             ? [
                                 {
                                   id: `enroute-${sos.id}`,
-                                  label: "Menuju",
+                                  label: t("monitoring.menuju"),
                                   icon: <Navigation className="h-4 w-4" />,
                                   tone: "secondary" as const,
                                   onClick: () =>
@@ -1066,7 +1069,7 @@ export default function MonitoringPage() {
                       />
                       <Input
                         className="h-9 text-sm"
-                        placeholder="Catatan..."
+                        placeholder={t("monitoring.catatanPlaceholder")}
                         value={resolutionNotes[sos.id] || ""}
                         onChange={(e) =>
                           setResolutionNotes((prev) => ({
@@ -1080,7 +1083,7 @@ export default function MonitoringPage() {
                         actions={[
                           {
                             id: `resolve-${sos.id}`,
-                            label: "Selesai",
+                            label: t("monitoring.selesai"),
                             icon: <CheckCircle2 className="h-4 w-4" />,
                             tone: "primary" as const,
                             fullWidth: true,
@@ -1100,7 +1103,7 @@ export default function MonitoringPage() {
               ))}
             </AndroidCompactList>
           ) : (
-            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada SOS.</p>
+            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">{t("monitoring.belumAdaSos")}</p>
           )}
         </div>
       </AndroidCompactCard>
@@ -1122,11 +1125,11 @@ export default function MonitoringPage() {
               <Siren />
             </span>
             <span className="lp-tactical-alert-copy">
-              <strong>SIAGA DARURAT / EMERGENCY</strong>
+              <strong>{t("monitoring.siagaDarurat")}</strong>
               <span>
                 {activeSos
-                  ? `Status: SOS aktif · ${activeSos.guard_name} (${activeSos.site_name})`
-                  : "Status: Aman (Aktivasi Siaga Merah)"}
+                  ? t("monitoring.statusSosAktif", { nama: activeSos.guard_name, site: activeSos.site_name })
+                  : t("monitoring.statusAman")}
               </span>
             </span>
           </div>
@@ -1141,8 +1144,8 @@ export default function MonitoringPage() {
                 setSearchOpen(true);
               }}
               onFocus={() => setSearchOpen(true)}
-              placeholder="Cari Lokasi / Personel..."
-              aria-label="Cari lokasi atau personel"
+              placeholder={t("monitoring.cariPlaceholder")}
+              aria-label={t("monitoring.cariAria")}
             />
             {searchQuery ? (
               <button
@@ -1151,7 +1154,7 @@ export default function MonitoringPage() {
                   setSearchQuery("");
                   setSearchOpen(false);
                 }}
-                aria-label="Hapus pencarian"
+                aria-label={t("monitoring.hapusPencarian")}
               >
                 <X aria-hidden="true" />
               </button>
@@ -1170,7 +1173,7 @@ export default function MonitoringPage() {
                     </button>
                   ))
                 ) : (
-                  <p>Tidak ditemukan.</p>
+                  <p>{t("monitoring.tidakDitemukan")}</p>
                 )}
               </div>
             ) : null}
@@ -1185,7 +1188,7 @@ export default function MonitoringPage() {
               aria-controls="lp-tactical-layers"
             >
               <Layers aria-hidden="true" />
-              <span>Layers</span>
+              <span>{t("monitoring.layers")}</span>
             </button>
             <button
               type="button"
@@ -1193,7 +1196,7 @@ export default function MonitoringPage() {
               disabled={locationLoading}
             >
               <Crosshair aria-hidden="true" />
-              <span>{locationLoading ? "GPS..." : "Center GPS"}</span>
+              <span>{locationLoading ? "GPS..." : t("monitoring.centerGps")}</span>
             </button>
           </div>
 
@@ -1202,9 +1205,9 @@ export default function MonitoringPage() {
               id="lp-tactical-layers"
               className="lp-tactical-layers"
               role="dialog"
-              aria-label="Lapisan peta"
+              aria-label={t("monitoring.lapisanPeta")}
             >
-              <p className="lp-tactical-layers-title">Jenis peta</p>
+              <p className="lp-tactical-layers-title">{t("monitoring.jenisPeta")}</p>
               <div className="lp-tactical-layer-row">
                 {(Object.keys(BASE_LAYERS) as BaseLayerKey[]).map((key) => (
                   <button
@@ -1218,11 +1221,11 @@ export default function MonitoringPage() {
                     ) : (
                       <Map aria-hidden="true" />
                     )}
-                    <span>{BASE_LAYERS[key].label}</span>
+                    <span>{t(BASE_LAYERS[key].labelKey)}</span>
                   </button>
                 ))}
               </div>
-              <p className="lp-tactical-layers-title">Lapisan</p>
+              <p className="lp-tactical-layers-title">{t("monitoring.lapisan")}</p>
               <div className="lp-tactical-layer-row">
                 <button
                   type="button"
@@ -1246,14 +1249,14 @@ export default function MonitoringPage() {
                   onClick={() => setShowPlayback((value) => !value)}
                 >
                   <Route aria-hidden="true" />
-                  <span>Jejak Rute</span>
+                  <span>{t("monitoring.jejakRute")}</span>
                 </button>
               </div>
               {showPlayback && maxPlayback > 0 ? (
                 <label className="lp-tactical-playback">
                   <span className="inline-flex items-center gap-1">
                     <Play aria-hidden="true" />
-                    Rute {Math.min(playbackIdx, maxPlayback)}/{maxPlayback}
+                    {t("monitoring.ruteProgres", { n: Math.min(playbackIdx, maxPlayback), max: maxPlayback })}
                   </span>
                   <input
                     type="range"
@@ -1261,7 +1264,7 @@ export default function MonitoringPage() {
                     max={maxPlayback}
                     value={Math.min(playbackIdx, maxPlayback)}
                     onChange={(event) => setPlaybackIdx(Number(event.target.value))}
-                    aria-label="Slider playback rute patroli"
+                    aria-label={t("monitoring.sliderRutePatroli")}
                   />
                 </label>
               ) : null}
@@ -1272,13 +1275,13 @@ export default function MonitoringPage() {
             type="button"
             className="lp-tactical-fab"
             onClick={callSupervisor}
-            aria-label="Hubungi Danru atau Kepala Pos"
+            aria-label={t("monitoring.hubungiAria")}
           >
             <Phone aria-hidden="true" />
             <span>
-              HUBUNGI
+              {t("monitoring.hubungi")}
               <br />
-              DANRU / KEPALA POS
+              {t("monitoring.danruKepalaPos")}
             </span>
           </button>
 
@@ -1288,15 +1291,15 @@ export default function MonitoringPage() {
           </div>
         </div>
 
-        <section className="lp-android-tactical-sheet" aria-label="Ringkasan peta SOS">
+        <section className="lp-android-tactical-sheet" aria-label={t("monitoring.ringkasanPetaSos")}>
           <div className="lp-tactical-badges">
             <span>
               <i className="lp-tactical-badge-dot" aria-hidden="true" />
-              {onlineGuards} Personel Aktif
+              {t("monitoring.personelAktif", { n: onlineGuards })}
             </span>
             <span>
               <MapPin aria-hidden="true" />
-              {checkpointCount} Checkpoints
+              {t("monitoring.jumlahCheckpoint", { n: checkpointCount })}
             </span>
           </div>
 
@@ -1326,7 +1329,7 @@ export default function MonitoringPage() {
               onClick={() => setSosQueueOpen((value) => !value)}
             >
               <Radio aria-hidden="true" />
-              <span>Antrean</span>
+              <span>{t("monitoring.antrean")}</span>
               {activeSosAlerts.length ? <b>{activeSosAlerts.length}</b> : null}
             </button>
           </div>
@@ -1339,7 +1342,7 @@ export default function MonitoringPage() {
 
           <div className="lp-tactical-log">
             <div className="lp-tactical-log-head">
-              <span>Aktivitas terbaru</span>
+              <span>{t("monitoring.aktivitasTerbaru")}</span>
               <span className="lp-tactical-live">Live</span>
             </div>
             <ul>
@@ -1358,7 +1361,7 @@ export default function MonitoringPage() {
                   </li>
                 ))
               ) : (
-                <li className="lp-tactical-log-empty">Belum ada aktivitas.</li>
+                <li className="lp-tactical-log-empty">{t("monitoring.belumAdaAktivitas")}</li>
               )}
             </ul>
           </div>
@@ -1375,16 +1378,16 @@ export default function MonitoringPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="font-display text-xl font-bold text-[var(--lp-ink)]">
-              Peta Monitoring Live & Eskalasi SOS
+              {t("monitoring.judulWeb")}
             </h1>
             <p className="mt-0.5 text-sm text-[var(--lp-ink-soft)]">
-              Pelacakan posisi petugas, layer geofence, playback rute patroli, dan penanganan darurat.
+              {t("monitoring.subWeb")}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 rounded-lg border border-[var(--lp-line)] p-0.5">
-              <span className="px-1.5 text-sm font-medium text-[var(--lp-ink-soft)]">Peta:</span>
+              <span className="px-1.5 text-sm font-medium text-[var(--lp-ink-soft)]">{t("monitoring.petaLabel")}</span>
               {(Object.keys(BASE_LAYERS) as BaseLayerKey[]).map((key) => (
                 <button
                   key={key}
@@ -1396,7 +1399,7 @@ export default function MonitoringPage() {
                       : "text-[var(--lp-ink-soft)] hover:text-[var(--lp-navy)]"
                   }`}
                 >
-                  {BASE_LAYERS[key].label}
+                  {t(BASE_LAYERS[key].labelKey)}
                 </button>
               ))}
             </div>
@@ -1409,7 +1412,7 @@ export default function MonitoringPage() {
                   : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"
               }`}
             >
-              Layer Geofence
+              {t("monitoring.layerGeofence")}
             </button>
             <button
               type="button"
@@ -1420,7 +1423,7 @@ export default function MonitoringPage() {
                   : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"
               }`}
             >
-              Layer Checkpoint QR
+              {t("monitoring.layerCheckpointQr")}
             </button>
             <button
               type="button"
@@ -1431,7 +1434,7 @@ export default function MonitoringPage() {
                   : "border-[var(--lp-line)] text-[var(--lp-ink-soft)]"
               }`}
             >
-              Jejak Rute Patroli
+              {t("monitoring.jejakRutePatroli")}
             </button>
             <Button
               variant="outline"
@@ -1440,7 +1443,7 @@ export default function MonitoringPage() {
               disabled={locationLoading}
             >
               <Crosshair className="h-4 w-4" aria-hidden="true" />
-              <span>{locationLoading ? "Mencari GPS..." : "Lokasi Saya"}</span>
+              <span>{locationLoading ? t("monitoring.mencariGps") : t("monitoring.lokasiSaya")}</span>
             </Button>
             {can("sos.trigger") && (
               <Button
@@ -1459,7 +1462,7 @@ export default function MonitoringPage() {
               className={`text-sm ${locationError ? "text-[var(--lp-alert-ink)]" : "text-[var(--lp-ink-soft)]"}`}
               role={locationError ? "alert" : undefined}
             >
-              {locationError || `Posisi perangkat: ${formatDeviceLocation(myLocation!)}`}
+              {locationError || t("monitoring.posisiPerangkat", { lokasi: formatDeviceLocation(myLocation!) })}
             </p>
           )}
         </div>
@@ -1497,10 +1500,10 @@ export default function MonitoringPage() {
                 <div className="flex items-center gap-2">
                   <Play className="h-3.5 w-3.5 text-[var(--lp-amber-ink)]" />
                   <span className="font-medium">
-                    {IS_ANDROID_BUILD ? "Rute:" : "Playback Rute Historis:"}
+                    {IS_ANDROID_BUILD ? t("monitoring.ruteLabel") : t("monitoring.playbackRuteHistoris")}
                   </span>
                   <span className="font-mono text-[var(--lp-ink-soft)]">
-                    {Math.min(playbackIdx, maxPlayback)} / {maxPlayback} titik
+                    {t("monitoring.titikProgres", { n: Math.min(playbackIdx, maxPlayback), max: maxPlayback })}
                   </span>
                 </div>
                 <input
@@ -1510,7 +1513,7 @@ export default function MonitoringPage() {
                   value={Math.min(playbackIdx, maxPlayback)}
                   onChange={(e) => setPlaybackIdx(Number(e.target.value))}
                   className="w-48 accent-[var(--lp-amber)]"
-                  aria-label="Slider playback rute"
+                  aria-label={t("monitoring.sliderRute")}
                 />
               </div>
             )}
@@ -1526,19 +1529,20 @@ export default function MonitoringPage() {
               <button
                 type="button"
                 onClick={() => setDeviceStatusOpen(false)}
-                aria-label="Tutup status perangkat"
+                aria-label={t("monitoring.tutupStatusPerangkat")}
                 className="lp-android-panel-close"
               >
-                Tutup
+                {t("monitoring.tutup")}
               </button>
               <AndroidCompactCard
-                title="Status perangkat"
-                description={`${
-                  data?.guards.filter((g) => g.is_online).length ?? 0
-                }/${data?.guards.length ?? 0} online`}
+                title={t("monitoring.statusPerangkat")}
+                description={t("monitoring.jumlahOnline", {
+                  online: data?.guards.filter((g) => g.is_online).length ?? 0,
+                  total: data?.guards.length ?? 0,
+                })}
               >
               {data?.guards.length ? (
-                <AndroidCompactList label="Status perangkat petugas">
+                <AndroidCompactList label={t("monitoring.statusPerangkatPetugas")}>
                   {data.guards.map((g) => (
                     <AndroidCompactItem
                       key={g.user_id}
@@ -1550,7 +1554,7 @@ export default function MonitoringPage() {
                             className="h-3.5 w-3.5 text-[var(--lp-safe-ink)]"
                             aria-hidden="true"
                           />
-                          Baterai {g.battery_level === null ? "—" : `${g.battery_level}%`}
+                          {t("monitoring.bateraiNilai", { nilai: g.battery_level === null ? "—" : `${g.battery_level}%` })}
                         </span>
                       }
                       status={
@@ -1559,14 +1563,14 @@ export default function MonitoringPage() {
                         </StatusText>
                       }
                     >
-                      <p>Aktivitas: {g.last_activity}</p>
-                      <p>Update: {formatTimestampTz(g.updated_at, timezone)}</p>
+                      <p>{t("monitoring.aktivitasNilai", { nilai: g.last_activity })}</p>
+                      <p>{t("monitoring.updateNilai", { nilai: formatTimestampTz(g.updated_at, timezone) })}</p>
                     </AndroidCompactItem>
                   ))}
                 </AndroidCompactList>
               ) : (
                 <p className="py-2 text-sm text-[var(--lp-ink-soft)]">
-                  Belum ada perangkat petugas.
+                  {t("monitoring.belumAdaPerangkat")}
                 </p>
               )}
               </AndroidCompactCard>
@@ -1577,17 +1581,17 @@ export default function MonitoringPage() {
         {/* Metrik SOS (Modul 6.6) */}
         {!IS_ANDROID_BUILD && (
           <div className="grid gap-3 md:grid-cols-5">
-            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">SOS aktif</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.active_count ?? 0}</p></CardContent></Card>
-            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">Total SOS</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.total ?? 0}</p></CardContent></Card>
-            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">Rata-rata respons pertama</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.avg_first_response_seconds ? Math.round(sosMetricsQuery.data.avg_first_response_seconds) + " dtk" : "-"}</p></CardContent></Card>
-            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">Rata-rata selesai</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.avg_resolution_seconds ? Math.round(sosMetricsQuery.data.avg_resolution_seconds) + " dtk" : "-"}</p></CardContent></Card>
-            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">Alarm palsu</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.false_alarm_count ?? 0}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">{t("monitoring.sosAktif")}</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.active_count ?? 0}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">{t("monitoring.totalSos")}</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.total ?? 0}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">{t("monitoring.rataResponsPertama")}</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.avg_first_response_seconds ? t("monitoring.detik", { n: Math.round(sosMetricsQuery.data.avg_first_response_seconds) }) : "-"}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">{t("monitoring.rataSelesai")}</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.avg_resolution_seconds ? t("monitoring.detik", { n: Math.round(sosMetricsQuery.data.avg_resolution_seconds) }) : "-"}</p></CardContent></Card>
+            <Card><CardContent className="p-4"><p className="text-xs text-[var(--lp-ink-soft)]">{t("monitoring.alarmPalsu")}</p><p className="text-2xl font-semibold">{sosMetricsQuery.data?.false_alarm_count ?? 0}</p></CardContent></Card>
           </div>
         )}
 
         {!IS_ANDROID_BUILD && (sosMetricsQuery.data?.false_alarms_by_guard?.length ?? 0) > 0 && (
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-base">Alarm palsu per satpam</CardTitle></CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-base">{t("monitoring.alarmPalsuPerSatpam")}</CardTitle></CardHeader>
             <CardContent className="pt-0">
               <div className="space-y-1 text-sm">
                 {sosMetricsQuery.data.false_alarms_by_guard.map((g: any) => (
@@ -1614,20 +1618,21 @@ export default function MonitoringPage() {
               <button
                 type="button"
                 onClick={() => setSosQueueOpen(false)}
-                aria-label="Tutup antrean SOS"
+                aria-label={t("monitoring.tutupAntreanSos")}
                 className="lp-android-panel-close"
               >
-                Tutup
+                {t("monitoring.tutup")}
               </button>
               <AndroidCompactCard
-                title="Antrean SOS"
-                description={`${
-                  data?.sosAlerts.filter((s) => s.status !== "resolved").length ?? 0
-                } aktif · ${data?.sosAlerts.length ?? 0} total`}
+                title={t("monitoring.antreanSos")}
+                description={t("monitoring.aktifTotal", {
+                  aktif: data?.sosAlerts.filter((s) => s.status !== "resolved").length ?? 0,
+                  total: data?.sosAlerts.length ?? 0,
+                })}
               >
               <div>
                 {data?.sosAlerts.length ? (
-                  <AndroidCompactList label="Daftar SOS">
+                  <AndroidCompactList label={t("monitoring.daftarSos")}>
                     {data.sosAlerts.map((sos) => (
                       <AndroidCompactItem
                         key={sos.id}
@@ -1644,12 +1649,12 @@ export default function MonitoringPage() {
                             }
                           >
                             {sos.status === "active"
-                              ? `Aktif · Lv ${sos.escalation_level}`
+                              ? t("monitoring.aktifLv", { level: sos.escalation_level })
                               : sos.status === "acknowledged"
-                                ? "Diterima"
+                                ? t("monitoring.diterima")
                                 : sos.status === "en_route"
-                                  ? "Menuju"
-                                  : "Selesai"}
+                                  ? t("monitoring.menuju")
+                                  : t("monitoring.selesai")}
                           </StatusText>
                         }
                         className={
@@ -1668,7 +1673,7 @@ export default function MonitoringPage() {
                         </p>
                         {sos.resolution_note ? (
                           <p className="text-[var(--lp-safe-ink)]">
-                            Oleh: {sos.resolved_by_name} · {sos.resolution_note}
+                            {t("monitoring.olehNilai", { nama: sos.resolved_by_name ?? "", catatan: sos.resolution_note })}
                           </p>
                         ) : null}
                         {sos.status !== "resolved" && canHandleSos ? (
@@ -1680,7 +1685,7 @@ export default function MonitoringPage() {
                                   ? [
                                       {
                                         id: `ack-${sos.id}`,
-                                        label: "Terima",
+                                        label: t("monitoring.terima"),
                                         tone: "primary" as const,
                                         onClick: () =>
                                           sosMutation.mutate({
@@ -1694,7 +1699,7 @@ export default function MonitoringPage() {
                                   ? [
                                       {
                                         id: `enroute-${sos.id}`,
-                                        label: "Menuju",
+                                        label: t("monitoring.menuju"),
                                         icon: <Navigation className="h-4 w-4" />,
                                         tone: "secondary" as const,
                                         onClick: () =>
@@ -1709,7 +1714,7 @@ export default function MonitoringPage() {
                             />
                             <Input
                               className="h-9 text-sm"
-                              placeholder="Catatan..."
+                              placeholder={t("monitoring.catatanPlaceholder")}
                               value={resolutionNotes[sos.id] || ""}
                               onChange={(e) =>
                                 setResolutionNotes((prev) => ({
@@ -1723,7 +1728,7 @@ export default function MonitoringPage() {
                               actions={[
                                 {
                                   id: `resolve-${sos.id}`,
-                                  label: "Selesai",
+                                  label: t("monitoring.selesai"),
                                   icon: <CheckCircle2 className="h-4 w-4" />,
                                   tone: "primary" as const,
                                   fullWidth: true,
@@ -1743,7 +1748,7 @@ export default function MonitoringPage() {
                     ))}
                   </AndroidCompactList>
                 ) : (
-                  <p className="py-2 text-sm text-[var(--lp-ink-soft)]">Belum ada SOS.</p>
+                  <p className="py-2 text-sm text-[var(--lp-ink-soft)]">{t("monitoring.belumAdaSos")}</p>
                 )}
               </div>
               </AndroidCompactCard>
@@ -1753,10 +1758,10 @@ export default function MonitoringPage() {
               <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Radio className="h-4 w-4 text-[var(--lp-alert-ink)]" />
-                <span>Antrean &amp; Riwayat SOS</span>
+                <span>{t("monitoring.antreanRiwayat")}</span>
               </CardTitle>
               <CardDescription>
-                Eskalasi otomatis berjalan jika tidak direspons dalam batas menit site.
+                {t("monitoring.eskalasiOtomatis")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -1765,7 +1770,7 @@ export default function MonitoringPage() {
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-[var(--lp-ink-soft)]" />
                   <Input
                     className="pl-9 h-9 text-sm"
-                    placeholder="Cari nomor tiket, petugas, site, atau catatan..."
+                    placeholder={t("monitoring.cariTiketPlaceholder")}
                     value={sosSearch}
                     onChange={(e) => setSosSearch(e.target.value)}
                   />
@@ -1778,17 +1783,17 @@ export default function MonitoringPage() {
                     setSosPage(1);
                   }}
                 >
-                  <option value="all">Semua Status</option>
-                  <option value="active">Aktif</option>
-                  <option value="escalated">Dieskalasi</option>
-                  <option value="acknowledged">Diterima</option>
-                  <option value="en_route">Menuju Lokasi</option>
-                  <option value="resolved">Selesai</option>
+                  <option value="all">{t("monitoring.semuaStatus")}</option>
+                  <option value="active">{t("monitoring.aktif")}</option>
+                  <option value="escalated">{t("monitoring.dieskalasi")}</option>
+                  <option value="acknowledged">{t("monitoring.diterima")}</option>
+                  <option value="en_route">{t("monitoring.menujuLokasi")}</option>
+                  <option value="resolved">{t("monitoring.selesai")}</option>
                 </select>
                 <div className="flex items-center gap-1.5">
                   <input
                     type="date"
-                    aria-label="Dari tanggal"
+                    aria-label={t("monitoring.dariTanggal")}
                     className="h-9 rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] px-2 text-sm text-[var(--lp-ink)] font-mono"
                     value={sosDateFrom}
                     onChange={(e) => {
@@ -1796,10 +1801,10 @@ export default function MonitoringPage() {
                       setSosPage(1);
                     }}
                   />
-                  <span className="text-sm text-[var(--lp-ink-soft)]">s/d</span>
+                  <span className="text-sm text-[var(--lp-ink-soft)]">{t("monitoring.sd")}</span>
                   <input
                     type="date"
-                    aria-label="Sampai tanggal"
+                    aria-label={t("monitoring.sampaiTanggal")}
                     className="h-9 rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] px-2 text-sm text-[var(--lp-ink)] font-mono"
                     value={sosDateTo}
                     onChange={(e) => {
@@ -1816,14 +1821,14 @@ export default function MonitoringPage() {
                   <table className="w-full text-left text-sm">
                     <thead className="sticky top-0 z-10 bg-[var(--lp-line-soft)] text-[var(--lp-ink-soft)] border-b border-[var(--lp-line)]">
                       <tr>
-                        <th className="py-2.5 px-3 font-medium">No. Tiket</th>
-                        <th className="py-2.5 px-3 font-medium">Waktu</th>
-                        <th className="py-2.5 px-3 font-medium">Petugas</th>
+                        <th className="py-2.5 px-3 font-medium">{t("monitoring.noTiket")}</th>
+                        <th className="py-2.5 px-3 font-medium">{t("monitoring.waktu")}</th>
+                        <th className="py-2.5 px-3 font-medium">{t("monitoring.petugas")}</th>
                         <th className="py-2.5 px-3 font-medium">Site</th>
-                        <th className="py-2.5 px-3 font-medium">Lokasi</th>
+                        <th className="py-2.5 px-3 font-medium">{t("monitoring.lokasi")}</th>
                         <th className="py-2.5 px-3 font-medium">Status</th>
-                        <th className="py-2.5 px-3 font-medium">Penanganan</th>
-                        <th className="py-2.5 px-3 font-medium text-right">Aksi</th>
+                        <th className="py-2.5 px-3 font-medium">{t("monitoring.penanganan")}</th>
+                        <th className="py-2.5 px-3 font-medium text-right">{t("monitoring.aksi")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--lp-line)]">
@@ -1843,7 +1848,7 @@ export default function MonitoringPage() {
                                   {sos.ticket_no || `SOS-${sos.id}`}
                                   <button
                                     type="button"
-                                    title="Salin nomor tiket"
+                                    title={t("monitoring.salinTiket")}
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       void navigator.clipboard
@@ -1883,12 +1888,12 @@ export default function MonitoringPage() {
                                   }
                                 >
                                   {sos.status === "active"
-                                    ? `Aktif · Lv ${sos.escalation_level}`
+                                    ? t("monitoring.aktifLv", { level: sos.escalation_level })
                                     : sos.status === "acknowledged"
-                                      ? "Diterima"
+                                      ? t("monitoring.diterima")
                                       : sos.status === "en_route"
-                                        ? "Menuju"
-                                        : "Selesai"}
+                                        ? t("monitoring.menuju")
+                                        : t("monitoring.selesai")}
                                 </StatusText>
                               </td>
                               <td className="py-2.5 px-3 text-xs text-[var(--lp-ink-soft)] max-w-[220px]">
@@ -1899,7 +1904,7 @@ export default function MonitoringPage() {
                                   </span>
                                 ) : (
                                   <span className="line-clamp-2">
-                                    {sos.note || "Menunggu penanganan"}
+                                    {sos.note || t("monitoring.menungguPenanganan")}
                                   </span>
                                 )}
                               </td>
@@ -1926,7 +1931,7 @@ export default function MonitoringPage() {
                                     }}
                                   >
                                     <Navigation className="h-3 w-3 mr-1" />
-                                    <span>Peta</span>
+                                    <span>{t("monitoring.peta")}</span>
                                   </Button>
                                 </div>
                               </td>
@@ -1940,8 +1945,8 @@ export default function MonitoringPage() {
                             className="py-8 text-center text-sm text-[var(--lp-ink-soft)]"
                           >
                             {sosAlertsQuery.isLoading
-                              ? "Memuat data SOS..."
-                              : "Tidak ada SOS dengan tiket ini."}
+                              ? t("monitoring.memuatSos")
+                              : t("monitoring.tidakAdaSos")}
                           </td>
                         </tr>
                       )}
@@ -1989,17 +1994,17 @@ export default function MonitoringPage() {
                             }
                           >
                             {sos.status === "active"
-                              ? `Aktif · Lv ${sos.escalation_level}`
+                              ? t("monitoring.aktifLv", { level: sos.escalation_level })
                               : sos.status === "acknowledged"
-                                ? "Diterima"
+                                ? t("monitoring.diterima")
                                 : sos.status === "en_route"
-                                  ? "Menuju"
-                                  : "Selesai"}
+                                  ? t("monitoring.menuju")
+                                  : t("monitoring.selesai")}
                           </StatusText>
                         </div>
                         <div className="flex items-center justify-between text-[11px] text-[var(--lp-ink-soft)] font-mono">
                           <span>{formatTimestampTz(sos.created_at, timezone)}</span>
-                          <span className="text-[var(--lp-navy)] underline">Peta →</span>
+                          <span className="text-[var(--lp-navy)] underline">{t("monitoring.petaPanah")}</span>
                         </div>
                         </button>
                         <button
@@ -2007,14 +2012,14 @@ export default function MonitoringPage() {
                           onClick={() => setSosTicketId(sos.id)}
                           className="text-[11px] font-semibold text-[var(--lp-navy)] underline"
                         >
-                          Detail / tangani tiket
+                          {t("monitoring.detailTangani")}
                         </button>
                       </div>
                     );
                   })
                 ) : (
                   <p className="py-6 text-center text-sm text-[var(--lp-ink-soft)]">
-                    {sosAlertsQuery.isLoading ? "Memuat..." : "Tidak ada SOS dengan tiket ini."}
+                    {sosAlertsQuery.isLoading ? t("monitoring.memuat") : t("monitoring.tidakAdaSos")}
                   </p>
                 )}
               </div>
@@ -2023,13 +2028,14 @@ export default function MonitoringPage() {
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1 text-sm text-[var(--lp-ink-soft)]">
                 <span>
                   {sosAlertsQuery.data && sosAlertsQuery.data.total > 0
-                    ? `Menampilkan ${(sosPage - 1) * sosPageSize + 1}-${Math.min(
-                        sosPage * sosPageSize,
-                        sosAlertsQuery.data.total,
-                      )} dari ${sosAlertsQuery.data.total} tiket SOS`
+                    ? t("monitoring.menampilkan", {
+                        dari: (sosPage - 1) * sosPageSize + 1,
+                        sampai: Math.min(sosPage * sosPageSize, sosAlertsQuery.data.total),
+                        total: sosAlertsQuery.data.total,
+                      })
                     : sosAlertsQuery.isLoading
-                      ? "Memuat..."
-                      : "Tidak ada SOS dengan tiket ini."}
+                      ? t("monitoring.memuat")
+                      : t("monitoring.tidakAdaSos")}
                 </span>
                 <div className="flex items-center gap-2">
                   <Button
@@ -2038,7 +2044,7 @@ export default function MonitoringPage() {
                     disabled={sosPage <= 1 || sosAlertsQuery.isFetching}
                     onClick={() => setSosPage((p) => Math.max(1, p - 1))}
                   >
-                    Sebelumnya
+                    {t("monitoring.sebelumnya")}
                   </Button>
                   <span className="font-mono text-xs">
                     {sosPage} / {sosAlertsQuery.data?.total_pages ?? 1}
@@ -2053,7 +2059,7 @@ export default function MonitoringPage() {
                     }
                     onClick={() => setSosPage((p) => p + 1)}
                   >
-                    Berikutnya
+                    {t("monitoring.berikutnya")}
                   </Button>
                 </div>
               </div>
@@ -2065,17 +2071,17 @@ export default function MonitoringPage() {
           {!IS_ANDROID_BUILD ? (
             <Card>
               <CardHeader>
-                <CardTitle>Status Perangkat Petugas Lapangan</CardTitle>
-                <CardDescription>Pembaruan lokasi GPS &amp; indikator baterai</CardDescription>
+                <CardTitle>{t("monitoring.statusPerangkatLapangan")}</CardTitle>
+                <CardDescription>{t("monitoring.pembaruanGps")}</CardDescription>
               </CardHeader>
               <CardContent className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
                     <tr>
-                      <th className="py-2 pr-4 font-medium">Petugas</th>
+                      <th className="py-2 pr-4 font-medium">{t("monitoring.petugas")}</th>
                       <th className="py-2 pr-4 font-medium">Site</th>
-                      <th className="py-2 pr-4 font-medium">Aktivitas Terakhir</th>
-                      <th className="py-2 pr-4 font-medium">Baterai</th>
+                      <th className="py-2 pr-4 font-medium">{t("monitoring.aktivitasTerakhir")}</th>
+                      <th className="py-2 pr-4 font-medium">{t("monitoring.baterai")}</th>
                       <th className="py-2 font-medium text-right">Status</th>
                     </tr>
                   </thead>
@@ -2112,14 +2118,14 @@ export default function MonitoringPage() {
         onOpenChange={(open) => {
           if (!open) setSosTicketId(null);
         }}
-        title={sosTicket?.ticket_no ? `Tiket ${sosTicket.ticket_no}` : `Tiket SOS #${sosTicket?.id ?? ""}`}
+        title={sosTicket?.ticket_no ? t("monitoring.tiketNo", { no: sosTicket.ticket_no }) : t("monitoring.tiketSosId", { id: sosTicket?.id ?? "" })}
         description={sosTicket ? `${sosTicket.guard_name} · ${sosTicket.site_name}` : undefined}
       >
         {sosTicket ? (
           <div className="space-y-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <StatusText tone={sosTicket.status === "resolved" ? "emerald" : sosTicket.status === "active" ? "red" : "amber"}>
-                {sosTicket.status === "active" ? `Aktif • Lv ${sosTicket.escalation_level}` : sosTicket.status === "acknowledged" ? "Diterima" : sosTicket.status === "en_route" ? "Menuju Lokasi" : "Selesai"}
+                {sosTicket.status === "active" ? t("monitoring.aktifLvBulat", { level: sosTicket.escalation_level }) : sosTicket.status === "acknowledged" ? t("monitoring.diterima") : sosTicket.status === "en_route" ? t("monitoring.menujuLokasi") : t("monitoring.selesai")}
               </StatusText>
               <p className="font-semibold text-[var(--lp-ink)]">{sosTicket.guard_name}</p>
               <span className="text-[var(--lp-ink-soft)]">{sosTicket.site_name}</span>
@@ -2127,7 +2133,7 @@ export default function MonitoringPage() {
             </div>
             <p className="text-[var(--lp-ink-soft)]">{sosTicket.note}</p>
             <div className="flex flex-wrap gap-2 text-xs">
-              <button type="button" className="underline" onClick={() => focusSosOnMap(sosTicket as any)}>Buka lokasi SOS di peta</button>
+              <button type="button" className="underline" onClick={() => focusSosOnMap(sosTicket as any)}>{t("monitoring.bukaLokasiPeta")}</button>
               <a className="underline" href={`https://www.google.com/maps?q=${sosTicket.lat},${sosTicket.lng}`} target="_blank" rel="noreferrer">Google Maps</a>
             </div>
             <p className="font-mono text-sm tabular-nums text-[var(--lp-ink-soft)]">
@@ -2135,18 +2141,18 @@ export default function MonitoringPage() {
               {sosTicket.accuracy_m !== null && sosTicket.accuracy_m !== undefined ? ` • ±${sosTicket.accuracy_m} m` : ""}
             </p>
             <div className="grid gap-2 md:grid-cols-3 text-xs">
-              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">Penerima</div><div className="font-semibold">{sosDetailQuery.data?.recipient_count ?? sosTicket.recipient_count ?? 0}</div></div>
-              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">Respons pertama</div><div className="font-semibold">{sosTicket.first_response_seconds ? `${sosTicket.first_response_seconds} dtk` : (sosDetailQuery.data?.first_response_at ? "ada" : "-")}</div></div>
-              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">Status akhir</div><div className="font-semibold">{sosTicket.closure_status || (sosTicket.status === "resolved" ? "resolved" : "-")}</div></div>
+              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">{t("monitoring.penerima")}</div><div className="font-semibold">{sosDetailQuery.data?.recipient_count ?? sosTicket.recipient_count ?? 0}</div></div>
+              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">{t("monitoring.responsPertama")}</div><div className="font-semibold">{sosTicket.first_response_seconds ? t("monitoring.detik", { n: sosTicket.first_response_seconds }) : (sosDetailQuery.data?.first_response_at ? t("monitoring.ada") : "-")}</div></div>
+              <div className="rounded border border-[var(--lp-line)] p-2"><div className="text-[var(--lp-ink-soft)]">{t("monitoring.statusAkhir")}</div><div className="font-semibold">{sosTicket.closure_status || (sosTicket.status === "resolved" ? "resolved" : "-")}</div></div>
             </div>
             {(sosDetailQuery.data?.recipients?.length ?? 0) > 0 ? (
               <div className="rounded border border-[var(--lp-line)] p-2">
-                <p className="mb-1 text-xs font-semibold">Penerima / Respons</p>
+                <p className="mb-1 text-xs font-semibold">{t("monitoring.penerimaRespons")}</p>
                 <div className="max-h-40 overflow-auto space-y-1">
                   {sosDetailQuery.data.recipients.map((r: any) => (
                     <div key={r.id} className="flex items-center justify-between gap-2 text-xs">
                       <span>{r.name} <span className="text-[var(--lp-ink-soft)]">({r.reason})</span></span>
-                      <span className="text-[var(--lp-ink-soft)]">{r.last_action || "menunggu"}</span>
+                      <span className="text-[var(--lp-ink-soft)]">{r.last_action || t("monitoring.menunggu")}</span>
                     </div>
                   ))}
                 </div>
@@ -2154,25 +2160,25 @@ export default function MonitoringPage() {
             ) : null}
             {(sosDetailQuery.data?.responders?.length ?? 0) > 0 ? (
               <div className="rounded border border-[var(--lp-line)] p-2">
-                <p className="mb-1 text-xs font-semibold">Log respon</p>
+                <p className="mb-1 text-xs font-semibold">{t("monitoring.logRespon")}</p>
                 <div className="max-h-32 overflow-auto space-y-1 text-xs">
                   {sosDetailQuery.data.responders.map((r: any) => (
-                    <div key={r.id}>{r.user_name} — {r.action}{r.response_seconds != null ? ` (${r.response_seconds} dtk)` : ""}</div>
+                    <div key={r.id}>{r.user_name} — {r.action}{r.response_seconds != null ? ` (${t("monitoring.detik", { n: r.response_seconds })})` : ""}</div>
                   ))}
                 </div>
               </div>
             ) : null}
             {sosTicket.evidence_photo_url || sosTicket.evidence_audio_url || sosDetailQuery.data?.evidence_photo_url || sosDetailQuery.data?.evidence_audio_url ? (
               <div className="rounded border border-[var(--lp-line)] p-2 text-xs">
-                <p className="mb-1 font-semibold">Bukti</p>
+                <p className="mb-1 font-semibold">{t("monitoring.bukti")}</p>
                 <div className="flex flex-wrap gap-2">
-                  {(sosDetailQuery.data?.evidence_photo_url || sosTicket.evidence_photo_url) ? <a className="underline" href={sosDetailQuery.data?.evidence_photo_url || sosTicket.evidence_photo_url} target="_blank" rel="noreferrer">Foto bukti</a> : null}
-                  {(sosDetailQuery.data?.evidence_audio_url || sosTicket.evidence_audio_url) ? <a className="underline" href={sosDetailQuery.data?.evidence_audio_url || sosTicket.evidence_audio_url} target="_blank" rel="noreferrer">Audio bukti</a> : null}
+                  {(sosDetailQuery.data?.evidence_photo_url || sosTicket.evidence_photo_url) ? <a className="underline" href={sosDetailQuery.data?.evidence_photo_url || sosTicket.evidence_photo_url} target="_blank" rel="noreferrer">{t("monitoring.fotoBukti")}</a> : null}
+                  {(sosDetailQuery.data?.evidence_audio_url || sosTicket.evidence_audio_url) ? <a className="underline" href={sosDetailQuery.data?.evidence_audio_url || sosTicket.evidence_audio_url} target="_blank" rel="noreferrer">{t("monitoring.audioBukti")}</a> : null}
                 </div>
               </div>
             ) : null}
             {sosTicket.resolution_note ? (
-              <p className="text-sm text-[var(--lp-safe-ink)]">Tutup oleh {sosTicket.resolved_by_name || sosTicket.closed_by_name}: {sosTicket.resolution_note}</p>
+              <p className="text-sm text-[var(--lp-safe-ink)]">{t("monitoring.tutupOleh", { nama: sosTicket.resolved_by_name || sosTicket.closed_by_name || "", catatan: sosTicket.resolution_note })}</p>
             ) : null}
 
             {sosTicket.status !== "resolved" && canHandleSos ? (
@@ -2187,7 +2193,7 @@ export default function MonitoringPage() {
                       sosMutation.mutate({ id: sosTicket.id, status: "acknowledged" })
                     }
                   >
-                    Terima SOS
+                    {t("monitoring.terimaSos")}
                   </Button>
                 ) : null}
                 {sosTicket.status === "active" || sosTicket.status === "acknowledged" ? (
@@ -2199,30 +2205,30 @@ export default function MonitoringPage() {
                     onClick={() => sosMutation.mutate({ id: sosTicket.id, status: "en_route" })}
                   >
                     <Navigation className="h-3 w-3" />
-                    <span>Menuju Lokasi</span>
+                    <span>{t("monitoring.menujuLokasi")}</span>
                   </Button>
                 ) : null}
                 <div className="space-y-2 rounded border border-[var(--lp-line)] p-2">
-                  <p className="text-xs font-semibold">Tutup SOS (Modul 6)</p>
+                  <p className="text-xs font-semibold">{t("monitoring.tutupSosModul")}</p>
                   <select className="w-full rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface)] px-2 py-2 text-sm" value={closureStatus} onChange={(e) => setClosureStatus(e.target.value as any)}>
-                    <option value="handled">Tertangani</option>
-                    <option value="false_alarm">Alarm palsu</option>
-                    <option value="forwarded_police">Diteruskan ke polisi</option>
-                    <option value="forwarded_fire">Diteruskan ke damkar</option>
-                    <option value="forwarded_medical">Diteruskan ke ambulans</option>
+                    <option value="handled">{t("monitoring.tertangani")}</option>
+                    <option value="false_alarm">{t("monitoring.alarmPalsu")}</option>
+                    <option value="forwarded_police">{t("monitoring.diteruskanPolisi")}</option>
+                    <option value="forwarded_fire">{t("monitoring.diteruskanDamkar")}</option>
+                    <option value="forwarded_medical">{t("monitoring.diteruskanAmbulans")}</option>
                   </select>
-                  <Input className="h-10 text-sm" placeholder="Catatan penyelesaian / alasan..." value={resolutionNotes[sosTicket.id] || ""} onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [sosTicket.id]: e.target.value }))} />
+                  <Input className="h-10 text-sm" placeholder={t("monitoring.catatanPenyelesaian")} value={resolutionNotes[sosTicket.id] || ""} onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [sosTicket.id]: e.target.value }))} />
                   {sosActionError ? <p className="text-xs text-red-600">{sosActionError}</p> : null}
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" className="h-9 text-sm" disabled={sosMutation.isPending} onClick={() => sosMutation.mutate({ id: sosTicket.id, status: "resolved", closureStatus, resolutionNote: resolutionNotes[sosTicket.id] || "Situasi aman terkendali" })}>
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Simpan & Tutup</span>
+                      <span>{t("monitoring.simpanTutup")}</span>
                     </Button>
-                    <Button size="sm" variant="outline" className="h-9 text-sm" disabled={sosCancelMutation.isPending} onClick={() => { const reason = resolutionNotes[sosTicket.id] || ""; if (reason.trim().length < 3) { setSosActionError("Isi catatan/alasan pembatalan dulu (min 3 karakter)."); return; } sosCancelMutation.mutate({ id: sosTicket.id, reason }); }}>
-                      Batalkan (Alarm Palsu)
+                    <Button size="sm" variant="outline" className="h-9 text-sm" disabled={sosCancelMutation.isPending} onClick={() => { const reason = resolutionNotes[sosTicket.id] || ""; if (reason.trim().length < 3) { setSosActionError(t("monitoring.isiAlasanBatal")); return; } sosCancelMutation.mutate({ id: sosTicket.id, reason }); }}>
+                      {t("monitoring.batalkanAlarmPalsu")}
                     </Button>
                   </div>
-                  <p className="text-[11px] text-[var(--lp-ink-soft)]">Panggilan cepat: 110 Polisi • 113 Damkar • 119 Ambulans</p>
+                  <p className="text-[11px] text-[var(--lp-ink-soft)]">{t("monitoring.panggilanCepatInfo")}</p>
                 </div>
               </div>
             ) : null}

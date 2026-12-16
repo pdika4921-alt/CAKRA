@@ -3,13 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Building2, CreditCard, Receipt, Settings2, Upload, Users } from "lucide-react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { apiFetch } from "@/lib/api";
+import { kompresFoto, namaFotoJpg } from "@/lib/kompres-foto";
 import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
 import { formatRupiah, formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 import {
-  SUBSCRIPTION_STATUS_LABEL,
-  formatSubDate,
   type SubscriptionInvoice,
   type SubscriptionPublicSettings,
   type SubscriptionState,
@@ -41,18 +41,39 @@ interface AdminResponse {
 }
 
 const MONTH_OPTIONS = [1, 3, 6, 12];
-const INVOICE_LABEL: Record<SubscriptionInvoice["status"], string> = {
-  pending: "Menunggu verifikasi",
-  approved: "Disetujui",
-  rejected: "Ditolak",
+/* Label disimpan sebagai kunci kamus dan diterjemahkan saat render. */
+const INVOICE_LABEL: Record<SubscriptionInvoice["status"], KunciTeks> = {
+  pending: "keuangan.sub.invPending",
+  approved: "keuangan.sub.invApproved",
+  rejected: "keuangan.sub.invRejected",
+};
+const STATUS_KUNCI: Record<SubscriptionState["status"], KunciTeks> = {
+  unlimited: "keuangan.sub.tanpaBatas",
+  trial: "keuangan.sub.statusTrial",
+  active: "keuangan.sub.statusAktif",
+  grace: "keuangan.sub.statusGrace",
+  expired: "keuangan.sub.statusExpired",
 };
 
+/** Sama dengan formatSubDate di lib/subscription, tetapi mengikuti bahasa aktif. */
+function formatSubDate(iso: string | null, locale: string): string {
+  if (!iso) return "-";
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "Asia/Jakarta",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(iso));
+}
+
 function StatusPill({ state }: { state: SubscriptionState }) {
-  return <span className={`lp-sub-pill is-${state.status}`}>{SUBSCRIPTION_STATUS_LABEL[state.status]}</span>;
+  const { t } = useBahasa();
+  return <span className={`lp-sub-pill is-${state.status}`}>{t(STATUS_KUNCI[state.status])}</span>;
 }
 
 function InvoiceList({ invoices, showCompany }: { invoices: SubscriptionInvoice[]; showCompany?: boolean }) {
-  if (!invoices.length) return <p className="lp-sub-muted">Belum ada riwayat pembayaran.</p>;
+  const { t } = useBahasa();
+  if (!invoices.length) return <p className="lp-sub-muted">{t("keuangan.sub.belumRiwayat")}</p>;
   return (
     <ul className="lp-sub-invoices">
       {invoices.map((inv) => (
@@ -60,19 +81,19 @@ function InvoiceList({ invoices, showCompany }: { invoices: SubscriptionInvoice[
           <div>
             <strong>
               {showCompany && inv.company_name ? `${inv.company_name} · ` : ""}
-              {inv.months} bulan · {formatRupiah(inv.amount)}
+              {t("keuangan.sub.nBulan", { n: inv.months })} · {formatRupiah(inv.amount)}
             </strong>
             <small>
-              {inv.guard_count} petugas × {formatRupiah(inv.price_per_guard)} · {formatTimestampTz(inv.created_at)}
+              {t("keuangan.sub.nPetugas", { n: inv.guard_count })} × {formatRupiah(inv.price_per_guard)} · {formatTimestampTz(inv.created_at)}
               {inv.requested_by_name ? ` · ${inv.requested_by_name}` : ""}
             </small>
-            {inv.review_note ? <small>Catatan: {inv.review_note}</small> : null}
+            {inv.review_note ? <small>{t("keuangan.sub.catatanLabel")} {inv.review_note}</small> : null}
           </div>
           <div className="lp-sub-invoice-side">
-            <span className={`lp-sub-pill is-inv-${inv.status}`}>{INVOICE_LABEL[inv.status]}</span>
+            <span className={`lp-sub-pill is-inv-${inv.status}`}>{t(INVOICE_LABEL[inv.status])}</span>
             {inv.proof_url ? (
               <a href={mediaUrl(inv.proof_url)} target="_blank" rel="noreferrer">
-                Lihat bukti
+                {t("keuangan.sub.lihatBukti")}
               </a>
             ) : null}
           </div>
@@ -88,6 +109,7 @@ function InvoiceList({ invoices, showCompany }: { invoices: SubscriptionInvoice[
 function CompanySubscription() {
   const { refreshProfile } = useAuth();
   const qc = useQueryClient();
+  const { t, locale } = useBahasa();
   const [months, setMonths] = useState(1);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -113,7 +135,7 @@ function CompanySubscription() {
       await qc.invalidateQueries({ queryKey: ["subscription-mine"] });
       await refreshProfile().catch(() => undefined);
     },
-    onError: (error) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Gagal mengirim." }),
+    onError: (error) => setMessage({ tone: "error", text: error instanceof Error ? error.message : t("keuangan.sub.gagalKirim") }),
   });
 
   const uploadProof = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -123,20 +145,20 @@ function CompanySubscription() {
     setMessage(null);
     try {
       const form = new FormData();
-      form.append("photos", file);
+      form.append("photos", await kompresFoto(file), namaFotoJpg(file, "bukti-bayar.jpg"));
       const res = await apiFetch<{ urls: string[] }>("/api/uploads", { method: "POST", body: form });
       setProofUrl(res.urls?.[0] ?? null);
     } catch (error) {
-      setMessage({ tone: "error", text: error instanceof Error ? error.message : "Gagal mengunggah bukti." });
+      setMessage({ tone: "error", text: error instanceof Error ? error.message : t("keuangan.sub.gagalUnggah") });
     } finally {
       setUploading(false);
       event.target.value = "";
     }
   };
 
-  if (query.isLoading) return <p className="lp-sub-muted">Memuat status langganan…</p>;
+  if (query.isLoading) return <p className="lp-sub-muted">{t("keuangan.sub.memuatStatus")}</p>;
   if (query.isError || !query.data) {
-    return <p className="lp-sub-alert is-error">Gagal memuat status langganan.</p>;
+    return <p className="lp-sub-alert is-error">{t("keuangan.sub.gagalMuatStatus")}</p>;
   }
   const { state, settings, canBill, invoices } = query.data;
   const guards = Math.max(1, state.activeGuards);
@@ -147,93 +169,93 @@ function CompanySubscription() {
       <section className="lp-sub-card">
         <div className="lp-sub-card-head">
           <h2>
-            <BadgeCheck aria-hidden="true" /> Status Langganan
+            <BadgeCheck aria-hidden="true" /> {t("keuangan.sub.statusLangganan")}
           </h2>
           <StatusPill state={state} />
         </div>
         <dl className="lp-sub-facts">
           <div>
-            <dt>Berlaku sampai</dt>
-            <dd>{state.status === "unlimited" ? "Tanpa batas" : formatSubDate(state.expiresAt)}</dd>
+            <dt>{t("keuangan.sub.berlakuSampai")}</dt>
+            <dd>{state.status === "unlimited" ? t("keuangan.sub.tanpaBatas") : formatSubDate(state.expiresAt, locale)}</dd>
           </div>
           {state.status !== "unlimited" ? (
             <div>
-              <dt>Sisa waktu</dt>
-              <dd>{(state.daysLeft ?? 0) > 0 ? `${state.daysLeft} hari` : "Habis"}</dd>
+              <dt>{t("keuangan.sub.sisaWaktu")}</dt>
+              <dd>{(state.daysLeft ?? 0) > 0 ? t("keuangan.sub.nHari", { n: state.daysLeft ?? 0 }) : t("keuangan.sub.habis")}</dd>
             </div>
           ) : null}
           {state.status === "grace" ? (
             <div>
-              <dt>Terkunci pada</dt>
-              <dd>{formatSubDate(state.graceEndsAt)}</dd>
+              <dt>{t("keuangan.sub.terkunciPada")}</dt>
+              <dd>{formatSubDate(state.graceEndsAt, locale)}</dd>
             </div>
           ) : null}
           <div>
-            <dt>Petugas aktif</dt>
-            <dd>{state.activeGuards} orang</dd>
+            <dt>{t("keuangan.sub.petugasAktif")}</dt>
+            <dd>{t("keuangan.sub.nOrang", { n: state.activeGuards })}</dd>
           </div>
           <div>
-            <dt>Harga</dt>
-            <dd>{formatRupiah(settings.pricePerGuard)} / petugas / bulan</dd>
+            <dt>{t("keuangan.sub.harga")}</dt>
+            <dd>{t("keuangan.sub.hargaPer", { harga: formatRupiah(settings.pricePerGuard) })}</dd>
           </div>
         </dl>
       </section>
 
       {!canBill ? (
-        <p className="lp-sub-alert">Perpanjangan langganan hanya dapat dilakukan oleh Owner atau Admin Perusahaan.</p>
+        <p className="lp-sub-alert">{t("keuangan.sub.hanyaOwner")}</p>
       ) : (
         <section className="lp-sub-card">
           <div className="lp-sub-card-head">
             <h2>
-              <CreditCard aria-hidden="true" /> Upgrade / Perpanjang
+              <CreditCard aria-hidden="true" /> {t("keuangan.sub.upgradePerpanjang")}
             </h2>
           </div>
           {state.hasPendingInvoice ? (
             <p className="lp-sub-alert">
-              Pembayaran sebelumnya masih menunggu verifikasi Super Admin. Langganan aktif otomatis setelah disetujui.
+              {t("keuangan.sub.masihMenunggu")}
             </p>
           ) : (
             <>
-              <p className="lp-sub-label">1. Pilih durasi</p>
+              <p className="lp-sub-label">{t("keuangan.sub.langkah1")}</p>
               <div className="lp-sub-months">
                 {MONTH_OPTIONS.map((m) => (
                   <button key={m} type="button" className={months === m ? "active" : ""} onClick={() => setMonths(m)}>
-                    {m} bulan
+                    {t("keuangan.sub.nBulan", { n: m })}
                   </button>
                 ))}
               </div>
               <div className="lp-sub-total">
                 <span>
-                  {guards} petugas × {formatRupiah(settings.pricePerGuard)} × {months} bulan
+                  {t("keuangan.sub.nPetugas", { n: guards })} × {formatRupiah(settings.pricePerGuard)} × {t("keuangan.sub.nBulan", { n: months })}
                 </span>
                 <strong>{formatRupiah(total)}</strong>
               </div>
 
-              <p className="lp-sub-label">2. Transfer ke rekening</p>
+              <p className="lp-sub-label">{t("keuangan.sub.langkah2")}</p>
               {settings.bankAccount ? (
                 <div className="lp-sub-bank">
                   <span>{settings.bankName}</span>
                   <strong>{settings.bankAccount}</strong>
-                  <small>a.n. {settings.bankHolder}</small>
+                  <small>{t("keuangan.sub.atasNamaSingkat")} {settings.bankHolder}</small>
                 </div>
               ) : (
-                <p className="lp-sub-alert">Rekening tujuan belum diatur. Hubungi Super Admin / CS Cakra Guard.</p>
+                <p className="lp-sub-alert">{t("keuangan.sub.rekeningBelum")}</p>
               )}
               {settings.contactWhatsapp ? (
-                <p className="lp-sub-muted">Konfirmasi / bantuan: WhatsApp {settings.contactWhatsapp}</p>
+                <p className="lp-sub-muted">{t("keuangan.sub.konfirmasiWa", { nomor: settings.contactWhatsapp })}</p>
               ) : null}
 
-              <p className="lp-sub-label">3. Unggah bukti transfer</p>
+              <p className="lp-sub-label">{t("keuangan.sub.langkah3")}</p>
               <button type="button" className="lp-sub-upload" onClick={() => fileRef.current?.click()} disabled={uploading}>
                 <Upload aria-hidden="true" />
-                {uploading ? "Mengunggah…" : proofUrl ? "Bukti terunggah ✓ (ganti)" : "Pilih foto bukti transfer"}
+                {uploading ? t("keuangan.sub.mengunggah") : proofUrl ? t("keuangan.sub.buktiTerunggah") : t("keuangan.sub.pilihFoto")}
               </button>
               <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void uploadProof(e)} />
-              {proofUrl ? <img className="lp-sub-proof" src={mediaUrl(proofUrl)} alt="Bukti transfer" /> : null}
+              {proofUrl ? <img className="lp-sub-proof" src={mediaUrl(proofUrl)} alt={t("keuangan.sub.buktiTransfer")} /> : null}
               <textarea
                 className="lp-sub-note"
                 rows={2}
-                placeholder="Catatan (opsional), mis. nama pengirim / bank asal"
+                placeholder={t("keuangan.sub.catatanPh")}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
@@ -243,7 +265,7 @@ function CompanySubscription() {
                 disabled={!proofUrl || submit.isPending}
                 onClick={() => submit.mutate()}
               >
-                {submit.isPending ? "Mengirim…" : `Kirim Pembayaran ${formatRupiah(total)}`}
+                {submit.isPending ? t("keuangan.sub.mengirim") : t("keuangan.sub.kirimPembayaran", { nominal: formatRupiah(total) })}
               </button>
             </>
           )}
@@ -255,7 +277,7 @@ function CompanySubscription() {
         <section className="lp-sub-card">
           <div className="lp-sub-card-head">
             <h2>
-              <Receipt aria-hidden="true" /> Riwayat Pembayaran
+              <Receipt aria-hidden="true" /> {t("keuangan.sub.riwayatPembayaran")}
             </h2>
           </div>
           <InvoiceList invoices={invoices} />
@@ -270,6 +292,7 @@ function CompanySubscription() {
 // ---------------------------------------------------------------------------
 function AdminSubscriptions() {
   const qc = useQueryClient();
+  const { t, locale } = useBahasa();
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [draft, setDraft] = useState<AdminSettings | null>(null);
   const [expiryEdits, setExpiryEdits] = useState<Record<number, string>>({});
@@ -279,12 +302,12 @@ function AdminSubscriptions() {
     queryFn: () => apiFetch<AdminResponse>("/api/admin/subscriptions"),
   });
   const reload = () => qc.invalidateQueries({ queryKey: ["subscription-admin"] });
-  const fail = (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Gagal." });
+  const fail = (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : t("keuangan.sub.gagal") });
 
   const approve = useMutation({
     mutationFn: (id: number) => apiFetch(`/api/admin/subscriptions/invoices/${id}/approve`, { method: "POST", body: "{}" }),
     onSuccess: () => {
-      setMessage({ tone: "success", text: "Pembayaran disetujui, langganan diperpanjang." });
+      setMessage({ tone: "success", text: t("keuangan.sub.disetujuiMsg") });
       void reload();
     },
     onError: fail,
@@ -293,7 +316,7 @@ function AdminSubscriptions() {
     mutationFn: ({ id, note }: { id: number; note: string }) =>
       apiFetch(`/api/admin/subscriptions/invoices/${id}/reject`, { method: "POST", body: JSON.stringify({ note }) }),
     onSuccess: () => {
-      setMessage({ tone: "success", text: "Pembayaran ditolak." });
+      setMessage({ tone: "success", text: t("keuangan.sub.ditolakMsg") });
       void reload();
     },
     onError: fail,
@@ -302,7 +325,7 @@ function AdminSubscriptions() {
     mutationFn: ({ companyId, body }: { companyId: number; body: Record<string, string> }) =>
       apiFetch(`/api/admin/subscriptions/${companyId}`, { method: "PATCH", body: JSON.stringify(body) }),
     onSuccess: () => {
-      setMessage({ tone: "success", text: "Masa langganan perusahaan diperbarui." });
+      setMessage({ tone: "success", text: t("keuangan.sub.masaDiperbarui") });
       void reload();
     },
     onError: fail,
@@ -310,15 +333,15 @@ function AdminSubscriptions() {
   const saveSettings = useMutation({
     mutationFn: (body: AdminSettings) => apiFetch("/api/admin/subscription-settings", { method: "PUT", body: JSON.stringify(body) }),
     onSuccess: () => {
-      setMessage({ tone: "success", text: "Pengaturan langganan disimpan." });
+      setMessage({ tone: "success", text: t("keuangan.sub.pengaturanDisimpan") });
       setDraft(null);
       void reload();
     },
     onError: fail,
   });
 
-  if (query.isLoading) return <p className="lp-sub-muted">Memuat data langganan…</p>;
-  if (query.isError || !query.data) return <p className="lp-sub-alert is-error">Gagal memuat data langganan.</p>;
+  if (query.isLoading) return <p className="lp-sub-muted">{t("keuangan.sub.memuatData")}</p>;
+  if (query.isError || !query.data) return <p className="lp-sub-alert is-error">{t("keuangan.sub.gagalMuatData")}</p>;
   const { companies, pending, recent, settings } = query.data;
   const form = draft ?? settings;
   const field = (key: keyof AdminSettings, label: string, type: "number" | "text" = "text") => (
@@ -339,7 +362,7 @@ function AdminSubscriptions() {
       <section className="lp-sub-card">
         <div className="lp-sub-card-head">
           <h2>
-            <Receipt aria-hidden="true" /> Pembayaran Menunggu Verifikasi
+            <Receipt aria-hidden="true" /> {t("keuangan.sub.menungguVerifikasi")}
           </h2>
           <span className="lp-sub-pill is-grace">{pending.length}</span>
         </div>
@@ -349,58 +372,58 @@ function AdminSubscriptions() {
               <li key={inv.id}>
                 <div>
                   <strong>
-                    {inv.company_name} · {inv.months} bulan · {formatRupiah(inv.amount)}
+                    {inv.company_name} · {t("keuangan.sub.nBulan", { n: inv.months })} · {formatRupiah(inv.amount)}
                   </strong>
                   <small>
-                    {inv.guard_count} petugas × {formatRupiah(inv.price_per_guard)} · {inv.requested_by_name} ·{" "}
+                    {t("keuangan.sub.nPetugas", { n: inv.guard_count })} × {formatRupiah(inv.price_per_guard)} · {inv.requested_by_name} ·{" "}
                     {formatTimestampTz(inv.created_at)}
                   </small>
-                  {inv.note ? <small>Catatan: {inv.note}</small> : null}
+                  {inv.note ? <small>{t("keuangan.sub.catatanLabel")} {inv.note}</small> : null}
                 </div>
                 <div className="lp-sub-invoice-side">
                   {inv.proof_url ? (
                     <a href={mediaUrl(inv.proof_url)} target="_blank" rel="noreferrer">
-                      <img className="lp-sub-proof-thumb" src={mediaUrl(inv.proof_url)} alt="Bukti transfer" />
+                      <img className="lp-sub-proof-thumb" src={mediaUrl(inv.proof_url)} alt={t("keuangan.sub.buktiTransfer")} />
                     </a>
                   ) : null}
                   <button type="button" className="lp-sub-btn is-ok" disabled={approve.isPending} onClick={() => approve.mutate(inv.id)}>
-                    Setujui
+                    {t("keuangan.setujui")}
                   </button>
                   <button
                     type="button"
                     className="lp-sub-btn is-no"
                     disabled={reject.isPending}
                     onClick={() => {
-                      const note = window.prompt("Alasan penolakan:");
+                      const note = window.prompt(t("keuangan.sub.alasanPenolakan"));
                       if (note?.trim()) reject.mutate({ id: inv.id, note: note.trim() });
                     }}
                   >
-                    Tolak
+                    {t("keuangan.tolak")}
                   </button>
                 </div>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="lp-sub-muted">Tidak ada pembayaran yang menunggu.</p>
+          <p className="lp-sub-muted">{t("keuangan.sub.tidakAdaMenunggu")}</p>
         )}
       </section>
 
       <section className="lp-sub-card">
         <div className="lp-sub-card-head">
           <h2>
-            <Building2 aria-hidden="true" /> Langganan Perusahaan
+            <Building2 aria-hidden="true" /> {t("keuangan.sub.langgananPerusahaan")}
           </h2>
         </div>
         <div className="lp-sub-table-wrap">
           <table className="lp-sub-table">
             <thead>
               <tr>
-                <th>Perusahaan</th>
-                <th>Status</th>
-                <th>Berlaku s/d</th>
-                <th>Petugas</th>
-                <th>Atur masa berlaku</th>
+                <th>{t("keuangan.sub.perusahaan")}</th>
+                <th>{t("keuangan.status")}</th>
+                <th>{t("keuangan.sub.berlakuSd")}</th>
+                <th>{t("keuangan.sub.petugas")}</th>
+                <th>{t("keuangan.sub.aturMasa")}</th>
               </tr>
             </thead>
             <tbody>
@@ -413,7 +436,7 @@ function AdminSubscriptions() {
                   <td>
                     <StatusPill state={c.state} />
                   </td>
-                  <td>{c.state.status === "unlimited" ? "Tanpa batas" : formatSubDate(c.state.expiresAt)}</td>
+                  <td>{c.state.status === "unlimited" ? t("keuangan.sub.tanpaBatas") : formatSubDate(c.state.expiresAt, locale)}</td>
                   <td>
                     <Users aria-hidden="true" className="lp-sub-inline-icon" /> {c.state.activeGuards}
                   </td>
@@ -430,7 +453,7 @@ function AdminSubscriptions() {
                         disabled={!expiryEdits[c.id] || setExpiry.isPending}
                         onClick={() => setExpiry.mutate({ companyId: c.id, body: { plan: "paid", expiresAt: expiryEdits[c.id] } })}
                       >
-                        Simpan
+                        {t("keuangan.simpan")}
                       </button>
                       <button
                         type="button"
@@ -438,7 +461,7 @@ function AdminSubscriptions() {
                         disabled={setExpiry.isPending || c.state.status === "unlimited"}
                         onClick={() => setExpiry.mutate({ companyId: c.id, body: { plan: "unlimited" } })}
                       >
-                        Tanpa batas
+                        {t("keuangan.sub.tanpaBatas")}
                       </button>
                     </div>
                   </td>
@@ -452,28 +475,28 @@ function AdminSubscriptions() {
       <section className="lp-sub-card">
         <div className="lp-sub-card-head">
           <h2>
-            <Settings2 aria-hidden="true" /> Pengaturan Harga &amp; Rekening
+            <Settings2 aria-hidden="true" /> {t("keuangan.sub.pengaturanHarga")}
           </h2>
         </div>
         <div className="lp-sub-grid">
-          {field("price_per_guard", "Harga per petugas / bulan (Rp)", "number")}
-          {field("trial_days", "Lama trial (hari)", "number")}
-          {field("grace_days", "Masa tenggang (hari)", "number")}
-          {field("warn_days", "Peringatan sebelum habis (hari)", "number")}
-          {field("bank_name", "Nama bank")}
-          {field("bank_account", "No. rekening")}
-          {field("bank_holder", "Atas nama")}
-          {field("contact_whatsapp", "WhatsApp CS")}
+          {field("price_per_guard", t("keuangan.sub.fHarga"), "number")}
+          {field("trial_days", t("keuangan.sub.fTrial"), "number")}
+          {field("grace_days", t("keuangan.sub.fGrace"), "number")}
+          {field("warn_days", t("keuangan.sub.fWarn"), "number")}
+          {field("bank_name", t("keuangan.sub.fBank"))}
+          {field("bank_account", t("keuangan.sub.fRekening"))}
+          {field("bank_holder", t("keuangan.sub.fAtasNama"))}
+          {field("contact_whatsapp", t("keuangan.sub.fWa"))}
         </div>
         <button type="button" className="lp-sub-submit" disabled={!draft || saveSettings.isPending} onClick={() => draft && saveSettings.mutate(draft)}>
-          {saveSettings.isPending ? "Menyimpan…" : "Simpan Pengaturan"}
+          {saveSettings.isPending ? t("keuangan.sub.menyimpan") : t("keuangan.sub.simpanPengaturan")}
         </button>
       </section>
 
       <section className="lp-sub-card">
         <div className="lp-sub-card-head">
           <h2>
-            <Receipt aria-hidden="true" /> Riwayat Verifikasi
+            <Receipt aria-hidden="true" /> {t("keuangan.sub.riwayatVerifikasi")}
           </h2>
         </div>
         <InvoiceList invoices={recent} showCompany />
@@ -484,9 +507,10 @@ function AdminSubscriptions() {
 
 export default function SubscriptionPage() {
   const { user } = useAuth();
+  const { t } = useBahasa();
   const isSuperAdmin = user?.role === "super_admin";
-  const title = isSuperAdmin ? "Kelola Langganan" : "Langganan";
-  const subtitle = isSuperAdmin ? "Verifikasi pembayaran & masa berlaku" : "Status, upgrade & pembayaran";
+  const title = isSuperAdmin ? t("keuangan.sub.kelolaLangganan") : t("keuangan.sub.langganan");
+  const subtitle = isSuperAdmin ? t("keuangan.sub.subAdmin") : t("keuangan.sub.subKlien");
   return (
     <div className={IS_ANDROID_BUILD ? "lp-sub-shell pb-28" : "lp-sub-shell space-y-4 pb-10"}>
       {IS_ANDROID_BUILD ? (

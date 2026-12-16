@@ -12,6 +12,7 @@ import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CalendarCheck, Clock, Moon, Sun, Sunset } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useBahasa } from "@/lib/bahasa";
 
 export interface ShiftPilihan {
   id: number;
@@ -75,6 +76,7 @@ export default function PilihShift({
   onPilih: (shift: ShiftPilihan | null) => void;
   aktif?: boolean;
 }) {
+  const { t } = useBahasa();
   const { data, isLoading, error } = useShiftPilihan(siteId, aktif);
 
   const items = data?.items ?? [];
@@ -105,38 +107,42 @@ export default function PilihShift({
           <CalendarCheck />
         </span>
         <div>
-          <h2 id="lp-pilihshift-judul">Pilih Shift</h2>
+          <h2 id="lp-pilihshift-judul">{t("shift.pilihShift")}</h2>
           <p>
             {isLoading
-              ? "Memuat daftar shift…"
+              ? t("shift.memuatDaftar")
               : data
-                ? `${data.namaLokasi} · jam server ${data.jamServer} ${data.zonaWaktu}`
-                : "Pilih shift yang akan Anda jalani."}
+                ? t("shift.lokasiJamServer", {
+                    lokasi: data.namaLokasi,
+                    jam: data.jamServer,
+                    zona: data.zonaWaktu,
+                  })
+                : t("shift.pilihShiftAnda")}
           </p>
         </div>
       </header>
 
       {error && (
         <p className="lp-pilihshift-galat" role="alert">
-          {error instanceof Error ? error.message : "Gagal memuat daftar shift."}
+          {error instanceof Error ? error.message : t("shift.gagalMemuatDaftar")}
         </p>
       )}
 
       {data?.mode === "TERJADWAL" && (
         <p className="lp-pilihshift-catatan">
-          Lokasi ini hanya mengizinkan absen pada shift yang ada di jadwal Anda.
+          {t("shift.hanyaTerjadwal")}
         </p>
       )}
 
       {!isLoading && !error && items.length === 0 && (
         <p className="lp-pilihshift-galat" role="alert">
-          Belum ada shift aktif di lokasi ini. Hubungi admin PT Anda.
+          {t("shift.belumAdaAktif")}
         </p>
       )}
 
       {!isLoading && items.length > 0 && !adaYangBoleh && (
         <p className="lp-pilihshift-galat" role="alert">
-          Belum ada shift yang bisa diabsen sekarang. Periksa jam shift Anda di bawah.
+          {t("shift.belumBisaDiabsen")}
         </p>
       )}
 
@@ -161,18 +167,18 @@ export default function PilihShift({
                   <strong>
                     {item.nama}
                     {item.terjadwal && (
-                      <em className="lp-pilihshift-tag">Jadwal Anda</em>
+                      <em className="lp-pilihshift-tag">{t("shift.jadwalAnda")}</em>
                     )}
                   </strong>
                   <span className="lp-pilihshift-jam">
                     <Clock aria-hidden="true" />
                     {item.jamMulai} – {item.jamSelesai}
-                    {item.lintasTengahMalam ? " (lewat tengah malam)" : ""}
+                    {item.lintasTengahMalam ? ` (${t("shift.lewatTengahMalam")})` : ""}
                   </span>
                   <small>
-                    {item.durasiJam} jam kerja
+                    {t("shift.jamKerja", { jam: item.durasiJam })}
                     {item.istirahatMenit > 0
-                      ? ` · istirahat ${item.istirahatMenit} menit`
+                      ? ` · ${t("shift.istirahatMenit", { menit: item.istirahatMenit })}`
                       : ""}
                   </small>
 
@@ -184,9 +190,10 @@ export default function PilihShift({
                   {item.bolehDipilih && item.akanTerlambatMenit > 0 && (
                     <small className="lp-pilihshift-telat">
                       <AlertTriangle aria-hidden="true" />
-                      Absen sekarang tercatat TERLAMBAT{" "}
-                      {item.menitTerlambatDariMulai ?? item.akanTerlambatMenit} menit
-                      (toleransi {item.toleransiTerlambatMenit} menit)
+                      {t("shift.tercatatTerlambat", {
+                        menit: item.menitTerlambatDariMulai ?? item.akanTerlambatMenit,
+                        toleransi: item.toleransiTerlambatMenit,
+                      })}
                     </small>
                   )}
                   {!item.bolehDipilih && item.alasan && (

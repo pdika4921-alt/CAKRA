@@ -1,18 +1,49 @@
 import { Link } from "react-router-dom";
 import { AlertTriangle, Lock, LogOut, RefreshCw } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { useBahasa } from "@/lib/bahasa";
 import {
   BILLING_ROLES,
   SUBSCRIPTION_PATH,
-  formatSubDate,
-  subscriptionBannerText,
+  type SubscriptionState,
 } from "@/lib/subscription";
+
+type Terjemah = ReturnType<typeof useBahasa>["t"];
+
+/** Tanggal langganan mengikuti bahasa aktif (setara formatSubDate di lib/subscription). */
+function tanggalSub(iso: string | null, locale: string): string {
+  if (!iso) return "-";
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "Asia/Jakarta",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(iso));
+}
+
+/** Versi terjemahan dari subscriptionBannerText (logika sama, teks dari kamus). */
+function teksBanner(state: SubscriptionState, t: Terjemah, locale: string): string | null {
+  if (!state.warning) return null;
+  if (state.status === "expired") return t("keuangan.gate.bannerExpired");
+  if (state.status === "grace") return t("keuangan.gate.bannerGrace", { tanggal: tanggalSub(state.graceEndsAt, locale) });
+  const days = state.daysLeft ?? 0;
+  const tanggal = tanggalSub(state.expiresAt, locale);
+  if (state.status === "trial") {
+    return days <= 0
+      ? t("keuangan.gate.bannerTrialHariIni", { tanggal })
+      : t("keuangan.gate.bannerTrialHari", { n: days, tanggal });
+  }
+  return days <= 0
+    ? t("keuangan.gate.bannerHariIni", { tanggal })
+    : t("keuangan.gate.bannerHari", { n: days, tanggal });
+}
 
 /** Banner peringatan di atas konten: trial/langganan hampir habis atau masa tenggang. */
 export function SubscriptionBanner() {
   const { user, subscription } = useAuth();
+  const { t, locale } = useBahasa();
   if (!user || !subscription || subscription.locked) return null;
-  const text = subscriptionBannerText(subscription);
+  const text = teksBanner(subscription, t, locale);
   if (!text) return null;
   const canBill = BILLING_ROLES.includes(user.role);
   return (
@@ -20,12 +51,12 @@ export function SubscriptionBanner() {
       <AlertTriangle aria-hidden="true" />
       <span>
         {text}
-        {subscription.hasPendingInvoice ? " Pembayaran sedang diverifikasi." : ""}
-        {!canBill ? " Hubungi Owner/Admin perusahaan Anda." : ""}
+        {subscription.hasPendingInvoice ? ` ${t("keuangan.gate.sedangDiverifikasi")}` : ""}
+        {!canBill ? ` ${t("keuangan.gate.hubungiOwner")}` : ""}
       </span>
       {canBill ? (
         <Link to={SUBSCRIPTION_PATH} className="lp-sub-banner-btn">
-          Perpanjang
+          {t("keuangan.gate.perpanjang")}
         </Link>
       ) : null}
     </div>
@@ -35,6 +66,7 @@ export function SubscriptionBanner() {
 /** Layar kunci penuh saat langganan berakhir dan masa tenggang sudah lewat. */
 export function SubscriptionLockScreen() {
   const { user, subscription, logout, refreshProfile } = useAuth();
+  const { t, locale } = useBahasa();
   if (!user || !subscription) return null;
   const canBill = BILLING_ROLES.includes(user.role);
   return (
@@ -43,32 +75,31 @@ export function SubscriptionLockScreen() {
         <span className="lp-sub-lock-icon" aria-hidden="true">
           <Lock />
         </span>
-        <h1 id="lp-sub-lock-title">Langganan Berakhir</h1>
+        <h1 id="lp-sub-lock-title">{t("keuangan.gate.berakhir")}</h1>
         <p>
-          Masa langganan perusahaan Anda berakhir pada <strong>{formatSubDate(subscription.expiresAt)}</strong> dan
-          masa tenggang sudah lewat. Semua fitur (absensi, patroli, laporan, chat) dikunci sementara.
+          {t("keuangan.gate.kunci1")} <strong>{tanggalSub(subscription.expiresAt, locale)}</strong>{" "}
+          {t("keuangan.gate.kunci2")}
         </p>
         {subscription.hasPendingInvoice ? (
           <p className="lp-sub-lock-pending">
-            Bukti pembayaran sudah dikirim dan sedang diverifikasi. Aplikasi terbuka otomatis setelah disetujui.
+            {t("keuangan.gate.buktiDikirim")}
           </p>
         ) : null}
         {canBill ? (
           <Link to={SUBSCRIPTION_PATH} className="lp-sub-lock-primary">
-            Upgrade / Perpanjang Langganan
+            {t("keuangan.gate.upgrade")}
           </Link>
         ) : (
           <p className="lp-sub-lock-note">
-            Menu Langganan tidak lagi ada di beranda aplikasi. Untuk memperpanjang,
-            hubungi CS, Owner/Admin perusahaan Anda, atau Super Admin.
+            {t("keuangan.gate.catatanNonBilling")}
           </p>
         )}
         <div className="lp-sub-lock-actions">
           <button type="button" onClick={() => void refreshProfile().catch(() => undefined)}>
-            <RefreshCw aria-hidden="true" /> Cek ulang status
+            <RefreshCw aria-hidden="true" /> {t("keuangan.gate.cekUlang")}
           </button>
           <button type="button" onClick={() => void logout()}>
-            <LogOut aria-hidden="true" /> Keluar
+            <LogOut aria-hidden="true" /> {t("keuangan.gate.keluar")}
           </button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { localeAktif, t, type KunciTeks } from "./bahasa";
 export type IndonesiaTimezone = "WIB" | "WITA" | "WIT";
 
 /** Tanggal YYYY-MM-DD menurut WIB (sama dengan attendance_date di server). */
@@ -47,6 +48,8 @@ export function formatRupiah(amount: number): string {
 export function formatTimestampTz(
   isoOrSql: string | null | undefined,
   tz: IndonesiaTimezone = "WIB",
+  /** Dokumen resmi (PDF/Excel) memaksa "id-ID"; tampilan mengikuti bahasa aktif. */
+  locale: string = localeAktif(),
 ): string {
   if (!isoOrSql) return "-";
   const normalized = isoOrSql.includes("T")
@@ -61,7 +64,7 @@ export function formatTimestampTz(
     WIT: "Asia/Jayapura",
   };
   return (
-    new Intl.DateTimeFormat("id-ID", {
+    new Intl.DateTimeFormat(locale, {
       timeZone: tzMap[tz],
       day: "2-digit",
       month: "short",
@@ -95,14 +98,19 @@ export function exportRowsToCsv(
   URL.revokeObjectURL(url);
 }
 
-export const ROLE_LABELS: Record<string, string> = {
-  super_admin: "Super Admin",
-  owner: "Owner",
-  company_admin: "Admin Perusahaan",
-  supervisor: "Supervisor / Danru",
-  guard: "Petugas / Satpam",
-  client: "Klien (Read-Only)",
-};
+/**
+ * Label peran mengikuti bahasa aktif: tiap properti adalah getter sehingga
+ * dibaca ulang saat komponen merender (komponen pemakai sudah useBahasa()).
+ */
+export const ROLE_LABELS: Record<string, string> = Object.defineProperties(
+  {} as Record<string, string>,
+  Object.fromEntries(
+    (["super_admin", "owner", "company_admin", "supervisor", "guard", "client"] as const).map((r) => [
+      r,
+      { enumerable: true, get: () => t(`umum.peran.${r}` as KunciTeks) },
+    ]),
+  ),
+);
 
 /**
  * Waktu ringkas untuk daftar percakapan: jam saja bila hari ini
@@ -123,6 +131,7 @@ export function formatTimestampRingkasTz(
   const d = new Date(normalized);
   if (Number.isNaN(d.getTime())) return "";
   const zona = { WIB: "Asia/Jakarta", WITA: "Asia/Makassar", WIT: "Asia/Jayapura" }[tz];
+  const loc = localeAktif();
   const kunciHari = new Intl.DateTimeFormat("id-ID", {
     timeZone: zona,
     day: "2-digit",
@@ -130,13 +139,13 @@ export function formatTimestampRingkasTz(
     year: "numeric",
   });
   if (kunciHari.format(d) === kunciHari.format(new Date())) {
-    return new Intl.DateTimeFormat("id-ID", {
+    return new Intl.DateTimeFormat(loc, {
       timeZone: zona,
       hour: "2-digit",
       minute: "2-digit",
     }).format(d);
   }
-  return new Intl.DateTimeFormat("id-ID", {
+  return new Intl.DateTimeFormat(loc, {
     timeZone: zona,
     day: "2-digit",
     month: "short",

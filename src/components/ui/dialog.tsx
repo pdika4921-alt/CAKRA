@@ -1,6 +1,7 @@
 import * as React from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useBahasa } from "@/lib/bahasa";
 
 function updateOverlayCount(delta: 1 | -1) {
   const current = Number(document.body.dataset.openOverlays || "0");
@@ -53,6 +54,7 @@ export function Dialog({
   panelClassName,
 }: DialogProps) {
   useDialogScrollLock(open);
+  const { t } = useBahasa();
   if (!open) return null;
   return (
     <div
@@ -82,7 +84,7 @@ export function Dialog({
               type="button"
               onClick={() => onOpenChange(false)}
               className="cursor-pointer rounded-lg p-1.5 text-[var(--lp-ink-soft)] hover:bg-[var(--lp-line-soft)] hover:text-[var(--lp-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lp-navy)]"
-              aria-label="Tutup dialog"
+              aria-label={t("akun.tutupDialog")}
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>

@@ -24,9 +24,10 @@ import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { SosHoldButton } from "@/components/sos/SosHoldButton";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { localeAktif, useBahasa, type KunciTeks } from "@/lib/bahasa";
 import {
   KartuPersonel,
-  LABEL_STATUS_PERSONEL,
+  labelStatusPersonel,
   LegendaPersonel,
   labelJadwal,
   labelWaktuAbsen,
@@ -109,14 +110,15 @@ interface ResponsPersonelHarian {
 */
 type SaringPersonel = "semua" | "hadir_semua" | StatusPersonel;
 
-const LABEL_SARING_PERSONEL: Record<SaringPersonel, string> = {
-  semua: "Semua",
-  hadir_semua: "Hadir (termasuk selesai)",
-  hadir: "Tepat Waktu",
-  terlambat: "Terlambat",
-  selesai: "Selesai",
-  izin: "Izin",
-  belum: "Belum Absen",
+/** Kunci kamus label saringan; diterjemahkan saat render. */
+const LABEL_SARING_PERSONEL: Record<SaringPersonel, KunciTeks> = {
+  semua: "peta.semua",
+  hadir_semua: "peta.hadirSemua",
+  hadir: "peta.tepatWaktu",
+  terlambat: "peta.terlambat",
+  selesai: "peta.selesai",
+  izin: "peta.izin",
+  belum: "peta.belumAbsen",
 };
 
 const STREET_TILES = {
@@ -130,15 +132,15 @@ const SAT_TILES = {
 
 function greetingFor(date: Date) {
   const h = date.getHours();
-  if (h >= 4 && h < 11) return { label: "Selamat Pagi", Icon: Sunrise };
-  if (h >= 11 && h < 15) return { label: "Selamat Siang", Icon: Sun };
-  if (h >= 15 && h < 18) return { label: "Selamat Sore", Icon: Sun };
-  return { label: "Selamat Malam", Icon: Moon };
+  if (h >= 4 && h < 11) return { label: "peta.selamatPagi" as KunciTeks, Icon: Sunrise };
+  if (h >= 11 && h < 15) return { label: "peta.selamatSiang" as KunciTeks, Icon: Sun };
+  if (h >= 15 && h < 18) return { label: "peta.selamatSore" as KunciTeks, Icon: Sun };
+  return { label: "peta.selamatMalam" as KunciTeks, Icon: Moon };
 }
 
 /** Contoh: "Sab, 05 Des 2026 · 11:01" */
 function shortDateTime(date: Date) {
-  const parts = new Intl.DateTimeFormat("id-ID", {
+  const parts = new Intl.DateTimeFormat(localeAktif(), {
     weekday: "short",
     day: "2-digit",
     month: "short",
@@ -155,7 +157,7 @@ function shortDateTime(date: Date) {
 }
 
 function fullDateLabel(date: Date) {
-  return new Intl.DateTimeFormat("id-ID", {
+  return new Intl.DateTimeFormat(localeAktif(), {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -167,6 +169,7 @@ function fullDateLabel(date: Date) {
 
 export default function AndroidMapHomePage() {
   const navigate = useNavigate();
+  const { t, bahasa } = useBahasa();
   const {
     user,
     sites,
@@ -360,10 +363,11 @@ export default function AndroidMapHomePage() {
         fillColor: "#2563eb",
         fillOpacity: 1,
       })
-        .bindTooltip("Lokasi Anda", { direction: "top" })
+        .bindTooltip(t("peta.lokasiAnda"), { direction: "top" })
         .addTo(map);
     }
-  }, [myLocation]);
+    myMarkerRef.current.setTooltipContent(t("peta.lokasiAnda"));
+  }, [myLocation, bahasa]);
 
   // Marker site, personel, dan SOS.
   useEffect(() => {
@@ -408,7 +412,7 @@ export default function AndroidMapHomePage() {
         .bindPopup(
           `<strong>${guard.full_name}</strong><br/>${guard.site_name}<br/>${
             guard.is_online ? "Online" : "Offline"
-          }${guard.battery_level != null ? ` · Baterai ${guard.battery_level}%` : ""}`,
+          }${guard.battery_level != null ? ` · ${t("peta.baterai", { persen: guard.battery_level })}` : ""}`,
         )
         .addTo(group);
     }
@@ -448,7 +452,7 @@ export default function AndroidMapHomePage() {
         });
       }
     }
-  }, [liveQuery.data, selectedSiteId, myLocation]);
+  }, [liveQuery.data, selectedSiteId, myLocation, bahasa]);
 
   /** Angka kartu statistik; diambil dari daftar personel yang sama. */
   const stats = useMemo(() => {
@@ -488,14 +492,15 @@ export default function AndroidMapHomePage() {
   }, [personelQuery.data, personnelFilter, saringSitePersonel, cariPersonel]);
 
   const greeting = greetingFor(now);
+  const greetingLabel = t(greeting.label);
   const GreetingIcon = greeting.Icon;
-  const firstName = user?.full_name?.trim().split(/\s+/)[0] || "Petugas";
+  const firstName = user?.full_name?.trim().split(/\s+/)[0] || t("peta.petugas");
   const selectedSiteName =
-    visibleSites.find((s) => s.id === selectedSiteId)?.name ?? "Semua Site";
+    visibleSites.find((s) => s.id === selectedSiteId)?.name ?? t("peta.semuaSite");
   const selectedCompanyName =
     companies.find((c) => c.id === selectedCompanyId)?.name ??
     companies[0]?.name ??
-    "Perusahaan";
+    t("peta.perusahaan");
 
   const focusMe = async () => {
     if (!mapRef.current) return;
@@ -526,22 +531,22 @@ export default function AndroidMapHomePage() {
         onOpenChange={setSosDialogOpen}
         onTriggered={() => { void liveQuery.refetch(); void overviewQuery.refetch(); }}
       />
-      <div ref={mapElRef} className="lp-map-home-canvas" aria-label="Peta monitoring" />
+      <div ref={mapElRef} className="lp-map-home-canvas" aria-label={t("peta.petaMonitoring")} />
 
       {/* Header atas: tanpa latar, menumpuk langsung di atas peta */}
       <header className="map-header">
         <div className="map-header-row">
           <div className="map-greeting">
-            <p className="map-greeting-eyebrow map-halo-thin">{greeting.label}</p>
+            <p className="map-greeting-eyebrow map-halo-thin">{greetingLabel}</p>
             <h1 className="map-greeting-name map-halo">{firstName}</h1>
             <PillBadge
               icon={<Clock3 />}
-              ariaLabel={`Tanggal dan jam: ${fullDateLabel(now)}`}
+              ariaLabel={t("peta.tanggalJam", { waktu: fullDateLabel(now) })}
             >
               {shortDateTime(now)}
             </PillBadge>
           </div>
-          <span className="map-weather" role="img" aria-label={greeting.label}>
+          <span className="map-weather" role="img" aria-label={greetingLabel}>
             <GreetingIcon aria-hidden="true" />
           </span>
         </div>
@@ -552,15 +557,15 @@ export default function AndroidMapHomePage() {
             icon={<MapPin />}
             label="Site"
             value={selectedSiteName}
-            ariaLabel={`Filter site: ${selectedSiteName}. Ketuk untuk mengganti.`}
+            ariaLabel={t("peta.filterSiteAria", { nama: selectedSiteName })}
             onPress={() => setPicker("site")}
           />
           <InfoChip
             tone="blue"
             icon={<Building2 />}
-            label="Perusahaan"
+            label={t("peta.perusahaan")}
             value={selectedCompanyName}
-            ariaLabel={`Perusahaan: ${selectedCompanyName}. Ketuk untuk mengganti.`}
+            ariaLabel={t("peta.perusahaanAria", { nama: selectedCompanyName })}
             onPress={() => setPicker("company")}
           />
         </div>
@@ -568,10 +573,10 @@ export default function AndroidMapHomePage() {
 
       <PickerSheet
         open={picker === "site"}
-        title="Pilih Site"
+        title={t("peta.pilihSite")}
         selected={selectedSiteId ? String(selectedSiteId) : ""}
         options={[
-          { value: "", label: "Semua Site" },
+          { value: "", label: t("peta.semuaSite") },
           ...visibleSites.map((site) => ({ value: String(site.id), label: site.name })),
         ]}
         onSelect={(value) => setSelectedSiteId(value ? Number(value) : null)}
@@ -579,7 +584,7 @@ export default function AndroidMapHomePage() {
       />
       <PickerSheet
         open={picker === "company"}
-        title="Pilih Perusahaan"
+        title={t("peta.pilihPerusahaan")}
         selected={selectedCompanyId ? String(selectedCompanyId) : ""}
         options={companies.map((c) => ({ value: String(c.id), label: c.name }))}
         onSelect={(value) => {
@@ -596,7 +601,7 @@ export default function AndroidMapHomePage() {
           type="button"
           className="lp-map-rail-btn"
           onClick={() => setMapType((v) => (v === "street" ? "satellite" : "street"))}
-          aria-label={mapType === "street" ? "Tampilkan satelit" : "Tampilkan peta jalan"}
+          aria-label={mapType === "street" ? t("peta.tampilkanSatelit") : t("peta.tampilkanPetaJalan")}
         >
           {mapType === "street" ? <Layers aria-hidden="true" /> : <MapPin aria-hidden="true" />}
         </button>
@@ -604,18 +609,18 @@ export default function AndroidMapHomePage() {
           type="button"
           className="lp-map-rail-btn"
           onClick={() => void focusMe()}
-          aria-label="Lokasi saya"
+          aria-label={t("peta.lokasiSaya")}
         >
           <Crosshair aria-hidden="true" />
         </button>
       </div>
 
       {/* Panel ringkasan kehadiran */}
-      <section ref={sheetRef} className="lp-map-sheet" aria-label="Ringkasan kehadiran">
+      <section ref={sheetRef} className="lp-map-sheet" aria-label={t("peta.ringkasanKehadiranAria")}>
         <div className="lp-map-sheet-head">
           <div>
-            <p className="lp-map-sheet-eyebrow map-halo-thin">Ringkasan Kehadiran</p>
-            <h2 className="lp-map-sheet-title map-halo">Personel Hari Ini</h2>
+            <p className="lp-map-sheet-eyebrow map-halo-thin">{t("peta.ringkasanKehadiran")}</p>
+            <h2 className="lp-map-sheet-title map-halo">{t("peta.personelHariIni")}</h2>
           </div>
           <button
             type="button"
@@ -626,17 +631,17 @@ export default function AndroidMapHomePage() {
             }}
           >
             <Users aria-hidden="true" />
-            <span>Lihat Daftar Personel Hadir</span>
+            <span>{t("peta.lihatDaftarHadir")}</span>
             <ArrowRight aria-hidden="true" />
           </button>
         </div>
 
         <div className="lp-map-stats">
           {[
-            { key: "hadir_semua", label: "Hadir", value: stats.hadir, tone: "safe" },
-            { key: "terlambat", label: "Terlambat", value: stats.terlambat, tone: "amber" },
-            { key: "izin", label: "Izin", value: stats.izin, tone: "info" },
-            { key: "belum", label: "Belum Hadir", value: stats.belum, tone: "alert" },
+            { key: "hadir_semua", label: t("peta.hadir"), value: stats.hadir, tone: "safe" },
+            { key: "terlambat", label: t("peta.terlambat"), value: stats.terlambat, tone: "amber" },
+            { key: "izin", label: t("peta.izin"), value: stats.izin, tone: "info" },
+            { key: "belum", label: t("peta.belumHadir"), value: stats.belum, tone: "alert" },
           ].map((item) => (
             <button
               key={item.key}
@@ -662,7 +667,7 @@ export default function AndroidMapHomePage() {
           type="button"
           className="lp-map-sos-fab"
           onClick={() => { try { const Ctx=(window as any).AudioContext||(window as any).webkitAudioContext; if(Ctx){ const ctx=new Ctx(); const o=ctx.createOscillator(); const g=ctx.createGain(); o.type='sawtooth'; o.connect(g); g.connect(ctx.destination); const now=ctx.currentTime; g.gain.setValueAtTime(0.0001,now); g.gain.exponentialRampToValueAtTime(0.7,now+0.05); for(let t=0;t<4;t+=0.4){ o.frequency.setValueAtTime(700,now+t); o.frequency.linearRampToValueAtTime(1400,now+t+0.2); o.frequency.linearRampToValueAtTime(700,now+t+0.4);} g.gain.exponentialRampToValueAtTime(0.0001,now+4); o.start(now); o.stop(now+4.05); o.onended=()=>{try{ctx.close();}catch{}} } } catch {} try{(navigator as any).vibrate?.([200,80,200,80,400]);}catch{} setSosDialogOpen(true); }}
-          aria-label="Kirim SOS"
+          aria-label={t("peta.kirimSos")}
         >
           <SirenGlyph />
           <span>SOS</span>
@@ -681,24 +686,22 @@ export default function AndroidMapHomePage() {
           className="lp-map-modal"
           role="dialog"
           aria-modal="true"
-          aria-label="Daftar personel hadir"
+          aria-label={t("peta.daftarPersonelHadirAria")}
         >
           <button
             type="button"
             className="lp-map-modal-backdrop"
-            aria-label="Tutup"
+            aria-label={t("peta.tutup")}
             onClick={() => setPersonnelOpen(false)}
           />
           <div className="lp-map-modal-card lp-map-personnel">
             <div className="lp-map-personnel-head">
               <Users aria-hidden="true" />
               <div>
-                <h3>Daftar Personel Hadir</h3>
-                <p>
-                  {personnelList.length} dari {stats.total} personel
-                </p>
+                <h3>{t("peta.daftarPersonelHadir")}</h3>
+                <p>{t("peta.dariPersonel", { jumlah: personnelList.length, total: stats.total })}</p>
               </div>
-              <button type="button" aria-label="Tutup" onClick={() => setPersonnelOpen(false)}>
+              <button type="button" aria-label={t("peta.tutup")} onClick={() => setPersonnelOpen(false)}>
                 <X aria-hidden="true" />
               </button>
             </div>
@@ -709,26 +712,26 @@ export default function AndroidMapHomePage() {
                 <input
                   value={cariPersonel}
                   onChange={(e) => setCariPersonel(e.target.value)}
-                  placeholder="Cari nama atau ID…"
-                  aria-label="Cari personel berdasarkan nama atau ID"
+                  placeholder={t("peta.cariNamaId")}
+                  aria-label={t("peta.cariPersonelAria")}
                 />
               </label>
               <div className="lp-personel-saring">
                 <select
                   value={personnelFilter}
                   onChange={(e) => setPersonnelFilter(e.target.value as SaringPersonel)}
-                  aria-label="Saring menurut status kehadiran"
+                  aria-label={t("peta.saringStatus")}
                 >
                   {(Object.keys(LABEL_SARING_PERSONEL) as SaringPersonel[]).map((key) => (
                     <option key={key} value={key}>
-                      {LABEL_SARING_PERSONEL[key]}
+                      {t(LABEL_SARING_PERSONEL[key])}
                     </option>
                   ))}
                 </select>
                 <select
                   value={saringSitePersonel}
                   onChange={(e) => setSaringSitePersonel(e.target.value)}
-                  aria-label="Saring menurut site"
+                  aria-label={t("peta.saringSite")}
                 >
                   <option value="semua">Site ID</option>
                   {sitePersonel.map((nama) => (
@@ -743,11 +746,12 @@ export default function AndroidMapHomePage() {
 
             <div className="lp-personel-daftar lp-map-personnel-list">
               {personelQuery.isLoading ? (
-                <p className="lp-personel-kosong">Memuat data personel…</p>
+                <p className="lp-personel-kosong">{t("peta.memuatPersonel")}</p>
               ) : personnelList.length === 0 ? (
                 <p className="lp-personel-kosong">
-                  Tidak ada personel berstatus{" "}
-                  {LABEL_SARING_PERSONEL[personnelFilter].toLowerCase()}.
+                  {t("peta.tidakAdaPersonel", {
+                    status: t(LABEL_SARING_PERSONEL[personnelFilter]).toLowerCase(),
+                  })}
                 </p>
               ) : (
                 personnelList.map((orang) => (
@@ -760,37 +764,39 @@ export default function AndroidMapHomePage() {
                     status={orang.status}
                     lencana={
                       orang.status === "terlambat"
-                        ? `TERLAMBAT${orang.menitTerlambat ? ` ${orang.menitTerlambat} MENIT` : ""}`
+                        ? orang.menitTerlambat
+                          ? t("peta.lencanaTerlambatMenit", { menit: orang.menitTerlambat })
+                          : t("peta.lencanaTerlambat")
                         : orang.status === "belum"
-                          ? "BELUM ABSEN"
+                          ? t("peta.lencanaBelumAbsen")
                           : orang.status === "izin"
-                            ? "IZIN DISETUJUI"
-                            : LABEL_STATUS_PERSONEL[orang.status].toUpperCase()
+                            ? t("peta.lencanaIzin")
+                            : labelStatusPersonel(orang.status).toUpperCase()
                     }
                     catatan={
                       orang.detailDisembunyikan
-                        ? "Jam absen rekan hanya terlihat oleh pemegang izin absensi."
+                        ? t("peta.catatanJamRekan")
                         : null
                     }
                     rincian={[
                       {
                         ikon: "shift-masuk",
-                        label: "Shift Masuk",
+                        label: t("peta.shiftMasuk"),
                         nilai: labelJadwal(orang.tanggal, orang.shiftMulai),
                       },
                       {
                         ikon: "shift-keluar",
-                        label: "Shift Keluar",
+                        label: t("peta.shiftKeluar"),
                         nilai: labelJadwal(orang.tanggal, orang.shiftSelesai),
                       },
                       {
                         ikon: "absen-masuk",
-                        label: "Absen Masuk",
+                        label: t("peta.absenMasuk"),
                         nilai: labelWaktuAbsen(orang.absenMasuk),
                       },
                       {
                         ikon: "absen-keluar",
-                        label: "Absen Keluar",
+                        label: t("peta.absenKeluar"),
                         nilai: labelWaktuAbsen(orang.absenKeluar),
                       },
                     ]}

@@ -220,7 +220,11 @@ cek("tombol hanya muncul bila ada tautan", /\{tautanWa \? \(/.test(layar));
 const panel = readFileSync(join("src", "components", "settings", "panel-customer-service.tsx"), "utf8");
 cek("panel menyembunyikan bagian Telegram saat WA", (panel.match(/\{lewatWa \? null : \(/g) || []).length === 2,
   `${(panel.match(/\{lewatWa \? null : \(/g) || []).length} bagian`);
-cek("panel menjelaskan batas jalur WhatsApp", /tidak masuk kembali/i.test(panel));
+// Penjelasannya kini di kamus bahasa (panel memanggil t("bantuan.panelCatatanWa")).
+const kamusBantuan = readFileSync(join("src", "lib", "bahasa", "modul", "bantuan.ts"), "utf8");
+cek("panel menjelaskan batas jalur WhatsApp",
+  panel.includes('t("bantuan.panelCatatanWa")') &&
+    /"bantuan\.panelCatatanWa": "[^"]*tidak masuk kembali/i.test(kamusBantuan));
 const gaya = readFileSync(join("src", "bantuan.css"), "utf8");
 cek("tombol WhatsApp punya gaya sendiri", /\.lp-bantuan-wa \{/.test(gaya));
 

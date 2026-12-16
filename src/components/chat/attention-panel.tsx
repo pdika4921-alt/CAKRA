@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, Clock, Megaphone, Plus, Send, Siren, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useWs } from "@/lib/ws-context";
+import { localeAktif, t, useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 export interface ChatAttention {
   id: number;
@@ -30,29 +31,34 @@ interface AttentionResponse {
   sites: Array<{ id: number; name: string }>;
 }
 
-const DURATION_OPTIONS: Array<{ key: ChatAttention["duration"]; label: string }> = [
-  { key: "shift", label: "1 shift (12 jam)" },
-  { key: "24h", label: "24 jam" },
-  { key: "manual", label: "Sampai dicabut" },
+const DURATION_OPTIONS: Array<{ key: ChatAttention["duration"]; labelKey: KunciTeks }> = [
+  { key: "shift", labelKey: "chat.durasiShift" },
+  { key: "24h", labelKey: "chat.durasi24Jam" },
+  { key: "manual", labelKey: "chat.sampaiDicabut" },
 ];
 
-const ROLE_LABEL: Record<string, string> = {
-  super_admin: "Super Admin",
-  owner: "Owner",
-  company_admin: "Admin",
-  supervisor: "Danru",
+const ROLE_LABEL_KEY: Record<string, KunciTeks> = {
+  super_admin: "chat.peranSuperAdmin",
+  owner: "chat.peranOwner",
+  company_admin: "chat.peranAdmin",
+  supervisor: "chat.peranDanru",
 };
+
+function roleLabel(role: string) {
+  const key = ROLE_LABEL_KEY[role];
+  return key ? t(key) : role;
+}
 
 function formatTime(iso: string | null) {
   if (!iso) return "-";
-  return new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString(localeAktif(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 function remaining(iso: string | null, now: number) {
-  if (!iso) return "Sampai dicabut";
+  if (!iso) return t("chat.sampaiDicabut");
   const min = Math.max(0, Math.round((new Date(iso).getTime() - now) / 60000));
-  if (min < 60) return `Berlaku ${min} menit lagi`;
-  return `Berlaku ${Math.floor(min / 60)} jam lagi`;
+  if (min < 60) return t("chat.berlakuMenit", { n: min });
+  return t("chat.berlakuJam", { n: Math.floor(min / 60) });
 }
 
 /**
@@ -70,6 +76,7 @@ export function AttentionPanel({
 }) {
   const qc = useQueryClient();
   const { lastEvent } = useWs();
+  const { t } = useBahasa();
   const [now, setNow] = useState(() => Date.now());
   const [expanded, setExpanded] = useState<number | null>(null);
   const scope = companyId ? `?companyId=${companyId}` : "";
@@ -83,8 +90,8 @@ export function AttentionPanel({
   });
 
   useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -107,7 +114,7 @@ export function AttentionPanel({
   if (!attentions.length && !canSend && !composerOpen) return null;
 
   return (
-    <section className="lp-att" aria-label="Atensi tersemat">
+    <section className="lp-att" aria-label={t("chat.atensiTersematAria")}>
       {attentions.length ? (
         <ul className="lp-att-list">
           {attentions.map((a) => {
@@ -121,10 +128,10 @@ export function AttentionPanel({
                   </span>
                   <div className="lp-att-meta">
                     <span className="lp-att-label">
-                      {a.urgent ? "Atensi Penting" : "Atensi Tersemat"} · {a.siteName ?? "Semua site"}
+                      {a.urgent ? t("chat.atensiPenting") : t("chat.atensiTersemat")} · {a.siteName ?? t("chat.semuaSite")}
                     </span>
                     <span className="lp-att-from">
-                      {a.createdByName} ({ROLE_LABEL[a.createdByRole] ?? a.createdByRole}) · {formatTime(a.createdAt)}
+                      {a.createdByName} ({roleLabel(a.createdByRole)}) · {formatTime(a.createdAt)}
                     </span>
                   </div>
                   {a.canRevoke ? (
@@ -133,12 +140,12 @@ export function AttentionPanel({
                       className="lp-att-revoke"
                       disabled={revoke.isPending}
                       onClick={() => {
-                        if (window.confirm("Cabut atensi ini? Atensi tidak akan tampil lagi untuk petugas.")) {
+                        if (window.confirm(t("chat.konfirmasiCabut"))) {
                           revoke.mutate(a.id);
                         }
                       }}
                     >
-                      Cabut
+                      {t("chat.cabut")}
                     </button>
                   ) : null}
                 </div>
@@ -152,7 +159,7 @@ export function AttentionPanel({
                   {a.isTarget ? (
                     a.ackedByMe ? (
                       <span className="lp-att-acked">
-                        <CheckCircle2 aria-hidden="true" /> Anda sudah konfirmasi
+                        <CheckCircle2 aria-hidden="true" /> {t("chat.andaSudahKonfirmasi")}
                       </span>
                     ) : (
                       <button
@@ -161,7 +168,7 @@ export function AttentionPanel({
                         disabled={ack.isPending}
                         onClick={() => ack.mutate(a.id)}
                       >
-                        <CheckCircle2 aria-hidden="true" /> Siap, dimengerti
+                        <CheckCircle2 aria-hidden="true" /> {t("chat.siapDimengerti")}
                       </button>
                     )
                   ) : null}
@@ -176,7 +183,7 @@ export function AttentionPanel({
                       onClick={() => setExpanded(open ? null : a.id)}
                     >
                       <span>
-                        Dibaca <b>{a.stats.acked}</b>/{a.stats.total} petugas
+                        {t("chat.dibaca")} <b>{a.stats.acked}</b>/{a.stats.total} {t("chat.petugasKecil")}
                       </span>
                       <span className="lp-att-bar" aria-hidden="true">
                         <span style={{ width: `${pct}%` }} />
@@ -185,13 +192,13 @@ export function AttentionPanel({
                     </button>
                     {open ? (
                       <ul className="lp-att-reader-list">
-                        {a.readers.length === 0 ? <li>Belum ada petugas di sasaran ini.</li> : null}
+                        {a.readers.length === 0 ? <li>{t("chat.belumAdaPetugasSasaran")}</li> : null}
                         {[...a.readers]
                           .sort((x, y) => Number(x.acked) - Number(y.acked))
                           .map((r) => (
                             <li key={r.id} className={r.acked ? "is-acked" : "is-pending"}>
                               <span>{r.name}</span>
-                              <span>{r.acked ? `✓ ${formatTime(r.ackedAt)}` : "Belum konfirmasi"}</span>
+                              <span>{r.acked ? `✓ ${formatTime(r.ackedAt)}` : t("chat.belumKonfirmasi")}</span>
                             </li>
                           ))}
                       </ul>
@@ -206,7 +213,7 @@ export function AttentionPanel({
         <button type="button" className="lp-att-empty" onClick={() => onComposerOpenChange(true)}>
           <Megaphone aria-hidden="true" />
           <span>
-            <b>Belum ada atensi aktif.</b> Ketuk untuk mengirim atensi ke petugas.
+            <b>{t("chat.belumAdaAtensi")}</b> {t("chat.ketukKirimAtensi")}
           </span>
           <Plus aria-hidden="true" />
         </button>
@@ -214,7 +221,7 @@ export function AttentionPanel({
 
       {canSend && attentions.length && !composerOpen ? (
         <button type="button" className="lp-att-new" onClick={() => onComposerOpenChange(true)}>
-          <Plus aria-hidden="true" /> Atensi baru
+          <Plus aria-hidden="true" /> {t("chat.atensiBaru")}
         </button>
       ) : null}
 
@@ -249,6 +256,7 @@ function AttentionComposer({
   const [siteId, setSiteId] = useState<string>("");
   const [duration, setDuration] = useState<ChatAttention["duration"]>("24h");
   const [urgent, setUrgent] = useState(false);
+  const { t } = useBahasa();
   const send = useMutation({
     mutationFn: () =>
       apiFetch<{ id: number; notified: number }>(`/api/chat/attentions${scope}`, {
@@ -268,9 +276,9 @@ function AttentionComposer({
     >
       <div className="lp-att-composer-head">
         <strong>
-          <Megaphone aria-hidden="true" /> Kirim Atensi
+          <Megaphone aria-hidden="true" /> {t("chat.kirimAtensi")}
         </strong>
-        <button type="button" onClick={onClose} aria-label="Batal">
+        <button type="button" onClick={onClose} aria-label={t("chat.batal")}>
           <X aria-hidden="true" />
         </button>
       </div>
@@ -279,16 +287,16 @@ function AttentionComposer({
         onChange={(e) => setBody(e.target.value)}
         maxLength={500}
         rows={3}
-        placeholder="Contoh: Seluruh regu malam wajib cek gembok gudang B setiap ronde."
-        aria-label="Isi atensi"
+        placeholder={t("chat.contohAtensi")}
+        aria-label={t("chat.isiAtensi")}
         autoFocus
       />
       <span className="lp-att-count">{body.length}/500</span>
 
       <label className="lp-att-field">
-        <span>Sasaran</span>
+        <span>{t("chat.sasaran")}</span>
         <select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-          <option value="">Semua site PT ini</option>
+          <option value="">{t("chat.semuaSitePt")}</option>
           {sites.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -298,8 +306,8 @@ function AttentionComposer({
       </label>
 
       <div className="lp-att-field">
-        <span>Masa berlaku</span>
-        <div className="lp-att-chips" role="radiogroup" aria-label="Masa berlaku">
+        <span>{t("chat.masaBerlaku")}</span>
+        <div className="lp-att-chips" role="radiogroup" aria-label={t("chat.masaBerlaku")}>
           {DURATION_OPTIONS.map((d) => (
             <button
               key={d.key}
@@ -309,7 +317,7 @@ function AttentionComposer({
               className={duration === d.key ? "is-active" : ""}
               onClick={() => setDuration(d.key)}
             >
-              {d.label}
+              {t(d.labelKey)}
             </button>
           ))}
         </div>
@@ -317,17 +325,17 @@ function AttentionComposer({
 
       <label className="lp-att-urgent">
         <input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} />
-        <span>Tandai PENTING (tampil merah & paling atas)</span>
+        <span>{t("chat.tandaiPenting")}</span>
       </label>
 
       {send.isError ? (
         <p className="lp-att-error" role="alert">
-          {send.error instanceof Error ? send.error.message : "Gagal mengirim atensi."}
+          {send.error instanceof Error ? send.error.message : t("chat.gagalKirimAtensi")}
         </p>
       ) : null}
 
       <button type="submit" className="lp-att-submit" disabled={send.isPending || body.trim().length < 3}>
-        <Send aria-hidden="true" /> {send.isPending ? "Mengirim…" : "Kirim & sematkan"}
+        <Send aria-hidden="true" /> {send.isPending ? t("chat.mengirim") : t("chat.kirimSematkan")}
       </button>
     </form>
   );

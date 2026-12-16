@@ -7,6 +7,14 @@ import { monitoringEn } from "./modul/monitoring";
 import { shiftEn } from "./modul/shift";
 import { akunEn } from "./modul/akun";
 import { petaEn } from "./modul/peta";
+import { kehadiranEn } from "./modul/kehadiran";
+import { laporanEn } from "./modul/laporan";
+import { insidenEn } from "./modul/insiden";
+import { bantuanEn } from "./modul/bantuan";
+import { pengaturanEn } from "./modul/pengaturan";
+import { landingEn } from "./modul/landing";
+import { dasborEn } from "./modul/dasbor";
+import { umumEn } from "./modul/umum";
 
 /**
  * Kamus Bahasa Inggris. Tipe Record<KunciTeks, string> memastikan setiap
@@ -230,4 +238,12 @@ export const en: Record<KunciTeks, string> = {
   ...shiftEn,
   ...akunEn,
   ...petaEn,
+  ...kehadiranEn,
+  ...laporanEn,
+  ...insidenEn,
+  ...bantuanEn,
+  ...pengaturanEn,
+  ...landingEn,
+  ...dasborEn,
+  ...umumEn,
 };

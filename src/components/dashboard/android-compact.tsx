@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { useBahasa } from "@/lib/bahasa";
 
 /** Ubah label backend seperti `on_time` menjadi "On time" untuk tampilan APK. */
 export function androidLabel(value: string): string {
@@ -98,10 +99,11 @@ export function AndroidCompactItem({
   children?: React.ReactNode;
   className?: string;
 }) {
+  const { t } = useBahasa();
   const [open, setOpen] = useState(false);
   const generatedId = useId().replace(/:/g, "");
   const detailId = `android-detail-${generatedId}`;
-  const titleText = typeof title === "string" ? title : "entri";
+  const titleText = typeof title === "string" ? title : t("akun.entri");
   const hasDetail = Boolean(children);
 
   return (
@@ -138,7 +140,7 @@ export function AndroidCompactItem({
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
             aria-controls={detailId}
-            aria-label={`${open ? "Tutup" : "Lihat"} detail ${titleText}`}
+            aria-label={t(open ? "akun.tutupDetail" : "akun.lihatDetail", { judul: titleText })}
             className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--lp-radius-control)] border border-[var(--lp-line)] bg-[var(--lp-surface)] text-[var(--lp-navy)] transition-none"
           >
             <ChevronDown

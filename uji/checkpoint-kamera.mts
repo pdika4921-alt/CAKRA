@@ -455,7 +455,13 @@ cek(
 console.log("\n--- 7. Perpindahan kamera di aplikasi ---");
 // ---------------------------------------------------------------------------
 const layar = bacaBerkas("src/pages/dashboard/patrols.tsx");
-cek("ada tombol ganti kamera", layar.includes("Ganti ke kamera depan"));
+// Teks layar dipindah ke kamus bahasa: cek pemakaian kunci di layar DAN teks Indonesia di kamus.
+const kamusPatroli = bacaBerkas("src/lib/bahasa/modul/patroli.ts");
+cek(
+  "ada tombol ganti kamera",
+  layar.includes('t("patroli.gantiKameraDepan")') &&
+    kamusPatroli.includes('"patroli.gantiKameraDepan": "Ganti ke kamera depan"'),
+);
 cek("  tombol dihormati pengaturan izinkan_ganti_kamera", layar.includes("bolehGantiKamera"));
 cek(
   "kamera dibuka dengan facingMode exact lebih dulu, lalu mundur bertahap",
@@ -485,7 +491,7 @@ cek(
 );
 cek(
   "keterbatasan barcode 1D dikatakan apa adanya ke petugas",
-  layar.includes("hanya dapat memindai QR"),
+  layar.includes('t("patroli.hanyaQr")') && kamusPatroli.includes("hanya dapat memindai QR"),
 );
 cek(
   "pemindaian tidak menumpuk saat detect() asinkron",

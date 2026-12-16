@@ -26,6 +26,7 @@ import {
   semuaSiap,
   type ItemKesiapan,
 } from "@/lib/kesiapan-hp";
+import { useBahasa } from "@/lib/bahasa";
 
 const KUNCI_KONFIRMASI = "cakra-guard.kesiapan-konfirmasi";
 
@@ -53,8 +54,10 @@ export default function PanelKesiapanHp({
   /** Mode ringkas untuk dipakai di kartu Profil. */
   ringkas?: boolean;
 }) {
+  const { t } = useBahasa();
   const [items, setItems] = useState<ItemKesiapan[]>([]);
-  const [namaMerek, setNamaMerek] = useState("HP Anda");
+  const [namaMerekAsli, setNamaMerek] = useState<string | null>(null);
+  const namaMerek = namaMerekAsli ?? t("akun.hpAnda");
   const [memuat, setMemuat] = useState(true);
   const [terbuka, setTerbuka] = useState<string | null>(null);
   const [konfirmasi, setKonfirmasi] = useState<Konfirmasi>(() => bacaKonfirmasi());
@@ -135,7 +138,7 @@ export default function PanelKesiapanHp({
     if (!berhasil) {
       setTerbuka(item.id);
       setPesan(
-        "Buka pengaturan HP secara manual mengikuti panduan di bawah. (Pembukaan otomatis belum tersedia pada versi aplikasi ini.)",
+        t("akun.hpBukaManual"),
       );
     }
   };
@@ -150,13 +153,13 @@ export default function PanelKesiapanHp({
           <ShieldCheck />
         </span>
         <div>
-          <h2 id="lp-kesiapan-judul">Pemeriksaan Kesiapan HP</h2>
+          <h2 id="lp-kesiapan-judul">{t("akun.hpJudul")}</h2>
           <p>
             {memuat
-              ? "Memeriksa…"
+              ? t("akun.hpMemeriksa")
               : siapSemua
-                ? `${namaMerek} siap menerima SOS & patroli di latar belakang.`
-                : `${belum.length} hal perlu diperiksa agar SOS & notifikasi tidak terlewat.`}
+                ? t("akun.hpSiapSemua", { merek: namaMerek })
+                : t("akun.hpPerluDiperiksa", { n: belum.length })}
           </p>
         </div>
         <button
@@ -164,7 +167,7 @@ export default function PanelKesiapanHp({
           className="lp-kesiapan-ulang"
           onClick={() => void periksa(konfirmasi)}
           disabled={memuat}
-          aria-label="Periksa ulang kesiapan HP"
+          aria-label={t("akun.hpPeriksaUlang")}
         >
           <RefreshCw className={memuat ? "lp-spin" : ""} aria-hidden="true" />
         </button>
@@ -204,7 +207,7 @@ export default function PanelKesiapanHp({
                   <small>{item.keterangan}</small>
                 </span>
                 <span className="lp-kesiapan-tanda">
-                  <b>{siap ? "Siap" : "Perlu dicek"}</b>
+                  <b>{siap ? t("akun.hpSiap") : t("akun.hpPerluDicek")}</b>
                   <ChevronDown className={sedangBuka ? "is-open" : ""} aria-hidden="true" />
                 </span>
               </button>
@@ -219,7 +222,7 @@ export default function PanelKesiapanHp({
                   <div className="lp-kesiapan-aksi">
                     <button type="button" onClick={() => void bukaPengaturan(item)}>
                       <ExternalLink aria-hidden="true" />
-                      <span>Buka Pengaturan HP</span>
+                      <span>{t("akun.hpBukaPengaturan")}</span>
                     </button>
                     {!item.otomatis && (
                       <label className="lp-kesiapan-konfirm">
@@ -228,14 +231,13 @@ export default function PanelKesiapanHp({
                           checked={konfirmasi[item.id] === true}
                           onChange={(e) => ubahKonfirmasi(item.id, e.target.checked)}
                         />
-                        <span>Saya sudah mengaturnya</span>
+                        <span>{t("akun.hpSudahDiatur")}</span>
                       </label>
                     )}
                   </div>
                   {!item.otomatis && (
                     <p className="lp-kesiapan-catatan">
-                      Status item ini tidak dapat dibaca otomatis oleh aplikasi mana pun di
-                      Android, jadi mohon dicentang sendiri setelah Anda mengaturnya.
+                      {t("akun.hpCatatanManual")}
                     </p>
                   )}
                 </div>
@@ -247,7 +249,7 @@ export default function PanelKesiapanHp({
 
       {!memuat && siapSemua && ringkas && (
         <p className="lp-kesiapan-pesan" role="status">
-          Semua pemeriksaan sudah siap.
+          {t("akun.hpSemuaSiap")}
         </p>
       )}
     </section>

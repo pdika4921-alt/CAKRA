@@ -6,6 +6,18 @@ import { Input, Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { PERMISSION_CATALOG, PERMISSION_GROUPS, type RoleKey } from "@/lib/rbac";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
+import { pengaturanId } from "@/lib/bahasa/modul/pengaturan";
+
+/**
+ * Nama izin & grup datang dari katalog server (bahasa Indonesia). Bila kamus
+ * punya terjemahan untuk kunci izin itu, pakai terjemahan; kalau tidak (izin
+ * baru dari server), tampilkan teks server apa adanya.
+ */
+function kunciKamus(kunci: string): KunciTeks | null {
+  return kunci in pengaturanId ? (kunci as KunciTeks) : null;
+}
+const slugGrup = (grup: string) => grup.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 interface RoleSettingItem {
   role: RoleKey;
@@ -29,6 +41,11 @@ interface RbacSettingsResponse {
  */
 export default function RbacSettingsPanel() {
   const { user, companies, selectedCompanyId, refreshProfile } = useAuth();
+  const { t } = useBahasa();
+  const terjemahAtau = (kunci: string, cadangan: string) => {
+    const k = kunciKamus(kunci);
+    return k ? t(k) : cadangan;
+  };
   const isSuperAdmin = user?.role === "super_admin";
   const [companyId, setCompanyId] = useState<number | null>(null);
   const [roles, setRoles] = useState<RoleSettingItem[]>([]);
@@ -111,7 +128,7 @@ export default function RbacSettingsPanel() {
       void refreshProfile();
       await query.refetch();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menyimpan pengaturan peran.");
+      setError(err instanceof Error ? err.message : t("pengaturan.rbacGagalSimpan"));
     } finally {
       setSaving(false);
     }
@@ -121,7 +138,7 @@ export default function RbacSettingsPanel() {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] px-4 py-6 text-sm text-[var(--lp-ink-soft)]">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Memuat pengaturan peran…
+        {t("pengaturan.rbacMemuat")}
       </div>
     );
   }
@@ -131,7 +148,7 @@ export default function RbacSettingsPanel() {
       <div className="rounded-lg border border-[var(--lp-alert)] bg-[var(--lp-surface)] px-4 py-3 text-sm text-[var(--lp-alert-ink)]" role="alert">
         {query.error instanceof Error
           ? query.error.message
-          : "Gagal memuat pengaturan peran & hak akses."}
+          : t("pengaturan.rbacGagalMuat")}
       </div>
     );
   }
@@ -143,16 +160,15 @@ export default function RbacSettingsPanel() {
           <div>
             <h2 className="flex items-center gap-2 font-display text-base font-bold text-[var(--lp-ink)]">
               <ShieldCheck className="h-4 w-4 text-[var(--lp-safe-ink)]" aria-hidden="true" />
-              Peran &amp; Hak Akses
+              {t("pengaturan.rbacJudul")}
             </h2>
             <p className="mt-1 text-sm text-[var(--lp-ink-soft)]">
-              Atur nama jabatan dan checklist izin tiap peran. Pengaturan berlaku hanya
-              untuk perusahaan yang dipilih.
+              {t("pengaturan.rbacDesk")}
             </p>
           </div>
           {isSuperAdmin && companies.length > 0 ? (
             <div className="w-full sm:w-64">
-              <label className="mb-1 block text-sm font-medium">Perusahaan / PT</label>
+              <label className="mb-1 block text-sm font-medium">{t("pengaturan.rbacPerusahaan")}</label>
               <Select
                 value={companyId ?? ""}
                 onChange={(event) => {
@@ -179,7 +195,7 @@ export default function RbacSettingsPanel() {
       <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
         <div className="space-y-1 rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] p-2">
           <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--lp-ink-soft)]">
-            Daftar peran
+            {t("pengaturan.rbacDaftarPeran")}
           </p>
           {roles.map((role) => (
             <button
@@ -199,7 +215,7 @@ export default function RbacSettingsPanel() {
                     active?.role === role.role ? "text-white/70" : "text-[var(--lp-ink-soft)]"
                   }`}
                 >
-                  Khusus
+                  {t("pengaturan.rbacKhusus")}
                 </span>
               ) : null}
             </button>
@@ -211,7 +227,7 @@ export default function RbacSettingsPanel() {
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--lp-line)] pb-3">
               <div className="min-w-0 flex-1">
                 <label className="mb-1 block text-sm font-medium">
-                  Nama jabatan untuk peran {active.role}
+                  {t("pengaturan.rbacNamaJabatan", { peran: active.role })}
                 </label>
                 <Input
                   value={active.displayName}
@@ -230,7 +246,7 @@ export default function RbacSettingsPanel() {
                 ) : (
                   <Save className="h-4 w-4" aria-hidden="true" />
                 )}
-                <span>{saving ? "Menyimpan…" : "Simpan"}</span>
+                <span>{saving ? t("pengaturan.menyimpan") : t("pengaturan.simpan")}</span>
               </Button>
             </div>
 
@@ -241,7 +257,7 @@ export default function RbacSettingsPanel() {
             ) : null}
             {saved ? (
               <p className="mt-3 rounded-lg border border-[var(--lp-safe)] px-3 py-2 text-sm text-[var(--lp-safe-ink)]" role="status">
-                Pengaturan peran berhasil disimpan.
+                {t("pengaturan.rbacTersimpan")}
               </p>
             ) : null}
 
@@ -249,7 +265,7 @@ export default function RbacSettingsPanel() {
               {groupedCatalog.map((entry) => (
                 <div key={entry.group}>
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--lp-ink-soft)]">
-                    {entry.group}
+                    {terjemahAtau(`pengaturan.grup.${slugGrup(entry.group)}`, entry.group)}
                   </p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {entry.items.map((permission) => {
@@ -266,10 +282,10 @@ export default function RbacSettingsPanel() {
                             onChange={() => togglePermission(permission.key)}
                           />
                           <span>
-                            <span className="block font-medium">{permission.label}</span>
+                            <span className="block font-medium">{terjemahAtau(`pengaturan.izin.${permission.key}`, permission.label)}</span>
                             {permission.hint ? (
                               <span className="mt-0.5 block text-xs text-[var(--lp-ink-soft)]">
-                                {permission.hint}
+                                {terjemahAtau(`pengaturan.izinHint.${permission.key}`, permission.hint)}
                               </span>
                             ) : null}
                           </span>
@@ -282,13 +298,12 @@ export default function RbacSettingsPanel() {
             </div>
 
             <p className="mt-4 text-xs text-[var(--lp-ink-soft)]">
-              Daftar peran: {editableRoles.length} peran dapat diubah. Super Admin selalu
-              mempertahankan akses konfigurasi agar tidak terkunci.
+              {t("pengaturan.rbacCatatan", { n: editableRoles.length })}
             </p>
           </div>
         ) : (
           <div className="rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] px-4 py-6 text-sm text-[var(--lp-ink-soft)]">
-            Pilih peran untuk mengatur hak akses.
+            {t("pengaturan.rbacPilihPeran")}
           </div>
         )}
       </div>

@@ -4,6 +4,7 @@ import { apiFetch } from "./api";
 import { useAuth } from "./auth-context";
 import { IS_NATIVE_APP } from "./platform";
 import { useWs } from "./ws-context";
+import { localeAktif, t, type KunciTeks } from "./bahasa";
 
 export type RoundStatus =
   | "scheduled"
@@ -61,13 +62,20 @@ export const ROUND_STATUS_LABEL: Record<RoundStatus, string> = {
   no_checkpoint: "Tanpa checkpoint",
 };
 
+/** Label status ronde untuk tampilan (ROUND_STATUS_LABEL tetap Indonesia untuk dokumen resmi). */
+export function labelStatusRonde(status: RoundStatus): string {
+  return t(`umum.ronde.${status}` as KunciTeks);
+}
+
 export function roundTitle(round: Pick<PatrolRound, "kind" | "roundNo" | "roundTotal">) {
-  return round.kind === "command" ? "Perintah Patroli" : `Ronde ${round.roundNo}/${round.roundTotal}`;
+  return round.kind === "command"
+    ? t("umum.ronde.perintah")
+    : t("umum.ronde.judul", { no: round.roundNo, total: round.roundTotal });
 }
 
 export function hhmm(iso: string | null) {
   if (!iso) return "–";
-  return new Date(iso).toLocaleTimeString("id-ID", {
+  return new Date(iso).toLocaleTimeString(localeAktif(), {
     hour: "2-digit",
     minute: "2-digit",
     timeZone: "Asia/Jakarta",
@@ -166,16 +174,16 @@ export async function syncPatrolNotifications(rounds: PatrolRound[] | null) {
     if (start - 10 * 60_000 > now) {
       wanted.push({
         id: notifId(r.id, 1),
-        title: `${roundTitle(r)} 10 menit lagi`,
-        body: `Mulai ${hhmm(r.plannedStart)}, selesai sebelum ${deadline}. Urutan: ${places}`,
+        title: t("umum.ronde.10menit", { judul: roundTitle(r) }),
+        body: t("umum.ronde.body10", { mulai: hhmm(r.plannedStart), batas: deadline, urutan: places }),
         at: new Date(start - 10 * 60_000),
       });
     }
     if (start > now) {
       wanted.push({
         id: notifId(r.id, 2),
-        title: `Waktunya patroli · ${roundTitle(r)}`,
-        body: `Scan semua checkpoint sebelum ${deadline}. Urutan: ${places}`,
+        title: t("umum.ronde.waktunya", { judul: roundTitle(r) }),
+        body: t("umum.ronde.bodyMulai", { batas: deadline, urutan: places }),
         at: new Date(start),
       });
     }

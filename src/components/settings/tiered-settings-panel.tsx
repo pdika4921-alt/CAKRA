@@ -23,6 +23,7 @@ import { AndroidCompactCard } from "@/components/dashboard/android-compact";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 
 type SettingType = "int" | "float" | "bool" | "string" | "time" | "json";
 type SettingOrigin = "global_default" | "global" | "company" | "site";
@@ -61,24 +62,34 @@ function originTone(origin: SettingOrigin): "emerald" | "neutral" | "amber" {
   return "emerald";
 }
 
-/** Pilihan untuk pengaturan bertipe daftar tetap. */
-const PILIHAN_TETAP: Record<string, Array<{ value: string; label: string }>> = {
+/** Label asal nilai, diterjemahkan dari enum origin (originLabel server tetap jadi cadangan). */
+const LABEL_ASAL: Record<SettingOrigin, KunciTeks> = {
+  global_default: "pengaturan.asalGlobal",
+  global: "pengaturan.asalGlobal",
+  company: "pengaturan.asalPt",
+  site: "pengaturan.asalLokasi",
+};
+
+/** Pilihan untuk pengaturan bertipe daftar tetap. Label berupa kunci kamus. */
+const PILIHAN_TETAP: Record<string, Array<{ value: string; label: KunciTeks }>> = {
   "absen.mode_pilih_shift": [
-    { value: "BEBAS", label: "BEBAS — semua shift aktif di lokasinya" },
-    { value: "TERJADWAL", label: "TERJADWAL — hanya sesuai jadwal hari itu" },
+    { value: "BEBAS", label: "pengaturan.pilihBebas" },
+    { value: "TERJADWAL", label: "pengaturan.pilihTerjadwal" },
   ],
   "absen.periode_mode": [
-    { value: "BULAN_KALENDER", label: "Bulan kalender (tgl 1 s/d akhir bulan)" },
-    { value: "CUT_OFF", label: "Cut-off (mis. 21 s/d 20)" },
+    { value: "BULAN_KALENDER", label: "pengaturan.pilihBulanKalender" },
+    { value: "CUT_OFF", label: "pengaturan.pilihCutOff" },
   ],
   "checkpoint.kamera_default": [
-    { value: "belakang", label: "Kamera belakang" },
-    { value: "depan", label: "Kamera depan" },
+    { value: "belakang", label: "pengaturan.pilihKameraBelakang" },
+    { value: "depan", label: "pengaturan.pilihKameraDepan" },
   ],
 };
 
 export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excludeGroups?: string[]; compact?: boolean; variant?: "default" | "android-nilai" } = {}) {
   const { user, companies, sites, can } = useAuth();
+  const { t } = useBahasa();
+  const labelAsal = (item: SettingItem) => (LABEL_ASAL[item.origin] ? t(LABEL_ASAL[item.origin]) : item.originLabel);
   const qc = useQueryClient();
   const isSuperAdmin = user?.role === "super_admin";
   const canManage = can("settings.manage");
@@ -146,12 +157,12 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
         delete next[vars.key];
         return next;
       });
-      setPesan({ teks: "Pengaturan tersimpan.", tone: "ok" });
+      setPesan({ teks: t("pengaturan.tierTersimpan"), tone: "ok" });
       void qc.invalidateQueries({ queryKey: ["settings-values"] });
     },
     onError: (err) =>
       setPesan({
-        teks: err instanceof Error ? err.message : "Gagal menyimpan pengaturan.",
+        teks: err instanceof Error ? err.message : t("pengaturan.tierGagalSimpan"),
         tone: "error",
       }),
   });
@@ -168,12 +179,12 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
         }),
       }),
     onSuccess: () => {
-      setPesan({ teks: "Nilai dikembalikan ke default.", tone: "ok" });
+      setPesan({ teks: t("pengaturan.tierDikembalikan"), tone: "ok" });
       void qc.invalidateQueries({ queryKey: ["settings-values"] });
     },
     onError: (err) =>
       setPesan({
-        teks: err instanceof Error ? err.message : "Gagal mengembalikan ke default.",
+        teks: err instanceof Error ? err.message : t("pengaturan.tierGagalKembali"),
         tone: "error",
       }),
   });
@@ -200,7 +211,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
       <Card>
         <CardContent className="py-6">
           <p className="text-sm text-[var(--lp-ink-soft)]">
-            Anda tidak memiliki izin untuk melihat pengaturan.
+            {t("pengaturan.tierTanpaIzin")}
           </p>
         </CardContent>
       </Card>
@@ -216,16 +227,16 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
         <div
           className={isAndroidNilai ? "lp-nilai-scope-tabs" : "flex flex-wrap items-center gap-1 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-1"}
           role="radiogroup"
-          aria-label="Tingkat pengaturan"
+          aria-label={t("pengaturan.tierTingkat")}
         >
           {(
             [
-              { id: "global" as SettingScope, label: "Default Global", Icon: Globe2 },
-              { id: "company" as SettingScope, label: "Per PT", Icon: Building2 },
-              { id: "site" as SettingScope, label: "Per Lokasi", Icon: MapPin },
+              { id: "global" as SettingScope, label: t("pengaturan.tierDefaultGlobal"), Icon: Globe2 },
+              { id: "company" as SettingScope, label: t("pengaturan.tierPerPt"), Icon: Building2 },
+              { id: "site" as SettingScope, label: t("pengaturan.tierPerLokasi"), Icon: MapPin },
             ] satisfies Array<{ id: SettingScope; label: string; Icon: typeof Globe2 }>
           )
-            .filter((t) => t.id !== "global" || isSuperAdmin)
+            .filter((tab) => tab.id !== "global" || isSuperAdmin)
             .map(({ id, label, Icon }) => (
               <button
                 key={id}
@@ -254,7 +265,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
         {scope !== "global" && (
           <div className={isAndroidNilai ? "lp-nilai-scope-fields" : "flex flex-wrap items-end gap-3"}>
             <label className={isAndroidNilai ? "lp-nilai-field" : "flex min-w-[180px] flex-1 flex-col gap-1"}>
-              <span className={isAndroidNilai ? "lp-nilai-field-label" : "text-xs font-medium text-[var(--lp-ink-soft)]"}>PT</span>
+              <span className={isAndroidNilai ? "lp-nilai-field-label" : "text-xs font-medium text-[var(--lp-ink-soft)]"}>{t("pengaturan.tierPt")}</span>
               <Select
                 className={isAndroidNilai ? "lp-nilai-select" : undefined}
                 value={String(companyId)}
@@ -272,7 +283,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
             </label>
             {scope === "site" && (
               <label className={isAndroidNilai ? "lp-nilai-field" : "flex min-w-[180px] flex-1 flex-col gap-1"}>
-                <span className={isAndroidNilai ? "lp-nilai-field-label" : "text-xs font-medium text-[var(--lp-ink-soft)]"}>Lokasi / Pos</span>
+                <span className={isAndroidNilai ? "lp-nilai-field-label" : "text-xs font-medium text-[var(--lp-ink-soft)]"}>{t("pengaturan.tierLokasiPos")}</span>
                 <Select
                   className={isAndroidNilai ? "lp-nilai-select" : undefined}
                   value={String(siteId)}
@@ -281,7 +292,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                     setDraft({});
                   }}
                 >
-                  <option value="0">- pilih lokasi -</option>
+                  <option value="0">{t("pengaturan.tierPilihLokasi")}</option>
                   {siteOptions.map((s) => (
                     <option key={s.id} value={s.id}>{s.name}</option>
                   ))}
@@ -293,8 +304,8 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
 
         <p className={isAndroidNilai ? "lp-nilai-scope-note" : "text-xs text-[var(--lp-ink-soft)]"}>
           {isAndroidNilai
-            ? "Urutan berlaku: Lokasi > PT > Default Global."
-            : <>Nilai yang paling khusus yang berlaku: <strong>Lokasi</strong> mengalahkan <strong>PT</strong>, PT mengalahkan <strong>Default Global</strong>.</>}
+            ? t("pengaturan.tierUrutan")
+            : <>{t("pengaturan.tierUrutanAwal")} <strong>{t("pengaturan.tierLokasi")}</strong> {t("pengaturan.tierMengalahkan")} <strong>{t("pengaturan.tierPt")}</strong>{t("pengaturan.tierPtMengalahkan")} <strong>{t("pengaturan.tierDefaultGlobal")}</strong>.</>}
         </p>
       </div>
 
@@ -316,12 +327,12 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
 
       {items.length === 0 && (
         <div className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] px-3 py-4 text-sm text-[var(--lp-ink-soft)]">
-          Tidak ada pengaturan yang tersedia untuk bagian ini.
+          {t("pengaturan.tierKosong")}
         </div>
       )}
       {/* 2. Kelompok pengaturan */}
       {grup.length > 1 && (
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Kelompok pengaturan">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={t("pengaturan.tierKelompok")}>
           {grup.map((g) => (
             <button
               key={g}
@@ -342,16 +353,16 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
       )}
 
       {/* 3. Daftar pengaturan */}
-      {isLoading && <p className="text-sm text-[var(--lp-ink-soft)]">Memuat pengaturan…</p>}
+      {isLoading && <p className="text-sm text-[var(--lp-ink-soft)]">{t("pengaturan.tierMemuat")}</p>}
       {error && (
         <p className="text-sm text-red-600">
-          {error instanceof Error ? error.message : "Gagal memuat pengaturan."}
+          {error instanceof Error ? error.message : t("pengaturan.tierGagalMuat")}
         </p>
       )}
 
       {!isLoading && !tingkatSiap && (
         <p className="text-sm text-[var(--lp-ink-soft)]">
-          Pilih {scope === "site" ? "lokasi" : "PT"} terlebih dahulu untuk melihat nilainya.
+          {scope === "site" ? t("pengaturan.tierPilihLokasiDulu") : t("pengaturan.tierPilihPtDulu")}
         </p>
       )}
 
@@ -361,10 +372,10 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
             const bisaDiaturDiSini = scope !== "site" || item.perSite;
             const berubah = draft[item.key] !== undefined;
             const batasText = (item.min !== null || item.max !== null)
-              ? `Batas: ${item.min ?? 0}${item.max !== null ? ` - ${item.max}` : "+"}${item.unit ? ` ${item.unit}` : ""}`
+              ? t("pengaturan.tierBatas", { rentang: `${item.min ?? 0}${item.max !== null ? ` - ${item.max}` : "+"}${item.unit ? ` ${item.unit}` : ""}` })
               : "";
             const control = !bisaDiaturDiSini ? (
-              <p className="text-xs text-[var(--lp-ink-soft)]">Pengaturan ini hanya dapat diubah di tingkat PT atau Default Global.</p>
+              <p className="text-xs text-[var(--lp-ink-soft)]">{t("pengaturan.tierHanyaPt")}</p>
             ) : item.type === "bool" ? (
               <Select
                 className={isAndroidNilai ? "lp-nilai-input" : "max-w-[160px]"}
@@ -372,8 +383,8 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                 disabled={!canManage}
                 onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
               >
-                <option value="true">Ya</option>
-                <option value="false">Tidak</option>
+                <option value="true">{t("pengaturan.ya")}</option>
+                <option value="false">{t("pengaturan.tidak")}</option>
               </Select>
             ) : PILIHAN_TETAP[item.key] ? (
               <Select
@@ -383,7 +394,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                 onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
               >
                 {PILIHAN_TETAP[item.key].map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
+                  <option key={o.value} value={o.value}>{t(o.label)}</option>
                 ))}
               </Select>
             ) : (
@@ -411,7 +422,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                       <p className="lp-nilai-card-title">{item.label}</p>
                       {item.help && <p className="lp-nilai-card-help">{item.help}</p>}
                     </div>
-                    <StatusText tone={originTone(item.origin)}>{item.originLabel}</StatusText>
+                    <StatusText tone={originTone(item.origin)}>{labelAsal(item)}</StatusText>
                   </div>
 
                   <div className="lp-nilai-card-row">
@@ -419,7 +430,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                     {bisaDiaturDiSini && canManage && (
                       <Button size="sm" className="lp-nilai-save" disabled={!berubah || simpan.isPending} onClick={() => simpan.mutate({ key: item.key, value: draft[item.key] })}>
                         <Save className="h-4 w-4" aria-hidden="true" />
-                        <span>Simpan</span>
+                        <span>{t("pengaturan.simpan")}</span>
                       </Button>
                     )}
                   </div>
@@ -431,10 +442,10 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                         type="button"
                         className="lp-nilai-reset"
                         disabled={!adaOverrideDiTingkatIni(item) || kembalikan.isPending}
-                        title={adaOverrideDiTingkatIni(item) ? "Hapus pengaturan khusus di tingkat ini" : "Sudah mengikuti default"}
+                        title={adaOverrideDiTingkatIni(item) ? t("pengaturan.tierHapusKhusus") : t("pengaturan.tierSudahDefault")}
                         onClick={() => kembalikan.mutate(item.key)}
                       >
-                        Kembalikan
+                        {t("pengaturan.tierKembalikan")}
                       </button>
                     )}
                   </div>
@@ -449,7 +460,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                     <p className="text-sm font-semibold text-[var(--lp-ink)]">{item.label}</p>
                     {item.help && <p className="mt-0.5 text-xs text-[var(--lp-ink-soft)]">{item.help}</p>}
                   </div>
-                  <StatusText tone={originTone(item.origin)}>{item.originLabel}</StatusText>
+                  <StatusText tone={originTone(item.origin)}>{labelAsal(item)}</StatusText>
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -458,13 +469,13 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                     <>
                       <Button size="sm" disabled={!berubah || simpan.isPending} onClick={() => simpan.mutate({ key: item.key, value: draft[item.key] })}>
                         <Save className="h-4 w-4" aria-hidden="true" />
-                        <span>Simpan</span>
+                        <span>{t("pengaturan.simpan")}</span>
                       </Button>
                       <Button size="sm" variant="outline" disabled={!adaOverrideDiTingkatIni(item) || kembalikan.isPending}
-                        title={adaOverrideDiTingkatIni(item) ? "Hapus pengaturan khusus di tingkat ini" : "Sudah mengikuti default"}
+                        title={adaOverrideDiTingkatIni(item) ? t("pengaturan.tierHapusKhusus") : t("pengaturan.tierSudahDefault")}
                         onClick={() => kembalikan.mutate(item.key)}>
                         <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                        <span>Kembalikan ke default</span>
+                        <span>{t("pengaturan.tierKembalikanDefault")}</span>
                       </Button>
                     </>
                   )}
@@ -481,13 +492,13 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
 }
 
 function DesktopWrapper({ children }: { children: React.ReactNode }) {
+  const { t } = useBahasa();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Pengaturan Bertingkat</CardTitle>
+        <CardTitle>{t("pengaturan.tierJudul")}</CardTitle>
         <CardDescription>
-          Default Global (Super Admin) → Per PT → Per Lokasi. Semua nilai operasional diatur di
-          sini, tidak ditulis di dalam kode aplikasi.
+          {t("pengaturan.tierDesk")}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">{children}</CardContent>
@@ -495,11 +506,13 @@ function DesktopWrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
-function AndroidCompactWrapper({ children, variant }: { children: React.ReactNode; variant?: "default" | "android-nilai" }) { if (variant === "android-nilai") { return <div className="lp-nilai-panel">{children}</div>; }
+function AndroidCompactWrapper({ children, variant }: { children: React.ReactNode; variant?: "default" | "android-nilai" }) {
+  const { t } = useBahasa();
+  if (variant === "android-nilai") { return <div className="lp-nilai-panel">{children}</div>; }
   return (
     <AndroidCompactCard
-      title="Pengaturan Bertingkat"
-      description="Global → PT → Lokasi."
+      title={t("pengaturan.tierJudul")}
+      description={t("pengaturan.tierDeskRingkas")}
     >
       <div className="space-y-3">{children}</div>
     </AndroidCompactCard>

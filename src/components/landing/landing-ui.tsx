@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
+import { useBahasa } from "@/lib/bahasa";
 
 type LandingButtonVariant = "primary" | "secondary";
 
@@ -248,6 +249,7 @@ export function Accordion({ items }: AccordionProps) {
 }
 
 export function LeadForm() {
+  const { t } = useBahasa();
   const [submitted, setSubmitted] = useState(false);
 
   return (
@@ -259,16 +261,15 @@ export function LeadForm() {
       }}
     >
       <div>
-        <h3 className="lp-heading text-2xl">Coba 14 hari gratis</h3>
+        <h3 className="lp-heading text-2xl">{t("landing.form.judul")}</h3>
         <p className="lp-screen-muted mt-2">
-          Isi data berikut untuk mendapatkan akses percobaan dan pendampingan
-          implementasi.
+          {t("landing.form.sub")}
         </p>
       </div>
 
       <div>
         <label htmlFor="lp-nama" className="block text-sm font-semibold">
-          Nama
+          {t("landing.form.nama")}
         </label>
         <input
           id="lp-nama"
@@ -276,14 +277,14 @@ export function LeadForm() {
           type="text"
           required
           autoComplete="name"
-          placeholder="Nama lengkap"
+          placeholder={t("landing.form.namaPh")}
           className="lp-input mt-2"
         />
       </div>
 
       <div>
         <label htmlFor="lp-perusahaan" className="block text-sm font-semibold">
-          Perusahaan
+          {t("landing.form.perusahaan")}
         </label>
         <input
           id="lp-perusahaan"
@@ -291,14 +292,14 @@ export function LeadForm() {
           type="text"
           required
           autoComplete="organization"
-          placeholder="Nama perusahaan"
+          placeholder={t("landing.form.perusahaanPh")}
           className="lp-input mt-2"
         />
       </div>
 
       <div>
         <label htmlFor="lp-jumlah" className="block text-sm font-semibold">
-          Jumlah petugas
+          {t("landing.form.jumlah")}
         </label>
         <select
           id="lp-jumlah"
@@ -308,17 +309,17 @@ export function LeadForm() {
           className="lp-input mt-2"
         >
           <option value="" disabled>
-            Pilih rentang
+            {t("landing.form.pilihRentang")}
           </option>
-          <option value="1-25">1–25 petugas</option>
-          <option value="26-100">26–100 petugas</option>
-          <option value="101-plus">Lebih dari 100 petugas</option>
+          <option value="1-25">{t("landing.form.rentang1")}</option>
+          <option value="26-100">{t("landing.form.rentang2")}</option>
+          <option value="101-plus">{t("landing.form.rentang3")}</option>
         </select>
       </div>
 
       <div>
         <label htmlFor="lp-whatsapp" className="block text-sm font-semibold">
-          Nomor WhatsApp
+          {t("landing.form.whatsapp")}
         </label>
         <input
           id="lp-whatsapp"
@@ -333,16 +334,16 @@ export function LeadForm() {
       </div>
 
       <LandingButton type="submit" className="w-full">
-        Kirim permintaan demo
+        {t("landing.form.kirim")}
       </LandingButton>
 
       {submitted ? (
         <p role="status" className="lp-status lp-status-safe w-full">
-          Terima kasih. Tim kami akan menghubungi Anda melalui WhatsApp.
+          {t("landing.form.terkirim")}
         </p>
       ) : (
         <p className="lp-stat-note">
-          Coba 14 hari gratis. Tanpa kartu kredit dan tanpa komitmen.
+          {t("landing.form.catatan")}
         </p>
       )}
     </form>

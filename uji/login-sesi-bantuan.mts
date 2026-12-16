@@ -34,6 +34,10 @@ const cek = (nama: string, ok: boolean, detail = "") => {
 const tsx = readFileSync(join("src", "pages", "login.tsx"), "utf8");
 const css = readFileSync(join("src", "pages-apk.css"), "utf8");
 const indexCss = readFileSync(join("src", "index.css"), "utf8");
+// Teks label aria kini berada di kamus bahasa (login.tsx memanggil t("akun.…")).
+// Kamus Indonesia tetap harus memuat teks aslinya supaya pembaca layar
+// mengucapkan nama yang sama seperti sebelumnya.
+const kamusAkun = readFileSync(join("src", "lib", "bahasa", "modul", "akun.ts"), "utf8");
 
 console.log("--- Modul 1: jalan kembali dari panel Trial ---");
 cek("panel trial memang menutupi form masuk (dasar keluhan)",
@@ -59,13 +63,15 @@ cek("panel chat memakai kelas layar penuh", /lp-login-cs-chat is-layar/.test(tsx
 cek("panel chat berperan dialog modal",
   /is-layar"[\s\S]{0,200}role="dialog"[\s\S]{0,120}aria-modal="true"/.test(tsx));
 cek("dialog punya nama yang dibacakan",
-  /is-layar"[\s\S]{0,300}aria-label="Bantuan CS Cakra Guard"/.test(tsx));
+  /is-layar"[\s\S]{0,300}aria-label=\{t\("akun\.csDialog"\)\}/.test(tsx) &&
+  kamusAkun.includes('"akun.csDialog": "Bantuan CS Cakra Guard"'));
 cek("ada tombol kembali di kepala layar bantuan",
   /className="lp-login-cs-kembali"/.test(tsx));
 cek("tombol kembali menutup layar bantuan",
   /lp-login-cs-kembali"[\s\S]{0,160}setCsOpen\(false\)/.test(tsx));
 cek("tombol kembali punya label aria (ikon saja tidak cukup)",
-  /lp-login-cs-kembali"[\s\S]{0,220}aria-label="Kembali ke layar masuk"/.test(tsx));
+  /lp-login-cs-kembali"[\s\S]{0,220}aria-label=\{t\("akun\.csKembali"\)\}/.test(tsx) &&
+  kamusAkun.includes('"akun.csKembali": "Kembali ke layar masuk"'));
 
 console.log("--- Modul 3: perilaku layar bantuan ---");
 cek("Escape menutup layar bantuan",

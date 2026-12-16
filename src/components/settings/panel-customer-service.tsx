@@ -38,6 +38,7 @@ import { Input } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { t as terjemah, useBahasa } from "@/lib/bahasa";
 
 interface KunciAi {
   terpasang: boolean;
@@ -107,10 +108,11 @@ interface Statistik {
 }
 
 const menit = (nilai: number | null | undefined) =>
-  nilai == null ? "–" : `${Math.round(nilai)} menit`;
+  nilai == null ? "–" : terjemah("bantuan.panelMenit", { n: Math.round(nilai) });
 
 export default function PanelCustomerService() {
   const { user } = useAuth();
+  const { t } = useBahasa();
   const qc = useQueryClient();
   const superAdmin = user?.role === "super_admin";
 
@@ -149,7 +151,7 @@ export default function PanelCustomerService() {
     void qc.invalidateQueries({ queryKey: ["cs-ai-kunci"] });
   };
   const tanganiGalat = (e: unknown) =>
-    setGalat(e instanceof Error ? e.message : "Terjadi kesalahan.");
+    setGalat(e instanceof Error ? e.message : t("bantuan.panelGalatUmum"));
 
   const tambahAgen = useMutation({
     mutationFn: () =>
@@ -166,7 +168,7 @@ export default function PanelCustomerService() {
       setUsernameBaru("");
       setTeleponBaru("");
       setGalat(null);
-      setPesan("Petugas CS ditambahkan. Buat link hubung lalu kirim ke CS.");
+      setPesan(t("bantuan.panelAgenDitambah"));
       segarkan();
     },
     onError: tanganiGalat,
@@ -186,7 +188,7 @@ export default function PanelCustomerService() {
     mutationFn: (id: number) => apiFetch(`/api/cs/agents/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       setGalat(null);
-      setPesan("Petugas CS dihapus.");
+      setPesan(t("bantuan.panelAgenDihapus"));
       segarkan();
     },
     onError: tanganiGalat,
@@ -207,7 +209,7 @@ export default function PanelCustomerService() {
     mutationFn: (id: number) => apiFetch(`/api/cs/agents/${id}/link`, { method: "DELETE" }),
     onSuccess: () => {
       setGalat(null);
-      setPesan("Akun Telegram CS diputus.");
+      setPesan(t("bantuan.panelTelegramDiputus"));
       segarkan();
     },
     onError: tanganiGalat,
@@ -222,7 +224,7 @@ export default function PanelCustomerService() {
     onSuccess: (data) => {
       setTokenInput("");
       setGalat(null);
-      setPesan(`Token tersimpan. Bot terhubung: @${data.botUsername}`);
+      setPesan(t("bantuan.panelTokenTersimpan", { bot: data.botUsername }));
       segarkan();
     },
     onError: tanganiGalat,
@@ -237,7 +239,7 @@ export default function PanelCustomerService() {
     onSuccess: (hasil) => {
       setKunciAiInput("");
       setGalat(null);
-      setPesan(`Kunci API AI tersimpan (${hasil.topeng}). Asisten CS sekarang dapat menjawab.`);
+      setPesan(t("bantuan.panelKunciTersimpan", { topeng: hasil.topeng }));
       segarkan();
     },
     onError: tanganiGalat,
@@ -247,7 +249,7 @@ export default function PanelCustomerService() {
     mutationFn: () => apiFetch("/api/cs/ai/kunci", { method: "DELETE" }),
     onSuccess: () => {
       setGalat(null);
-      setPesan("Kunci API AI dihapus. Pertanyaan pengguna akan diteruskan ke petugas CS.");
+      setPesan(t("bantuan.panelKunciDihapus"));
       segarkan();
     },
     onError: tanganiGalat,
@@ -267,8 +269,8 @@ export default function PanelCustomerService() {
         .map((h) => `${h.nama}: ${h.galat}`)
         .join("; ");
       setPesan(
-        `Notifikasi tes terkirim ke ${berhasil} dari ${data.hasil.length} CS.` +
-          (rinci ? ` Gagal — ${rinci}` : ""),
+        t("bantuan.panelTesTerkirim", { berhasil, total: data.hasil.length }) +
+          (rinci ? t("bantuan.panelTesGagal", { rinci }) : ""),
       );
     },
     onError: tanganiGalat,
@@ -284,7 +286,7 @@ export default function PanelCustomerService() {
       setFaqTanya("");
       setFaqJawab("");
       setGalat(null);
-      setPesan("FAQ ditambahkan. Asisten AI akan memakainya lebih dulu sebelum menebak.");
+      setPesan(t("bantuan.panelFaqDitambah"));
       segarkan();
     },
     onError: tanganiGalat,
@@ -329,33 +331,33 @@ export default function PanelCustomerService() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <MessageCircle className="h-4 w-4" aria-hidden="true" /> Saluran Petugas CS
+            <MessageCircle className="h-4 w-4" aria-hidden="true" /> {t("bantuan.panelSaluranJudul")}
           </CardTitle>
           <CardDescription>
-            Diatur di Pengaturan Bertingkat (kunci <code>cs.saluran</code>), bisa berbeda per PT.
+            {t("bantuan.panelSaluranDeskAwal")} <code>cs.saluran</code>{t("bantuan.panelSaluranDeskAkhir")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">Saluran aktif:</span>
+            <span className="font-semibold">{t("bantuan.panelSaluranAktif")}</span>
             {lewatWa ? (
               <StatusText tone="emerald">WhatsApp</StatusText>
             ) : (
-              <StatusText tone="amber">Bot Telegram</StatusText>
+              <StatusText tone="amber">{t("bantuan.panelBotTelegram")}</StatusText>
             )}
           </div>
           {lewatWa ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">Nomor CS:</span>
+                <span className="font-semibold">{t("bantuan.panelNomorCs")}</span>
                 {data?.waNomor ? (
                   <>
                     <span>{data.waNomorAsli}</span>
-                    <span className="text-[var(--pf-ink-soft)]">(dipakai: {data.waNomor})</span>
+                    <span className="text-[var(--pf-ink-soft)]">{t("bantuan.panelDipakai", { nomor: data.waNomor })}</span>
                   </>
                 ) : (
                   <StatusText tone="red">
-                    Belum diatur / tidak sah — isi kunci cs.wa_nomor
+                    {t("bantuan.panelNomorBelum")}
                   </StatusText>
                 )}
               </div>
@@ -366,15 +368,11 @@ export default function PanelCustomerService() {
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 font-semibold text-[#15803d] underline"
                 >
-                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" /> Tes buka WhatsApp
-                  nomor ini
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" /> {t("bantuan.panelTesWa")}
                 </a>
               ) : null}
               <p className="rounded-xl bg-[var(--map-pink-tint)] px-3 py-2 leading-relaxed text-[var(--pf-ink-soft)]">
-                Yang jujur harus diketahui: tiket dilanjutkan lewat tautan WhatsApp dari HP
-                pengguna, jadi balasan petugas terjadi DI DALAM WhatsApp dan tidak masuk kembali
-                ke layar Bantuan. Tidak ada tombol AMBIL dan tidak ada pengingat SLA otomatis.
-                Tiketnya tetap tercatat dan tetap bisa dibalas dari halaman CS.
+                {t("bantuan.panelCatatanWa")}
               </p>
             </>
           ) : null}
@@ -385,11 +383,11 @@ export default function PanelCustomerService() {
       {lewatWa ? (
         <Card>
           <CardContent className="space-y-2 py-4 text-xs text-[var(--pf-ink-soft)]">
-            <p className="font-semibold text-[var(--pf-ink)]">Bot Telegram sedang nonaktif</p>
+            <p className="font-semibold text-[var(--pf-ink)]">{t("bantuan.panelBotNonaktif")}</p>
             <p className="leading-relaxed">
-              Pengaturan token bot, daftar petugas Telegram, dan link hubung disembunyikan karena
-              saluran CS memakai WhatsApp. Semua datanya tetap tersimpan — ubah{" "}
-              <code>cs.saluran</code> menjadi <code>telegram</code> untuk memakainya kembali.
+              {t("bantuan.panelBotNonaktifDeskAwal")}{" "}
+              <code>cs.saluran</code> {t("bantuan.panelMenjadi")} <code>telegram</code>{" "}
+              {t("bantuan.panelBotNonaktifDeskAkhir")}
             </p>
           </CardContent>
         </Card>
@@ -398,33 +396,33 @@ export default function PanelCustomerService() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <Bot className="h-4 w-4" aria-hidden="true" /> Bot Telegram
+            <Bot className="h-4 w-4" aria-hidden="true" /> {t("bantuan.panelBotTelegram")}
           </CardTitle>
           <CardDescription>
-            Token disimpan terenkripsi di server dan tidak pernah dikirim ke aplikasi HP.
+            {t("bantuan.panelTokenDesk")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">Status:</span>
+            <span className="font-semibold">{t("bantuan.panelStatus")}</span>
             {data?.tokenTersimpan ? (
               <StatusText tone="emerald">
-                Tersimpan ({data.tokenTopeng}){data.botUsername ? ` · @${data.botUsername}` : ""}
+                {t("bantuan.panelTersimpan", { topeng: data.tokenTopeng })}{data.botUsername ? ` · @${data.botUsername}` : ""}
               </StatusText>
             ) : (
-              <StatusText tone="red">Belum diisi</StatusText>
+              <StatusText tone="red">{t("bantuan.panelBelumDiisi")}</StatusText>
             )}
           </div>
           {data?.botGalat ? (
             <p className="text-[#a51414]">
-              Token tersimpan tetapi ditolak Telegram: {data.botGalat}
+              {t("bantuan.panelTokenDitolak", { galat: data.botGalat })}
             </p>
           ) : null}
 
           {superAdmin ? (
             <div className="space-y-2">
               <label className="block font-semibold" htmlFor="cs-token">
-                Token bot dari @BotFather
+                {t("bantuan.panelTokenLabel")}
               </label>
               <Input
                 id="cs-token"
@@ -440,7 +438,7 @@ export default function PanelCustomerService() {
                   disabled={!tokenInput.trim() || simpanToken.isPending}
                   onClick={() => simpanToken.mutate()}
                 >
-                  {simpanToken.isPending ? "Memeriksa…" : "Simpan & Verifikasi"}
+                  {simpanToken.isPending ? t("bantuan.panelMemeriksa") : t("bantuan.panelSimpanVerifikasi")}
                 </Button>
                 <Button
                   size="sm"
@@ -449,13 +447,13 @@ export default function PanelCustomerService() {
                   onClick={() => kirimTes.mutate()}
                 >
                   <Send className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                  {kirimTes.isPending ? "Mengirim…" : "Kirim Notifikasi Tes"}
+                  {kirimTes.isPending ? t("bantuan.mengirim") : t("bantuan.panelKirimTes")}
                 </Button>
               </div>
             </div>
           ) : (
             <p className="text-[var(--pf-ink-soft)]">
-              Hanya Super Admin yang dapat mengisi atau mengubah token bot.
+              {t("bantuan.panelHanyaSuperToken")}
             </p>
           )}
 
@@ -468,32 +466,30 @@ export default function PanelCustomerService() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm">Kunci API AI</CardTitle>
+          <CardTitle className="text-sm">{t("bantuan.panelKunciAi")}</CardTitle>
           <CardDescription className="text-xs">
-            Tanpa kunci ini asisten CS tidak dapat menjawab: setiap pertanyaan langsung
-            menjadi tiket untuk petugas. Kunci disimpan terenkripsi di server dan tidak
-            pernah dikirim ke aplikasi HP.
+            {t("bantuan.panelKunciAiDesk")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">Status:</span>
+            <span className="font-semibold">{t("bantuan.panelStatus")}</span>
             {kunciAiQuery.data?.terpasang ? (
               <StatusText tone="emerald">
-                Tersimpan ({kunciAiQuery.data.topeng})
-                {kunciAiQuery.data.diperbaruiOleh ? ` · oleh ${kunciAiQuery.data.diperbaruiOleh}` : ""}
+                {t("bantuan.panelTersimpan", { topeng: kunciAiQuery.data.topeng ?? "" })}
+                {kunciAiQuery.data.diperbaruiOleh ? t("bantuan.panelOleh", { nama: kunciAiQuery.data.diperbaruiOleh }) : ""}
               </StatusText>
             ) : kunciAiQuery.data?.adaCadanganServer ? (
-              <StatusText tone="amber">Memakai kunci cadangan server</StatusText>
+              <StatusText tone="amber">{t("bantuan.panelKunciCadangan")}</StatusText>
             ) : (
-              <StatusText tone="red">Belum diisi — asisten CS hanya membuat tiket</StatusText>
+              <StatusText tone="red">{t("bantuan.panelKunciBelum")}</StatusText>
             )}
           </div>
 
           {superAdmin ? (
             <div className="space-y-2">
               <label className="block font-semibold" htmlFor="cs-kunci-ai">
-                Kunci API Anthropic
+                {t("bantuan.panelKunciAnthropic")}
               </label>
               <Input
                 id="cs-kunci-ai"
@@ -504,8 +500,8 @@ export default function PanelCustomerService() {
                 onChange={(e) => setKunciAiInput(e.target.value)}
               />
               <p className="text-[var(--pf-ink-soft)]">
-                Kunci Anthropic selalu diawali <strong>sk-ant-</strong>. Kunci dari layanan
-                lain ditolak server karena tidak akan bekerja di sini.
+                {t("bantuan.panelKunciAwalan")} <strong>sk-ant-</strong>.{" "}
+                {t("bantuan.panelKunciLain")}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -513,7 +509,7 @@ export default function PanelCustomerService() {
                   disabled={!kunciAiInput.trim() || simpanKunciAi.isPending}
                   onClick={() => simpanKunciAi.mutate()}
                 >
-                  {simpanKunciAi.isPending ? "Menyimpan…" : "Simpan Kunci"}
+                  {simpanKunciAi.isPending ? t("bantuan.panelMenyimpan") : t("bantuan.panelSimpanKunci")}
                 </Button>
                 <Button
                   size="sm"
@@ -522,13 +518,13 @@ export default function PanelCustomerService() {
                   onClick={() => hapusKunciAi.mutate()}
                 >
                   <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                  {hapusKunciAi.isPending ? "Menghapus…" : "Hapus"}
+                  {hapusKunciAi.isPending ? t("bantuan.panelMenghapus") : t("bantuan.panelHapus")}
                 </Button>
               </div>
             </div>
           ) : (
             <p className="text-[var(--pf-ink-soft)]">
-              Hanya Super Admin yang dapat mengisi atau mengubah kunci API AI.
+              {t("bantuan.panelHanyaSuperKunci")}
             </p>
           )}
         </CardContent>
@@ -541,11 +537,10 @@ export default function PanelCustomerService() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            Petugas CS ({data?.agents.length ?? 0} dari {data?.maksCs ?? 3})
+            {t("bantuan.panelPetugasCs", { n: data?.agents.length ?? 0, maks: data?.maksCs ?? 3 })}
           </CardTitle>
           <CardDescription>
-            Maksimal {data?.maksCs ?? 3} petugas. Batas ini ditegakkan server, bukan hanya di
-            tampilan.
+            {t("bantuan.panelMaksPetugas", { maks: data?.maksCs ?? 3 })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -563,17 +558,17 @@ export default function PanelCustomerService() {
                       {agen.usernameTelegram ? `@${agen.usernameTelegram}` : ""}
                       {agen.usernameTelegram && agen.telepon ? " · " : ""}
                       {agen.telepon ?? ""}
-                      {` · prioritas ${agen.prioritas}`}
+                      {t("bantuan.panelPrioritas", { n: agen.prioritas })}
                     </p>
                   </div>
                   <StatusText tone={agen.terhubung ? "emerald" : "red"}>
-                    {agen.terhubung ? "Terhubung" : "Belum terhubung"}
+                    {agen.terhubung ? t("bantuan.panelTerhubung") : t("bantuan.panelBelumTerhubung")}
                   </StatusText>
                 </div>
 
                 {link ? (
                   <div className="space-y-1">
-                    <p className="font-semibold">Link hubung (kirim ke CS, sekali pakai):</p>
+                    <p className="font-semibold">{t("bantuan.panelLinkHubung")}</p>
                     <div className="flex items-center gap-2">
                       <code className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap rounded bg-[var(--pf-page-bg)] px-2 py-1">
                         {link}
@@ -581,12 +576,12 @@ export default function PanelCustomerService() {
                       <Button
                         size="sm"
                         variant="outline"
-                        aria-label={`Salin link hubung ${agen.nama}`}
+                        aria-label={t("bantuan.panelSalinLink", { nama: agen.nama })}
                         onClick={() => {
                           void navigator.clipboard
                             ?.writeText(link)
-                            .then(() => setPesan("Link hubung disalin."))
-                            .catch(() => setGalat("Gagal menyalin. Salin manual dari kotak di atas."));
+                            .then(() => setPesan(t("bantuan.panelLinkDisalin")))
+                            .catch(() => setGalat(t("bantuan.panelGagalSalin")));
                         }}
                       >
                         <Copy className="h-3.5 w-3.5" aria-hidden="true" />
@@ -603,7 +598,7 @@ export default function PanelCustomerService() {
                     onClick={() => buatLink.mutate(agen.id)}
                   >
                     <Link2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                    {agen.terhubung ? "Buat Link Baru" : "Buat Link Hubung"}
+                    {agen.terhubung ? t("bantuan.panelLinkBaru") : t("bantuan.panelBuatLink")}
                   </Button>
                   {agen.terhubung ? (
                     <Button
@@ -611,7 +606,7 @@ export default function PanelCustomerService() {
                       variant="outline"
                       onClick={() => putusLink.mutate(agen.id)}
                     >
-                      <Unlink className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Putuskan
+                      <Unlink className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> {t("bantuan.panelPutuskan")}
                     </Button>
                   ) : null}
                   <Button
@@ -619,14 +614,14 @@ export default function PanelCustomerService() {
                     variant="outline"
                     onClick={() => ubahAgen.mutate({ id: agen.id, aktif: !agen.aktif })}
                   >
-                    {agen.aktif ? "Nonaktifkan" : "Aktifkan"}
+                    {agen.aktif ? t("bantuan.panelNonaktifkan") : t("bantuan.panelAktifkan")}
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => hapusAgen.mutate(agen.id)}
                   >
-                    <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Hapus
+                    <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> {t("bantuan.panelHapus")}
                   </Button>
                 </div>
               </div>
@@ -635,24 +630,23 @@ export default function PanelCustomerService() {
 
           {penuh ? (
             <p className="rounded-xl bg-[#fdf3d8] px-3 py-2 text-xs font-semibold text-[#8a5a00]">
-              Sudah {data?.maksCs} petugas CS. Nonaktifkan atau hapus salah satu untuk menambah yang
-              baru.
+              {t("bantuan.panelSudahPenuh", { maks: data?.maksCs ?? 3 })}
             </p>
           ) : (
             <div className="space-y-2 rounded-xl border border-dashed border-[var(--map-pink-border)] p-3">
-              <p className="text-xs font-bold">Tambah petugas CS</p>
+              <p className="text-xs font-bold">{t("bantuan.panelTambahPetugas")}</p>
               <Input
-                placeholder="Nama CS"
+                placeholder={t("bantuan.panelNamaCs")}
                 value={namaBaru}
                 onChange={(e) => setNamaBaru(e.target.value)}
               />
               <Input
-                placeholder="Username Telegram (tanpa @)"
+                placeholder={t("bantuan.panelUsernameTg")}
                 value={usernameBaru}
                 onChange={(e) => setUsernameBaru(e.target.value)}
               />
               <Input
-                placeholder="Nomor HP (opsional, hanya catatan)"
+                placeholder={t("bantuan.panelNomorHp")}
                 value={teleponBaru}
                 onChange={(e) => setTeleponBaru(e.target.value)}
               />
@@ -661,7 +655,7 @@ export default function PanelCustomerService() {
                 disabled={!namaBaru.trim() || tambahAgen.isPending}
                 onClick={() => tambahAgen.mutate()}
               >
-                <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Tambah
+                <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> {t("bantuan.panelTambah")}
               </Button>
             </div>
           )}
@@ -673,11 +667,10 @@ export default function PanelCustomerService() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <BookOpen className="h-4 w-4" aria-hidden="true" /> Basis Pengetahuan (FAQ/SOP)
+            <BookOpen className="h-4 w-4" aria-hidden="true" /> {t("bantuan.panelFaqJudul")}
           </CardTitle>
           <CardDescription>
-            Asisten AI memakai daftar ini lebih dulu. Semakin lengkap FAQ, semakin sedikit tiket
-            yang perlu ditangani CS.
+            {t("bantuan.panelFaqDesk")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs">
@@ -690,29 +683,29 @@ export default function PanelCustomerService() {
               <p className="mt-1 text-[var(--pf-ink-soft)]">{item.answer}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <StatusText tone={item.is_active ? "emerald" : "red"}>
-                  {item.is_active ? "Aktif" : "Nonaktif"}
+                  {item.is_active ? t("bantuan.panelAktif") : t("bantuan.panelNonaktif")}
                 </StatusText>
-                <span className="text-[var(--pf-ink-soft)]">dipakai {item.use_count}x</span>
+                <span className="text-[var(--pf-ink-soft)]">{t("bantuan.panelDipakaiKali", { n: item.use_count })}</span>
                 {item.source_ticket_id ? (
                   <span className="text-[var(--pf-ink-soft)]">
-                    dari tiket #{item.source_ticket_id}
+                    {t("bantuan.panelDariTiket", { id: item.source_ticket_id })}
                   </span>
                 ) : null}
                 <Button size="sm" variant="outline" onClick={() => hapusFaq.mutate(item.id)}>
-                  Hapus
+                  {t("bantuan.panelHapus")}
                 </Button>
               </div>
             </div>
           ))}
           <div className="space-y-2 rounded-xl border border-dashed border-[var(--map-pink-border)] p-3">
-            <p className="font-bold">Tambah FAQ</p>
+            <p className="font-bold">{t("bantuan.panelTambahFaq")}</p>
             <Input
-              placeholder="Pertanyaan yang sering ditanyakan"
+              placeholder={t("bantuan.panelFaqTanyaPh")}
               value={faqTanya}
               onChange={(e) => setFaqTanya(e.target.value)}
             />
             <Input
-              placeholder="Jawaban"
+              placeholder={t("bantuan.panelFaqJawabPh")}
               value={faqJawab}
               onChange={(e) => setFaqJawab(e.target.value)}
             />
@@ -721,7 +714,7 @@ export default function PanelCustomerService() {
               disabled={faqTanya.trim().length < 5 || faqJawab.trim().length < 5}
               onClick={() => tambahFaq.mutate()}
             >
-              <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Tambah FAQ
+              <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> {t("bantuan.panelTambahFaq")}
             </Button>
           </div>
         </CardContent>
@@ -730,35 +723,34 @@ export default function PanelCustomerService() {
       {/* ---------------- Statistik ---------------- */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Statistik 30 Hari</CardTitle>
+          <CardTitle className="text-base">{t("bantuan.panelStatJudul")}</CardTitle>
           <CardDescription>
-            SLA respon {statQuery.data?.slaMenit ?? "–"} menit. Tiket yang tidak diambil akan
-            dinotifikasikan ulang.
+            {t("bantuan.panelStatDesk", { menit: statQuery.data?.slaMenit ?? "–" })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs">
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl bg-[var(--pf-page-bg)] p-2 text-center">
               <p className="text-lg font-bold">{statQuery.data?.total ?? 0}</p>
-              <p className="text-[var(--pf-ink-soft)]">tiket</p>
+              <p className="text-[var(--pf-ink-soft)]">{t("bantuan.panelTiket")}</p>
             </div>
             <div className="rounded-xl bg-[var(--pf-page-bg)] p-2 text-center">
               <p className="text-lg font-bold">{statQuery.data?.persenSelesaiAi ?? 0}%</p>
-              <p className="text-[var(--pf-ink-soft)]">selesai oleh AI</p>
+              <p className="text-[var(--pf-ink-soft)]">{t("bantuan.panelSelesaiAi")}</p>
             </div>
             <div className="rounded-xl bg-[var(--pf-page-bg)] p-2 text-center">
               <p className="text-lg font-bold">
                 {statQuery.data?.rataRating ?? "–"}
               </p>
               <p className="text-[var(--pf-ink-soft)]">
-                rating ({statQuery.data?.jumlahRating ?? 0})
+                {t("bantuan.panelRating", { n: statQuery.data?.jumlahRating ?? 0 })}
               </p>
             </div>
           </div>
 
           {(statQuery.data?.perCs ?? []).length ? (
             <div className="space-y-2">
-              <p className="font-bold">Kinerja per CS</p>
+              <p className="font-bold">{t("bantuan.panelKinerja")}</p>
               {(statQuery.data?.perCs ?? []).map((cs) => (
                 <div
                   key={cs.id}
@@ -766,9 +758,12 @@ export default function PanelCustomerService() {
                 >
                   <span className="font-semibold">{cs.name}</span>
                   <span className="text-[var(--pf-ink-soft)]">
-                    {cs.tiket_ditangani} tiket · respon {menit(cs.rata_respon_menit)} · selesai{" "}
-                    {menit(cs.rata_selesai_menit)} · rating{" "}
-                    {cs.rata_rating ? cs.rata_rating.toFixed(1) : "–"}
+                    {t("bantuan.panelKinerjaBaris", {
+                      tiket: cs.tiket_ditangani,
+                      respon: menit(cs.rata_respon_menit),
+                      selesai: menit(cs.rata_selesai_menit),
+                      rating: cs.rata_rating ? cs.rata_rating.toFixed(1) : "–",
+                    })}
                   </span>
                 </div>
               ))}
@@ -777,12 +772,12 @@ export default function PanelCustomerService() {
 
           {(statQuery.data?.topikTerbanyak ?? []).length ? (
             <div>
-              <p className="font-bold">Topik terbanyak</p>
+              <p className="font-bold">{t("bantuan.panelTopik")}</p>
               <ul className="mt-1 space-y-1">
-                {(statQuery.data?.topikTerbanyak ?? []).map((t) => (
-                  <li key={t.category} className="flex justify-between">
-                    <span>{t.kategoriLabel || t.category}</span>
-                    <span className="text-[var(--pf-ink-soft)]">{t.jumlah}</span>
+                {(statQuery.data?.topikTerbanyak ?? []).map((topik) => (
+                  <li key={topik.category} className="flex justify-between">
+                    <span>{topik.kategoriLabel || topik.category}</span>
+                    <span className="text-[var(--pf-ink-soft)]">{topik.jumlah}</span>
                   </li>
                 ))}
               </ul>
@@ -790,7 +785,7 @@ export default function PanelCustomerService() {
           ) : null}
 
           <Button size="sm" variant="outline" onClick={segarkan}>
-            <RefreshCw className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Segarkan
+            <RefreshCw className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> {t("bantuan.panelSegarkan")}
           </Button>
         </CardContent>
       </Card>

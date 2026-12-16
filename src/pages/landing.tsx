@@ -27,12 +27,14 @@ import {
   StandardsDashboard,
 } from "@/components/landing/landing-art";
 import { useAuth } from "@/lib/auth-context";
+import { useBahasa } from "@/lib/bahasa";
+import PemilihBahasa from "@/components/pemilih-bahasa";
 
 const navLinks = [
-  { label: "Fitur", href: "#fitur" },
-  { label: "Cara kerja", href: "#cara-kerja" },
-  { label: "Harga", href: "#harga" },
-  { label: "Kontak", href: "#kontak" },
+  { labelKey: "landing.nav.fitur", href: "#fitur" },
+  { labelKey: "landing.nav.caraKerja", href: "#cara-kerja" },
+  { labelKey: "landing.nav.harga", href: "#harga" },
+  { labelKey: "landing.nav.kontak", href: "#kontak" },
 ] as const;
 
 interface FeatureItem {
@@ -46,8 +48,9 @@ interface FeatureItem {
 }
 
 function Brand() {
+  const { t } = useBahasa();
   return (
-    <Link to="/" className="lp-brand" aria-label="Cakra Guard, ke beranda">
+    <Link to="/" className="lp-brand" aria-label={t("landing.nav.brandAria")}>
       <span className="lp-brand-mark" aria-hidden="true">
         <img src="/gambar/logo111.png" alt="" className="lp-brand-mark-img" />
       </span>
@@ -57,6 +60,7 @@ function Brand() {
 }
 
 function FeatureCarousel({ items }: { items: FeatureItem[] }) {
+  const { t } = useBahasa();
   const [active, setActive] = useState(0);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const tabId = (index: number) => `lp-fitur-tab-${index}`;
@@ -79,7 +83,7 @@ function FeatureCarousel({ items }: { items: FeatureItem[] }) {
 
   return (
     <div className="lp-feature-carousel">
-      <div className="lp-feature-tabs" role="tablist" aria-label="Pilih fitur patroli">
+      <div className="lp-feature-tabs" role="tablist" aria-label={t("landing.fitur.pilih")}>
         {items.map((item, index) => (
           <button
             key={item.short}
@@ -108,7 +112,7 @@ function FeatureCarousel({ items }: { items: FeatureItem[] }) {
         <button
           type="button"
           className="lp-feature-arrow"
-          aria-label="Fitur sebelumnya"
+          aria-label={t("landing.fitur.sebelumnya")}
           disabled={active === 0}
           onClick={() => setActive(active - 1)}
         >
@@ -122,7 +126,7 @@ function FeatureCarousel({ items }: { items: FeatureItem[] }) {
         <button
           type="button"
           className="lp-feature-arrow"
-          aria-label="Fitur berikutnya"
+          aria-label={t("landing.fitur.berikutnya")}
           disabled={active === items.length - 1}
           onClick={() => setActive(active + 1)}
         >
@@ -157,7 +161,11 @@ function FeatureCarousel({ items }: { items: FeatureItem[] }) {
       ))}
 
       <p className="lp-sr-only" aria-live="polite">
-        Menampilkan fitur {active + 1} dari {items.length}: {items[active].title}
+        {t("landing.fitur.menampilkan", {
+          n: active + 1,
+          total: items.length,
+          judul: items[active].title,
+        })}
       </p>
     </div>
   );
@@ -194,156 +202,116 @@ function TabContent({
 
 export default function LandingPage() {
   const { user } = useAuth();
+  const { t } = useBahasa();
   const [menuOpen, setMenuOpen] = useState(false);
   const dashboardHref = user ? "/dashboard" : "/login";
 
   const tabItems: TabItem[] = [
     {
       id: "operasional",
-      label: "Operasional",
+      label: t("landing.jelajah.ops.label"),
       content: (
         <TabContent
-          label="Tampilan dashboard operasional dengan peta patroli, metrik harian, dan notifikasi SOS"
+          label={t("landing.jelajah.ops.aria")}
           dashboard={<OperationsDashboard />}
           benefits={[
-            "Peta dan rute patroli terbaca sekilas.",
-            "SOS langsung muncul bersama lokasi kejadian.",
-            "Status checkpoint tersimpan tanpa input ulang.",
+            t("landing.jelajah.ops.b1"),
+            t("landing.jelajah.ops.b2"),
+            t("landing.jelajah.ops.b3"),
           ]}
         />
       ),
     },
     {
       id: "standar",
-      label: "Standar",
+      label: t("landing.jelajah.std.label"),
       content: (
         <TabContent
-          label="Tampilan pemantauan standar kerja dengan progres kepatuhan per area"
+          label={t("landing.jelajah.std.aria")}
           dashboard={<StandardsDashboard />}
           benefits={[
-            "SOP dan hasil audit berada di satu tempat.",
-            "Kepatuhan terlihat per site dan per regu.",
-            "Bukti verifikasi siap diekspor ke PDF.",
+            t("landing.jelajah.std.b1"),
+            t("landing.jelajah.std.b2"),
+            t("landing.jelajah.std.b3"),
           ]}
         />
       ),
     },
     {
       id: "payroll",
-      label: "Payroll",
+      label: t("landing.jelajah.pay.label"),
       content: (
         <TabContent
-          label="Tampilan payroll dan shift dengan rincian gaji, lembur, dan status pembayaran"
+          label={t("landing.jelajah.pay.aria")}
           dashboard={<PayrollDashboard />}
           benefits={[
-            "Lembur dan tunjangan dihitung otomatis.",
-            "Slip gaji PDF langsung tersedia.",
-            "Data yang perlu ditinjau ditandai jelas.",
+            t("landing.jelajah.pay.b1"),
+            t("landing.jelajah.pay.b2"),
+            t("landing.jelajah.pay.b3"),
           ]}
         />
       ),
     },
   ];
 
-  const featureItems: FeatureItem[] = [
-    {
-      short: "Patroli",
-      number: "01 — Patroli & checkpoint",
-      title: "Checkpoint terbukti, bukan sekadar tanda tangan",
-      description: "Petugas memindai QR atau NFC di setiap titik. Foto bukti dan lokasi tersimpan bersamaan, sehingga supervisor tidak perlu menanyakan ulang.",
-      points: [
-        "Scan QR atau NFC di titik patroli.",
-        "Foto bukti tersimpan otomatis.",
-        "GPS memastikan petugas berada di lokasi.",
-      ],
-      media: <PatrolScreen />,
-    },
-    {
-      short: "Absensi",
-      number: "02 — Absensi kamera",
-      title: "Absensi yang tetap jujur di lapangan",
-      description: "Selfie dan geofence memastikan absensi dilakukan oleh orang yang tepat, di area yang tepat, pada waktu yang tepat.",
-      points: [
-        "Verifikasi wajah langsung di perangkat.",
-        "Batas area kerja dapat diatur per site.",
-        "Koreksi absensi tercatat di audit log.",
-      ],
-      media: <AttendanceScreen />,
-      flipped: true,
-    },
-    {
-      short: "SOS",
-      number: "03 — Tombol SOS",
-      title: "Bantuan sampai tanpa harus menunggu telepon",
-      description: "Satu tekanan mengirim lokasi sekaligus memberi tahu supervisor dan regu terdekat. Riwayat respons tetap tersimpan untuk evaluasi.",
-      points: [
-        "Notifikasi instan ke beberapa supervisor.",
-        "Lokasi kejadian dibagikan langsung.",
-        "Eskalasi otomatis bila belum direspons.",
-      ],
-      media: <SosScreen />,
-    },
-    {
-      short: "Laporan",
-      number: "04 — Laporan kejadian",
-      title: "Kronologi jelas sejak kejadian pertama",
-      description: "Foto, waktu, dan status verifikasi berkumpul dalam satu laporan. Tidak ada lagi catatan terpisah yang harus disatukan menjelang akhir bulan.",
-      points: [
-        "Unggah foto langsung dari lapangan.",
-        "Kronologi tersusun otomatis.",
-        "Status verifikasi terlihat sekilas.",
-      ],
-      media: <IncidentScreen />,
-      flipped: true,
-    },
-    {
-      short: "Payroll",
-      number: "05 — Payroll & shift",
-      title: "Gaji dan shift beres sebelum tanggal gajian",
-      description: "Lembur, tunjangan, dan potongan dihitung dari data absensi serta shift yang sudah terverifikasi. Slip gaji dapat diunduh per petugas.",
-      points: [
-        "Lembur dihitung dari jadwal dan absensi.",
-        "Tunjangan dan potongan dapat dikonfigurasi.",
-        "Slip gaji PDF siap dibagikan.",
-      ],
-      media: <PayrollScreen />,
-    },
-  ];
+  const featureMedia = {
+    patroli: { media: <PatrolScreen />, flipped: false },
+    absensi: { media: <AttendanceScreen />, flipped: true },
+    sos: { media: <SosScreen />, flipped: false },
+    laporan: { media: <IncidentScreen />, flipped: true },
+    payroll: { media: <PayrollScreen />, flipped: false },
+  } as const;
+  const featureItems: FeatureItem[] = (
+    ["patroli", "absensi", "sos", "laporan", "payroll"] as const
+  ).map((id) => ({
+    short: t(`landing.fitur.${id}.short`),
+    number: t(`landing.fitur.${id}.number`),
+    title: t(`landing.fitur.${id}.title`),
+    description: t(`landing.fitur.${id}.desc`),
+    points: [
+      t(`landing.fitur.${id}.p1`),
+      t(`landing.fitur.${id}.p2`),
+      t(`landing.fitur.${id}.p3`),
+    ],
+    media: featureMedia[id].media,
+    flipped: featureMedia[id].flipped,
+  }));
 
   return (
     <div className="lp-page">
       <a href="#konten-utama" className="lp-skip">
-        Lewati ke konten utama
+        {t("landing.nav.lewati")}
       </a>
 
       <header className="lp-nav">
-        <div className="lp-container flex h-[72px] items-center justify-between gap-6">
+        <div className="lp-container flex h-[72px] items-center justify-between gap-3 sm:gap-6">
           <Brand />
 
-          <nav aria-label="Navigasi utama" className="hidden items-center gap-7 md:flex">
+          <nav aria-label={t("landing.nav.utama")} className="hidden items-center gap-7 md:flex">
             {navLinks.map((link) => (
-              <a key={link.label} href={link.href} className="lp-nav-link">
-                {link.label}
+              <a key={link.href} href={link.href} className="lp-nav-link">
+                {t(link.labelKey)}
               </a>
             ))}
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <PemilihBahasa className="lp-bahasa-landing max-sm:[&>button]:min-w-9! max-sm:[&>button]:px-2!" />
             <LandingButton
               to={dashboardHref}
               variant="secondary"
               className="hidden sm:inline-flex"
             >
-              Masuk
+              {t("landing.nav.masuk")}
             </LandingButton>
             <LandingButton href="#harga" className="hidden sm:inline-flex">
-              Minta demo
+              {t("landing.nav.mintaDemo")}
             </LandingButton>
             <button
               type="button"
               className="lp-focus flex h-11 w-11 items-center justify-center border border-[var(--lp-navy)] text-[var(--lp-navy)] md:hidden"
               style={{ borderRadius: "var(--lp-radius-control)" }}
-              aria-label={menuOpen ? "Tutup menu navigasi" : "Buka menu navigasi"}
+              aria-label={menuOpen ? t("landing.nav.tutupMenu") : t("landing.nav.bukaMenu")}
               aria-expanded={menuOpen}
               aria-controls="lp-mobile-nav"
               onClick={() => setMenuOpen((open) => !open)}
@@ -369,23 +337,23 @@ export default function LandingPage() {
 
         {menuOpen ? (
           <div id="lp-mobile-nav" className="lp-mobile-panel md:hidden">
-            <nav aria-label="Navigasi seluler" className="lp-container flex flex-col gap-1 py-4">
+            <nav aria-label={t("landing.nav.seluler")} className="lp-container flex flex-col gap-1 py-4">
               {navLinks.map((link) => (
                 <a
-                  key={link.label}
+                  key={link.href}
                   href={link.href}
                   className="lp-nav-link py-3"
                   onClick={() => setMenuOpen(false)}
                 >
-                  {link.label}
+                  {t(link.labelKey)}
                 </a>
               ))}
               <div className="mt-3 flex flex-col gap-3">
                 <LandingButton to={dashboardHref} variant="secondary" className="w-full">
-                  Masuk
+                  {t("landing.nav.masuk")}
                 </LandingButton>
                 <LandingButton href="#harga" className="w-full" onClick={() => setMenuOpen(false)}>
-                  Minta demo
+                  {t("landing.nav.mintaDemo")}
                 </LandingButton>
               </div>
             </nav>
@@ -401,16 +369,15 @@ export default function LandingPage() {
                 className="lp-heading max-w-[18ch] text-[30px] sm:text-4xl lg:text-[40px] xl:text-5xl"
                 style={{ textWrap: "balance" }}
               >
-                Patroli, absensi, dan SOS dalam satu sistem.
+                {t("landing.hero.judul")}
               </h1>
               <p className="lp-body-copy mt-6">
-                Pantau petugas secara langsung, verifikasi laporan, dan hitung
-                payroll tanpa kertas.
+                {t("landing.hero.sub")}
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <LandingButton href="#harga">Minta demo</LandingButton>
+                <LandingButton href="#harga">{t("landing.nav.mintaDemo")}</LandingButton>
                 <LandingButton href="#cara-kerja" variant="secondary">
-                  Lihat cara kerja
+                  {t("landing.hero.lihatCaraKerja")}
                 </LandingButton>
               </div>
             </div>
@@ -424,56 +391,43 @@ export default function LandingPage() {
           <div className="lp-container lp-section grid gap-8 sm:grid-cols-3">
             <StatItem
               value="98,4%"
-              label="Kepatuhan patroli"
-              source="Sumber: rekap patroli 24 site, 1–30 November 2026"
+              label={t("landing.stat.kepatuhan")}
+              source={t("landing.stat.kepatuhanSumber")}
             />
             <StatItem
-              value="24 site"
-              label="Dipantau langsung"
-              source="Sumber: data aktif sistem, per 28 November 2026"
+              value={t("landing.stat.siteNilai")}
+              label={t("landing.stat.site")}
+              source={t("landing.stat.siteSumber")}
             />
             <StatItem
-              value="< 2 menit"
-              label="Respons SOS"
-              source="Sumber: log respons SOS, Agustus–November 2026"
+              value={t("landing.stat.sosNilai")}
+              label={t("landing.stat.sos")}
+              source={t("landing.stat.sosSumber")}
             />
           </div>
         </section>
 
         <Section
           id="fitur"
-          title="Lima hal yang selalu dibutuhkan lapangan"
-          description="Pilih fitur untuk melihat alur kerjanya. Setiap layar dirancang untuk satu pekerjaan nyata: memastikan petugas hadir, patroli berjalan, dan laporan siap dipakai."
+          title={t("landing.fitur.judul")}
+          description={t("landing.fitur.deskripsi")}
         >
           <FeatureCarousel items={featureItems} />
         </Section>
 
         <Section
           id="cara-kerja"
-          title="Tiga langkah sampai laporan siap dibaca"
-          description="Implementasi dimulai dari hal kecil: titik yang jelas, petugas yang siap, dan data yang langsung masuk ke satu tempat."
+          title={t("landing.cara.judul")}
+          description={t("landing.cara.deskripsi")}
         >
           <div className="grid gap-6 md:grid-cols-3">
-            {[
-              {
-                title: "Pasang titik",
-                description:
-                  "Tandai checkpoint dan batas area kerja di denah site. QR dapat dicetak dan dipasang dalam satu hari.",
-              },
-              {
-                title: "Petugas patroli",
-                description:
-                  "Petugas scan titik, ambil foto, dan menekan SOS bila perlu. Semua masuk ke sistem tanpa input ulang.",
-              },
-              {
-                title: "Pantau & laporan",
-                description:
-                  "Supervisor melihat progres langsung, memverifikasi laporan, lalu mengekspor rekap untuk payroll.",
-              },
-            ].map((step, index) => (
+            {([1, 2, 3] as const).map((n) => ({
+              title: t(`landing.cara.${n}.title`),
+              description: t(`landing.cara.${n}.desc`),
+            })).map((step, index) => (
               <div key={step.title} className="lp-card relative p-6">
                 <p className="text-sm font-semibold text-[var(--lp-navy)]">
-                  Langkah {index + 1}
+                  {t("landing.cara.langkah", { n: index + 1 })}
                 </p>
                 <h3 className="lp-heading mt-3 text-xl">{step.title}</h3>
                 <p className="lp-screen-muted mt-3">{step.description}</p>
@@ -490,16 +444,16 @@ export default function LandingPage() {
 
         <Section
           id="jelajahi"
-          title="Jelajahi sistem"
-          description="Lihat tampilan yang dipakai sehari-hari. Pilih bagian yang paling dekat dengan pekerjaan Anda."
+          title={t("landing.jelajah.judul")}
+          description={t("landing.jelajah.deskripsi")}
         >
-          <Tabs items={tabItems} ariaLabel="Pilihan tampilan sistem" />
+          <Tabs items={tabItems} ariaLabel={t("landing.jelajah.aria")} />
         </Section>
 
         <section className="border-y border-[var(--lp-line)] bg-[var(--lp-surface)]">
           <div className="lp-container lp-section">
             <h2 className="lp-heading text-2xl md:text-3xl">
-              Dipakai tim keamanan multi-site
+              {t("landing.testi.judul")}
             </h2>
             <div className="mt-8 grid gap-4 sm:grid-cols-3">
               {[
@@ -526,58 +480,37 @@ export default function LandingPage() {
             <div className="mt-8 grid gap-6 md:grid-cols-2">
               <blockquote className="lp-card p-6">
                 <p className="text-lg">
-                  “Checkpoint patroli sekarang bisa diverifikasi tanpa menunggu
-                  laporan kertas dari lapangan.”
+                  {t("landing.testi.1.kutipan")}
                 </p>
                 <footer className="lp-screen-muted mt-4">
-                  Andi Prasetyo · Kepala Operasional, PT Garda Nusantara
+                  {t("landing.testi.1.oleh")}
                 </footer>
               </blockquote>
               <blockquote className="lp-card p-6">
                 <p className="text-lg">
-                  “Waktu kami habiskan untuk merekap absensi dan lembur berkurang
-                  drastis setiap akhir bulan.”
+                  {t("landing.testi.2.kutipan")}
                 </p>
                 <footer className="lp-screen-muted mt-4">
-                  Rina Kartika · Manager HR, PT Mitra Pengamanan
+                  {t("landing.testi.2.oleh")}
                 </footer>
               </blockquote>
             </div>
             <p className="lp-stat-note mt-6">
-              Nama perusahaan dan narasumber di atas adalah contoh untuk
-              keperluan presentasi.
+              {t("landing.testi.catatan")}
             </p>
           </div>
         </section>
 
         <Section
           id="faq"
-          title="Pertanyaan yang sering ditanyakan"
-          description="Beberapa hal yang biasanya ditanyakan sebelum memulai."
+          title={t("landing.faq.judul")}
+          description={t("landing.faq.deskripsi")}
         >
           <Accordion
-            items={[
-              {
-                question: "Apakah sistem bisa dipakai tanpa sinyal internet?",
-                answer:
-                  "Ya. Scan checkpoint dan foto disimpan di perangkat lebih dulu, lalu dikirim otomatis ketika sinyal kembali. Status sinkronisasi terlihat jelas di layar petugas.",
-              },
-              {
-                question: "Apakah data lokasi petugas disimpan?",
-                answer:
-                  "Ya, untuk keperluan verifikasi patroli dan respons SOS. Akses dibatasi sesuai peran dan setiap pembukaan data tercatat di log aktivitas.",
-              },
-              {
-                question: "Bisakah payroll disesuaikan dengan aturan perusahaan?",
-                answer:
-                  "Bisa. Komponen gaji, lembur, tunjangan, dan potongan dapat dikonfigurasi sebelum periode diproses. Perubahan selalu tercatat.",
-              },
-              {
-                question: "Berapa lama proses implementasinya?",
-                answer:
-                  "Untuk satu site, pemasangan titik dan pelatihan singkat biasanya selesai dalam beberapa hari setelah data petugas dan denah area tersedia.",
-              },
-            ]}
+            items={([1, 2, 3, 4] as const).map((n) => ({
+              question: t(`landing.faq.${n}.q`),
+              answer: t(`landing.faq.${n}.a`),
+            }))}
           />
         </Section>
 
@@ -585,17 +518,16 @@ export default function LandingPage() {
           <div className="grid gap-10 md:grid-cols-2 md:gap-16">
             <div>
               <h2 className="lp-heading text-3xl md:text-4xl">
-                Coba 14 hari gratis dan lihat bedanya.
+                {t("landing.harga.judul")}
               </h2>
               <p className="lp-body-copy mt-5">
-                Kami bantu menyiapkan titik patroli dan data awal sehingga Anda
-                bisa mencoba alur kerja sebenarnya, bukan hanya demo terbatas.
+                {t("landing.harga.sub")}
               </p>
               <ul className="mt-6 space-y-3">
                 {[
-                  "Pendampingan saat pemasangan checkpoint.",
-                  "Bantuan migrasi data petugas dan site.",
-                  "Laporan hasil uji coba di akhir masa percobaan.",
+                  t("landing.harga.p1"),
+                  t("landing.harga.p2"),
+                  t("landing.harga.p3"),
                 ].map((item) => (
                   <li key={item} className="flex items-start gap-3 text-base">
                     <span
@@ -607,8 +539,7 @@ export default function LandingPage() {
                 ))}
               </ul>
               <p className="lp-stat-note mt-6">
-                Biaya langganan disesuaikan dengan jumlah petugas dan site.
-                Penawaran tertulis diberikan sebelum Anda memutuskan.
+                {t("landing.harga.catatan")}
               </p>
             </div>
             <LeadForm />
@@ -621,24 +552,23 @@ export default function LandingPage() {
           <div>
             <Brand />
             <p className="lp-screen-muted mt-4 max-w-[32ch]">
-              Sistem patroli, absensi, SOS, dan payroll untuk tim keamanan yang
-              bekerja di lapangan.
+              {t("landing.footer.tagline")}
             </p>
           </div>
           <div>
-            <h3 className="text-base font-semibold text-[var(--lp-navy)]">Tautan</h3>
+            <h3 className="text-base font-semibold text-[var(--lp-navy)]">{t("landing.footer.tautan")}</h3>
             <ul className="mt-4 space-y-2">
               {navLinks.map((link) => (
-                <li key={link.label}>
+                <li key={link.href}>
                   <a href={link.href} className="lp-nav-link">
-                    {link.label}
+                    {t(link.labelKey)}
                   </a>
                 </li>
               ))}
             </ul>
           </div>
           <div>
-            <h3 className="text-base font-semibold text-[var(--lp-navy)]">Kontak</h3>
+            <h3 className="text-base font-semibold text-[var(--lp-navy)]">{t("landing.footer.kontak")}</h3>
             <p className="lp-screen-muted mt-4">
               <a href="mailto:halo@aplikasipatroli.id" className="lp-nav-link">
                 halo@aplikasipatroli.id
@@ -651,7 +581,7 @@ export default function LandingPage() {
             </p>
           </div>
           <div>
-            <h3 className="text-base font-semibold text-[var(--lp-navy)]">Alamat</h3>
+            <h3 className="text-base font-semibold text-[var(--lp-navy)]">{t("landing.footer.alamat")}</h3>
             <p className="lp-screen-muted mt-4">
               Jalan Jenderal Sudirman No. 28, Jakarta Pusat, DKI Jakarta 10220
             </p>
@@ -659,13 +589,13 @@ export default function LandingPage() {
         </div>
         <div id="privasi" className="border-t border-[var(--lp-line)]">
           <div className="lp-container flex flex-col gap-3 py-6 text-sm text-[var(--lp-ink-soft)] md:flex-row md:items-center md:justify-between">
-            <p>© 2026 Cakra Guard. Seluruh hak dilindungi.</p>
+            <p>{t("landing.footer.hakCipta")}</p>
             <div className="flex flex-wrap gap-5">
               <a href="#privasi" className="lp-nav-link">
-                Kebijakan privasi
+                {t("landing.footer.privasi")}
               </a>
               <LandingButton to={dashboardHref} variant="secondary">
-                Masuk
+                {t("landing.nav.masuk")}
               </LandingButton>
             </div>
           </div>
