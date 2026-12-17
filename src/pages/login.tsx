@@ -226,7 +226,11 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const { fingerprint: deviceFingerprint, model: deviceModel } = getDeviceIdentity();
+  const {
+    fingerprint: deviceFingerprint,
+    legacyFingerprint,
+    model: deviceModel,
+  } = getDeviceIdentity();
 
   useEffect(() => {
     // Modul 1.2 & 1.3: sesi yang masih berlaku TIDAK boleh dipaksa login
@@ -327,6 +331,7 @@ export default function LoginPage() {
         body: JSON.stringify({
           password: claimPassword,
           deviceFingerprint,
+          legacyFingerprint,
           deviceModel,
         }),
       });
@@ -347,7 +352,7 @@ export default function LoginPage() {
       await BiometricAuth.authenticate({ reason: t("akun.bioAlasan"), androidTitle: t("akun.bioJudulAndroid"), androidSubtitle: t("akun.bioSubAndroid"), allowDeviceCredential: false, androidConfirmationRequired: true });
       const savedPassword = window.localStorage.getItem("cakra-guard.biometric-secret");
       if (!savedPassword) throw new Error(t("akun.bioDataKosong"));
-      const res = await apiFetch<{ token: string }>("/api/auth/login", { method: "POST", body: JSON.stringify({ identifier: savedIdentifier, password: savedPassword, deviceFingerprint, deviceModel }) });
+      const res = await apiFetch<{ token: string }>("/api/auth/login", { method: "POST", body: JSON.stringify({ identifier: savedIdentifier, password: savedPassword, deviceFingerprint, legacyFingerprint, deviceModel }) });
       await loginWithToken(res.token);
       navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
@@ -359,7 +364,7 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const res = await apiFetch<{ token: string }>("/api/auth/trial-login", { method: "POST", body: JSON.stringify({ email, deviceFingerprint, deviceModel }) });
+      const res = await apiFetch<{ token: string }>("/api/auth/trial-login", { method: "POST", body: JSON.stringify({ email, deviceFingerprint, legacyFingerprint, deviceModel }) });
       await loginWithToken(res.token);
       navigate("/dashboard", { replace: IS_NATIVE_APP });
     } catch (err) {
@@ -381,6 +386,7 @@ export default function LoginPage() {
           identifier,
           password,
           deviceFingerprint,
+          legacyFingerprint,
           deviceModel,
         }),
       });
@@ -419,6 +425,7 @@ export default function LoginPage() {
         body: JSON.stringify({
           email: clean,
           deviceFingerprint,
+          legacyFingerprint,
           deviceModel,
         }),
       });
@@ -451,6 +458,7 @@ export default function LoginPage() {
           email: otpEmail,
           code,
           deviceFingerprint,
+          legacyFingerprint,
           deviceModel,
         }),
       });

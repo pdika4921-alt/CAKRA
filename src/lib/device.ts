@@ -16,8 +16,47 @@ function fnv1a(input: string): string {
 }
 
 export interface DeviceIdentity {
+  /** ID perangkat stabil (acak, dibuat sekali & disimpan). Dipakai untuk device binding. */
   fingerprint: string;
+  /**
+   * Sidik jari gaya lama (hash user agent + layar + dll). Hanya dikirim agar
+   * server bisa memindahkan ikatan lama ke ID stabil tanpa reset admin.
+   */
+  legacyFingerprint: string;
   model: string;
+}
+
+// Masalah versi lama: sidik jari memuat user agent LENGKAP (termasuk versi
+// Chrome/WebView), ukuran layar, bahasa, dll. Setiap kali Chrome / Android
+// System WebView memperbarui diri (kira-kira tiap 4 minggu), sidik jari ikut
+// berubah sehingga petugas ditolak "Perangkat ditolak: akun terikat ...".
+// Sekarang ID perangkat dibuat acak SEKALI lalu disimpan di localStorage,
+// sehingga tetap sama walau browser/WebView diperbarui.
+const DEVICE_ID_KEY = "cakra_device_id_v1";
+
+function randomId(): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  if (c?.randomUUID) return c.randomUUID().replace(/-/g, "");
+  if (c?.getRandomValues) {
+    const b = new Uint8Array(16);
+    c.getRandomValues(b);
+    return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+}
+
+function getStableDeviceId(fallback: string): string {
+  try {
+    const saved = window.localStorage.getItem(DEVICE_ID_KEY);
+    if (saved && /^DEV-[0-9a-f]{16,64}$/.test(saved)) return saved;
+    const id = `DEV-${randomId()}`;
+    window.localStorage.setItem(DEVICE_ID_KEY, id);
+    // Pastikan benar-benar tersimpan; bila penyimpanan diblokir, pakai
+    // sidik jari lama agar tidak membuat ID baru di setiap pemanggilan.
+    return window.localStorage.getItem(DEVICE_ID_KEY) === id ? id : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function getDeviceIdentity(): DeviceIdentity {
@@ -41,9 +80,10 @@ export function getDeviceIdentity(): DeviceIdentity {
     nav.language || "",
   ].join("|");
 
-  const fingerprint = `WEB-${fnv1a(signals)}${fnv1a(
+  const legacyFingerprint = `WEB-${fnv1a(signals)}${fnv1a(
     signals.split("").reverse().join(""),
   )}`;
+  const fingerprint = getStableDeviceId(legacyFingerprint);
 
   // Nama perangkat untuk ditampilkan admin (tetap bisa dibedakan di UI)
   const ua = nav.userAgent;
@@ -62,5 +102,5 @@ export function getDeviceIdentity(): DeviceIdentity {
   else if (/Mac OS X/.test(ua)) os = "macOS";
   else if (/Linux/.test(ua)) os = "Linux";
 
-  return { fingerprint, model: `${browser} di ${os}` };
+  return { fingerprint, legacyFingerprint, model: `${browser} di ${os}` };
 }

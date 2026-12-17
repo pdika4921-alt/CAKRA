@@ -312,6 +312,65 @@ function logAudit(
   );
 }
 
+/**
+ * Device binding (1 akun = 1 perangkat untuk guard/supervisor).
+ *
+ * Klien lama mengirim sidik jari yang memuat versi Chrome/WebView, sehingga
+ * berubah setiap kali browser memperbarui diri dan petugas ditolak. Klien baru
+ * mengirim ID stabil ("DEV-...") plus sidik jari lama (`legacyFingerprint`).
+ * Bila ID stabil belum cocok tetapi sidik jari lama cocok dengan ikatan yang
+ * tersimpan, ikatan dipindahkan ke ID stabil — tanpa perlu reset admin.
+ */
+function cekIkatanPerangkat(opts: {
+  user: AuthUser;
+  fp: string;
+  legacyFp?: unknown;
+  deviceModel: string;
+  osVersion: string;
+}): { ok: true } | { ok: false; error: string } {
+  const { user, fp, deviceModel, osVersion } = opts;
+  const legacyFp =
+    typeof opts.legacyFp === "string" && opts.legacyFp ? opts.legacyFp.slice(0, 120) : null;
+  const activeDevice = db
+    .prepare(
+      `SELECT id, device_fingerprint, device_model FROM user_devices WHERE user_id = ? AND is_active = 1`,
+    )
+    .get(user.id) as
+    | { id: number; device_fingerprint: string; device_model: string }
+    | undefined;
+
+  if (!activeDevice) {
+    db.prepare(
+      `INSERT INTO user_devices (user_id, device_fingerprint, device_model, os_version)
+       VALUES (?, ?, ?, ?)`,
+    ).run(user.id, fp, deviceModel, osVersion);
+    return { ok: true };
+  }
+
+  if (activeDevice.device_fingerprint === fp) {
+    db.prepare(`UPDATE user_devices SET last_seen_at = datetime('now') WHERE id = ?`).run(
+      activeDevice.id,
+    );
+    return { ok: true };
+  }
+
+  if (legacyFp && activeDevice.device_fingerprint === legacyFp) {
+    // Perangkat yang sama, baru pertama kali login dengan klien ber-ID stabil.
+    db.prepare(
+      `UPDATE user_devices SET device_fingerprint = ?, device_model = ?, last_seen_at = datetime('now') WHERE id = ?`,
+    ).run(fp, deviceModel, activeDevice.id);
+    return { ok: true };
+  }
+
+  if (user.role === "guard" || user.role === "supervisor") {
+    return {
+      ok: false,
+      error: `Perangkat ditolak: akun terikat pada perangkat ${activeDevice.device_model}. Hubungi Admin untuk reset device binding.`,
+    };
+  }
+  return { ok: true };
+}
+
 function resolveCompanyScope(req: AuthenticatedRequest): number {
   const user = req.user!;
   if (user.role === "super_admin") {
@@ -887,30 +946,14 @@ async function startServer() {
 
     // Device binding enforcement (1 akun = 1 perangkat untuk role lapangan; admin konsol bisa akses browser)
     const fp = String(deviceFingerprint || "WEB-BROWSER").slice(0, 120);
-    const activeDevice = db
-      .prepare(
-        `SELECT id, device_fingerprint, device_model FROM user_devices WHERE user_id = ? AND is_active = 1`,
-      )
-      .get(user.id) as
-      | { id: number; device_fingerprint: string; device_model: string }
-      | undefined;
-
-    if (activeDevice && activeDevice.device_fingerprint !== fp) {
-      if (user.role === "guard" || user.role === "supervisor") {
-        return res.status(403).json({
-          error: `Perangkat ditolak: akun terikat pada perangkat ${activeDevice.device_model}. Hubungi Admin untuk reset device binding.`,
-        });
-      }
-    } else if (!activeDevice) {
-      db.prepare(
-        `INSERT INTO user_devices (user_id, device_fingerprint, device_model, os_version)
-         VALUES (?, ?, ?, 'Web/Mobile')`,
-      ).run(user.id, fp, String(deviceModel || "Web Browser").slice(0, 100));
-    } else {
-      db.prepare(`UPDATE user_devices SET last_seen_at = datetime('now') WHERE id = ?`).run(
-        activeDevice.id,
-      );
-    }
+    const binding = cekIkatanPerangkat({
+      user,
+      fp,
+      legacyFp: req.body?.legacyFingerprint,
+      deviceModel: String(deviceModel || "Web Browser").slice(0, 100),
+      osVersion: "Web/Mobile",
+    });
+    if (!binding.ok) return res.status(403).json({ error: binding.error });
 
     // Modul 1.2: login password sebelumnya hanya menerbitkan access token 12
     // jam tanpa refresh token, sehingga pengguna web/APK yang login dengan
@@ -1159,30 +1202,14 @@ async function startServer() {
     // Device binding mengikuti aturan login password.
     const fp = String(req.body?.deviceFingerprint || "MOBILE-APP").slice(0, 120);
     const deviceModel = String(req.body?.deviceModel || "Aplikasi Mobile").slice(0, 100);
-    const activeDevice = db
-      .prepare(
-        `SELECT id, device_fingerprint, device_model FROM user_devices
-          WHERE user_id = ? AND is_active = 1`,
-      )
-      .get(user.id) as
-      | { id: number; device_fingerprint: string; device_model: string }
-      | undefined;
-    if (activeDevice && activeDevice.device_fingerprint !== fp) {
-      if (user.role === "guard" || user.role === "supervisor") {
-        return res.status(403).json({
-          error: `Perangkat ditolak: akun terikat pada perangkat ${activeDevice.device_model}. Hubungi Admin untuk reset device binding.`,
-        });
-      }
-    } else if (!activeDevice) {
-      db.prepare(
-        `INSERT INTO user_devices (user_id, device_fingerprint, device_model, os_version)
-         VALUES (?, ?, ?, 'Android')`,
-      ).run(user.id, fp, deviceModel);
-    } else {
-      db.prepare(
-        `UPDATE user_devices SET last_seen_at = datetime('now') WHERE id = ?`,
-      ).run(activeDevice.id);
-    }
+    const binding = cekIkatanPerangkat({
+      user,
+      fp,
+      legacyFp: req.body?.legacyFingerprint,
+      deviceModel,
+      osVersion: "Android",
+    });
+    if (!binding.ok) return res.status(403).json({ error: binding.error });
 
     // Umur sesi & refresh token diambil dari Pengaturan (per PT), bukan angka
     // tetap di kode. Refresh token generasi pertama ikut diterbitkan di sini.
@@ -7096,11 +7123,24 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
     requireAuth,
     requirePermission("users.manage"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req);
       const userId = Number(req.params.id);
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: "ID pengguna tidak valid." });
+      }
+      // Admin PT hanya boleh mereset perangkat pengguna di PT-nya sendiri;
+      // super admin boleh lintas PT.
+      const target = db
+        .prepare(`SELECT id, company_id FROM users WHERE id = ?`)
+        .get(userId) as { id: number; company_id: number } | undefined;
+      if (
+        !target ||
+        (req.user!.role !== "super_admin" && target.company_id !== req.user!.company_id)
+      ) {
+        return res.status(404).json({ error: "Pengguna tidak ditemukan." });
+      }
       db.prepare(`UPDATE user_devices SET is_active = 0 WHERE user_id = ?`).run(userId);
       logAudit(
-        companyId,
+        target.company_id,
         req.user,
         "DEVICE_BINDING_RESET",
         "user",
