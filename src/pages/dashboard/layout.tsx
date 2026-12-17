@@ -23,6 +23,7 @@ import { dengarkanSosDariNotifikasi } from "@/lib/layanan-tugas";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
 import { pasangPendaftaranUlangPush } from "@/lib/push";
 import { SosHoldButton } from "@/components/sos/SosHoldButton";
+import { MenuMelayang } from "@/components/android/menu-melayang";
 import { sendSosLocationUpdate } from "@/lib/sos";
 import {
   unlockApprovalAudio,
@@ -208,72 +209,12 @@ export default function DashboardLayout() {
         location.pathname === "/dashboard/subscription"));
   const kontenPenuhKeTepi = isDashboardPage || isSosMapPage || isChatPage;
 
-  /**
-   * Tinggi nyata bilah menu bawah, diukur saat berjalan.
-   *
-   * Kartu "Personel Hari Ini" di halaman peta sebelumnya dipasang dengan angka
-   * tetap (88px, lalu 96px) yang ditebak dari min-height bilah. Dua-duanya
-   * meleset karena tinggi nyata bilah bergantung pada ukuran ikon, label, dan
-   * inset sistem perangkat. Diukur begini, kartu selalu berada di atas bilah
-   * berapa pun tingginya.
+  /*
+   * Menu bawah APK kini berupa satu tombol melayang (MenuMelayang), bukan bilah.
+   * --tabbar-atas & --lp-android-tabbar-space (ruang bawah yang dulu disisakan
+   * untuk bilah) ditetapkan kecil di android-dashboard.css, sehingga tidak
+   * perlu lagi diukur saat berjalan.
    */
-  const tabbarRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!IS_ANDROID_BUILD) return;
-
-    /*
-     * Batas waras. Bilah menu bawah tidak pernah setinggi separuh layar; nilai
-     * sebesar itu artinya bilah BELUM terpasang position: fixed saat diukur —
-     * ia masih mengalir di bawah isi halaman, sehingga rect.top terbaca di
-     * tengah layar dan "jarak dari dasar" jadi ratusan piksel.
-     *
-     * Ini bukan kemungkinan teoretis: pada 14 Des 2026 layar Absensi mengukur
-     * --tabbar-atas ~617px (seharusnya ~135px), dan semua yang bergantung
-     * padanya ikut salah — bilah tombol kamera melayang di tengah daftar shift,
-     * dan padding bawah halaman membengkak ratusan piksel. ResizeObserver tidak
-     * menolong karena ia hanya terpicu bila UKURAN bilah berubah, sedangkan
-     * yang berubah adalah POSISI-nya.
-     */
-    const BATAS_WARAS = 0.4;
-
-    const ukur = () => {
-      const el = tabbarRef.current;
-      if (!el) return;
-      const kotak = el.getBoundingClientRect();
-      const dariBawah = Math.max(0, Math.round(window.innerHeight - kotak.top));
-      if (dariBawah > window.innerHeight * BATAS_WARAS) return;
-      document.documentElement.style.setProperty("--tabbar-atas", `${dariBawah}px`);
-    };
-
-    /*
-     * Diukur ulang beberapa bingkai setelah pasang. Pengukuran pertama bisa
-     * jatuh sebelum tata letak benar-benar selesai (kelas .lp-android-dashboard
-     * baru dipasang, font belum termuat, isi halaman masih memuat), dan nilai
-     * yang telanjur salah tidak pernah diperbaiki sendiri.
-     */
-    let bingkai = 0;
-    let idFrame = 0;
-    const ukurBerulang = () => {
-      ukur();
-      if (++bingkai < 6) idFrame = requestAnimationFrame(ukurBerulang);
-    };
-    ukurBerulang();
-
-    const amati = new ResizeObserver(ukur);
-    if (tabbarRef.current) amati.observe(tabbarRef.current);
-    window.addEventListener("resize", ukur);
-    window.addEventListener("orientationchange", ukur);
-    /* Posisi bilah bisa bergeser saat halaman digulir di WebView yang
-       menyembunyikan bilah alamat; ukur ulang tanpa memblokir guliran. */
-    window.addEventListener("scroll", ukur, { passive: true });
-    return () => {
-      cancelAnimationFrame(idFrame);
-      amati.disconnect();
-      window.removeEventListener("resize", ukur);
-      window.removeEventListener("orientationchange", ukur);
-      window.removeEventListener("scroll", ukur);
-    };
-  }, [location.pathname]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sosRespondLoading, setSosRespondLoading] = useState(false);
   const [sosRespondError, setSosRespondError] = useState<string | null>(null);
@@ -1060,15 +1001,11 @@ export default function DashboardLayout() {
         </main>
 
         {IS_ANDROID_BUILD && !subscriptionLocked ? (
-          <nav
-            ref={tabbarRef}
-            className={`lp-android-tabbar ${isLightTabBackground ? "lp-android-tabbar--light" : ""} ${
-              location.pathname === "/dashboard" ? "lp-android-tabbar--map" : ""
-            }`}
-            aria-label={t("akun.navigasiUtama")}
-          >
-            {ANDROID_TABS.filter((tab) => tab.to !== "/dashboard/chat" || can("chat.use")).map((tab) => {
-              const Icon = tab.icon;
+          <MenuMelayang
+            ariaLabel={t("akun.navigasiUtama")}
+            labelBuka={t("tab.bukaMenu")}
+            labelTutup={t("tab.tutupMenu")}
+            items={ANDROID_TABS.filter((tab) => tab.to !== "/dashboard/chat" || can("chat.use")).map((tab) => {
               const berandaSubpages = [
                 "beranda",
                 "attendance",
@@ -1092,34 +1029,21 @@ export default function DashboardLayout() {
                         location.pathname.startsWith(`/dashboard/${page}`),
                       )
                     : location.pathname === tab.to;
-              return (
-                <Link
-                  key={tab.to}
-                  to={tab.to}
-                  aria-current={active ? "page" : undefined}
-                  aria-label={t(tab.kunci as KunciTeks)}
-                  className={`lp-android-tab ${active ? "lp-android-tab--active" : ""}`}
-                >
-                  <span className="lp-android-tab-circle" aria-hidden="true">
-                    {tab.image ? (
-                      <img className="lp-android-tab-img" src={tab.image} alt="" />
-                    ) : (
-                      <Icon aria-hidden="true" />
-                    )}
-                  </span>
-                  <span className="lp-android-tab-label">{t(tab.kunci as KunciTeks)}</span>
-                  {tab.to === "/dashboard/beranda" && approvalQuery.summary.total > 0 ? (
-                    <span
-                      className="lp-android-tab-badge"
-                      aria-label={t("header.approvalMenunggu", { jumlah: approvalQuery.summary.total })}
-                    >
-                      {approvalQuery.summary.total}
-                    </span>
-                  ) : null}
-                </Link>
-              );
+              const badge =
+                tab.to === "/dashboard/beranda" ? approvalQuery.summary.total : 0;
+              return {
+                to: tab.to,
+                label: t(tab.kunci as KunciTeks),
+                icon: tab.icon,
+                image: tab.image,
+                active,
+                badge,
+                badgeLabel: badge
+                  ? t("header.approvalMenunggu", { jumlah: badge })
+                  : undefined,
+              };
             })}
-          </nav>
+          />
         ) : null}
       </div>
     </div>

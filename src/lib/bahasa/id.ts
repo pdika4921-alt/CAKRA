@@ -44,6 +44,8 @@ export const id = {
   "tab.beranda": "Beranda",
   "tab.chat": "Chat",
   "tab.profil": "Profil",
+  "tab.bukaMenu": "Buka menu",
+  "tab.tutupMenu": "Tutup menu",
 
   // Login
   "login.selamatDatang": "Selamat datang kembali.",

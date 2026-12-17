@@ -3459,3 +3459,155 @@ body[data-sos-sheet="open"] .lp-android-tabbar {
   cursor: not-allowed;
 }
 
+
+/* ============================================================
+   MENU MELAYANG (gaya AssistiveTouch) — pengganti bilah navigasi
+   bawah. Komponen: src/components/android/menu-melayang.tsx.
+   Bilah bawah sudah tidak ada, jadi ruang bawah yang dulu disisakan
+   untuknya cukup sebesar inset sistem + sedikit jarak.
+   ============================================================ */
+:root {
+  --tabbar-atas: calc(12px + env(safe-area-inset-bottom, 0px));
+  --lp-android-tabbar-space: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+.lp-menu-melayang {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  width: 56px;
+  height: 56px;
+  transition: transform .28s cubic-bezier(.2, .9, .3, 1.2), opacity .3s ease;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.lp-menu-melayang--digeser { transition: none; }
+.lp-menu-melayang--pudar { opacity: .5; }
+
+.lp-menu-melayang-tombol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, .72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28), inset 0 0 0 1.5px rgba(255, 255, 255, .22);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.lp-menu-melayang--digeser .lp-menu-melayang-tombol { cursor: grabbing; transform: scale(1.06); }
+.lp-menu-melayang-tombol:active { transform: scale(.94); }
+.lp-menu-melayang-tombol:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; }
+
+/* Lingkaran dalam khas AssistiveTouch */
+.lp-menu-melayang-cincin {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .9);
+  color: #111827;
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, .22);
+  transition: transform .2s ease;
+}
+.lp-menu-melayang-cincin svg { width: 20px; height: 20px; }
+.lp-menu-melayang-tombol--terbuka .lp-menu-melayang-cincin { transform: rotate(90deg); }
+
+.lp-menu-melayang-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.lp-menu-melayang-panel {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(2, 76px);
+  gap: 8px;
+  padding: 12px;
+  border-radius: 22px;
+  background: rgba(17, 24, 39, .82);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .12);
+  animation: lp-menu-melayang-muncul .18s ease-out;
+}
+.lp-menu-melayang-panel--kanan { right: 0; }
+.lp-menu-melayang-panel--kiri { left: 0; }
+.lp-menu-melayang-panel--atas { bottom: calc(100% + 10px); transform-origin: bottom center; }
+.lp-menu-melayang-panel--bawah { top: calc(100% + 10px); transform-origin: top center; }
+
+@keyframes lp-menu-melayang-muncul {
+  from { opacity: 0; transform: scale(.85); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.lp-menu-melayang-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  border-radius: 16px;
+  color: #f9fafb;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.lp-menu-melayang-item:active { background: rgba(255, 255, 255, .12); }
+.lp-menu-melayang-item--aktif { background: rgba(96, 165, 250, .22); }
+
+.lp-menu-melayang-ikon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .14);
+}
+.lp-menu-melayang-ikon img { width: 30px; height: 30px; object-fit: contain; }
+.lp-menu-melayang-ikon svg { width: 22px; height: 22px; color: #fff; }
+.lp-menu-melayang-item--aktif .lp-menu-melayang-ikon { background: #2f6bf0; }
+
+.lp-menu-melayang-label {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+
+/* Sembunyikan menu melayang di keadaan yang dulu menyembunyikan bilah bawah. */
+body[data-open-overlays] .lp-menu-melayang {
+  opacity: 0;
+  pointer-events: none;
+}
+body[data-face-camera="open"] .lp-menu-melayang,
+body[data-sos-sheet="open"] .lp-menu-melayang {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-menu-melayang,
+  .lp-menu-melayang-cincin,
+  .lp-menu-melayang-panel { transition: none; animation: none; }
+}

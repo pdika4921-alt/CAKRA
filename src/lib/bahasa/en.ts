@@ -42,6 +42,8 @@ export const en: Record<KunciTeks, string> = {
   "tab.beranda": "Home",
   "tab.chat": "Chat",
   "tab.profil": "Profile",
+  "tab.bukaMenu": "Open menu",
+  "tab.tutupMenu": "Close menu",
 
   // Login
   "login.selamatDatang": "Welcome back.",

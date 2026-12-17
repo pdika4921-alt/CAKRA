@@ -148,30 +148,31 @@ cek("halaman absensi menyediakan ruang bawah untuk bilah",
   /lp-attendance-shell \{[\s\S]{0,160}padding-bottom: 86px;/.test(gaya));
 
 /*
- * Modul 7 — akar masalahnya: --tabbar-atas bisa terukur ngawur.
- *
- * ResizeObserver hanya terpicu bila UKURAN menu bawah berubah, padahal yang
- * berubah adalah POSISI-nya (dari mengalir menjadi position: fixed). Nilai
- * salah yang telanjur tersimpan tidak pernah diperbaiki sendiri, dan SEMUA
- * yang memakainya ikut melenceng: padding bawah halaman, lembar peta, dan
- * dulu bilah kamera ini.
+ * Modul 7 — menu bawah APK kini satu tombol melayang (gaya AssistiveTouch),
+ * bukan bilah. --tabbar-atas tidak lagi diukur saat berjalan (pengukuran itu
+ * dulu bisa ngawur ~617px); nilainya ditetapkan statis di CSS sehingga
+ * padding bawah halaman, lembar peta, dan bilah kamera tidak bisa melenceng.
  */
-console.log("--- Modul 7: pengukuran menu bawah tidak boleh ngawur ---");
+console.log("--- Modul 7: menu melayang menggantikan bilah bawah ---");
 const tataLetak = readFileSync(join("src", "pages", "dashboard", "layout.tsx"), "utf8");
-cek("ada batas waras untuk nilai hasil ukur",
-  /const BATAS_WARAS = 0\.4;/.test(tataLetak));
-cek("nilai di luar batas ditolak, bukan dipakai",
-  /if \(dariBawah > window\.innerHeight \* BATAS_WARAS\) return;/.test(tataLetak));
-cek("diukur ulang beberapa bingkai setelah pasang",
-  /requestAnimationFrame\(ukurBerulang\)/.test(tataLetak) && /bingkai < 6/.test(tataLetak));
-cek("ikut mengukur ulang saat orientasi berubah",
-  /orientationchange", ukur/.test(tataLetak));
-cek("guliran tidak diblokir saat ukur ulang",
-  /"scroll", ukur, \{ passive: true \}/.test(tataLetak));
-cek("semua pendengar dilepas saat pindah halaman",
-  /cancelAnimationFrame\(idFrame\)/.test(tataLetak) &&
-    /removeEventListener\("orientationchange", ukur\)/.test(tataLetak) &&
-    /removeEventListener\("scroll", ukur\)/.test(tataLetak));
+const menuMelayang = readFileSync(join("src", "components", "android", "menu-melayang.tsx"), "utf8");
+const gayaAndroid = readFileSync(join("src", "android-dashboard.css"), "utf8");
+cek("layout memakai MenuMelayang, bukan bilah lp-android-tabbar",
+  /<MenuMelayang/.test(tataLetak) && !/className=\{`lp-android-tabbar/.test(tataLetak));
+cek("--tabbar-atas tidak lagi diukur/ditulis saat berjalan",
+  !/setProperty\("--tabbar-atas"/.test(tataLetak));
+cek("--tabbar-atas & ruang bawah ditetapkan statis di CSS",
+  /--tabbar-atas: calc\(12px \+ env\(safe-area-inset-bottom/.test(gayaAndroid) &&
+    /--lp-android-tabbar-space: calc\(16px \+ env\(safe-area-inset-bottom/.test(gayaAndroid));
+cek("tombol bisa digeser & posisi diingat",
+  /onPointerMove=\{gerak\}/.test(menuMelayang) && /localStorage\.setItem\(KUNCI_POSISI/.test(menuMelayang));
+cek("tombol menempel ke tepi kiri/kanan saat dilepas",
+  /"kiri" : "kanan"/.test(menuMelayang) && /sisiKeX\(sisi\)/.test(menuMelayang));
+cek("menu melayang ikut disembunyikan saat kamera Face ID / SOS terbuka",
+  /body\[data-face-camera="open"\] \.lp-menu-melayang/.test(gayaAndroid) &&
+    /body\[data-sos-sheet="open"\] \.lp-menu-melayang/.test(gayaAndroid));
+cek("menu melayang disembunyikan saat dialog terbuka",
+  /body\[data-open-overlays\] \.lp-menu-melayang \{[\s\S]{0,80}pointer-events: none;/.test(gayaAndroid));
 
 console.log(gagal === 0 ? "\nSEMUA UJI KAMERA ABSEN LULUS" : `\n${gagal} UJI GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);
