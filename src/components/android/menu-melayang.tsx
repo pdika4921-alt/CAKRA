@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent } from "react";
+import React, { useCallback, useEffect, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent } from "react";
 import { Link } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 
@@ -35,6 +35,11 @@ const TEPI = 8; // jarak dari tepi layar (px)
 const AMBANG_GESER = 6; // gerakan < ini dianggap ketukan
 const KUNCI_POSISI = "cakra-menu-melayang-posisi-v1";
 const JEDA_PUDAR_MS = 3000;
+const JARI = 112; // jari-jari busur tempat ikon menu (px)
+const ITEM = 52; // diameter gelembung ikon (px)
+const SETENGAH_BUSUR = 78; // busur bawaan: -78°..+78° dari arah tengah layar
+const JARI_MAKS = 176; // jari-jari terbesar saat busur harus diperlebar
+const JARAK_MIN = 74; // jarak minimum antar-pusat ikon (px), termasuk label
 
 type Sisi = "kiri" | "kanan";
 interface Posisi {
@@ -205,34 +210,87 @@ export function MenuMelayang({ items, ariaLabel, labelBuka, labelTutup }: Props)
     setXy({ x: sisiKeX(posisi.sisi), y: rasioKeY(posisi.rasioY) });
   };
 
-  // Panel dibuka ke arah tengah layar, dan ke atas bila tombol di separuh bawah.
-  const keAtas = xy.y > window.innerHeight / 2;
+  // Menu melingkar: ikon disusun pada busur setengah lingkaran yang menghadap
+  // ke tengah layar. Bila tombol dekat tepi atas/bawah, busur digeser supaya
+  // semua ikon tetap di dalam layar.
   const sisiSekarang: Sisi = xy.x + UKURAN / 2 < window.innerWidth / 2 ? "kiri" : "kanan";
+  const arah = sisiSekarang === "kanan" ? -1 : 1;
+  const pusatY = xy.y + UKURAN / 2;
+  const atasAman =
+    (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--app-safe-top")) || 0) + 8;
+  const ruangAtas = pusatY - atasAman - ITEM / 2;
+  const ruangBawah = window.innerHeight - 8 - ITEM / 2 - 16 /* label */ - pusatY;
+  const derajat = (r: number) => (r * 180) / Math.PI;
+  const jumlah = items.length;
+  const batasSudut = (r: number) => ({
+    bawah: -Math.min(90, derajat(Math.asin(Math.min(1, Math.max(0, ruangAtas / r))))),
+    atas: Math.min(90, derajat(Math.asin(Math.min(1, Math.max(0, ruangBawah / r))))),
+  });
+  // Dekat tepi atas/bawah busur menyempit dan ikon berdesakan. Perbesar
+  // jari-jari sampai jarak antar-ikon (tali busur) minimal JARAK_MIN.
+  let jari = JARI;
+  for (; jari < JARI_MAKS; jari += 8) {
+    const { bawah, atas } = batasSudut(jari);
+    const bentang = Math.min(atas - bawah, SETENGAH_BUSUR * 2);
+    const langkah = jumlah > 1 ? (bentang / (jumlah - 1)) * (Math.PI / 180) : Math.PI;
+    if (2 * jari * Math.sin(langkah / 2) >= JARAK_MIN) break;
+  }
+  const { bawah: batasBawahSudut, atas: batasAtasSudut } = batasSudut(jari);
+  let sudutAwal = -SETENGAH_BUSUR;
+  let sudutAkhir = SETENGAH_BUSUR;
+  if (sudutAwal < batasBawahSudut) {
+    sudutAkhir = Math.min(batasAtasSudut, sudutAkhir + (batasBawahSudut - sudutAwal));
+    sudutAwal = batasBawahSudut;
+  }
+  if (sudutAkhir > batasAtasSudut) {
+    sudutAwal = Math.max(batasBawahSudut, sudutAwal - (sudutAkhir - batasAtasSudut));
+    sudutAkhir = batasAtasSudut;
+  }
+  const posisiItem = (i: number, n: number) => {
+    const t = n <= 1 ? 0.5 : i / (n - 1);
+    const sudut = ((sudutAwal + (sudutAkhir - sudutAwal) * t) * Math.PI) / 180;
+    return {
+      dx: Math.round(arah * jari * Math.cos(sudut)),
+      dy: Math.round(jari * Math.sin(sudut)),
+    };
+  };
 
   return (
     <div
       ref={akar}
       className={`lp-menu-melayang ${pudar && !terbuka ? "lp-menu-melayang--pudar" : ""} ${
         digeser ? "lp-menu-melayang--digeser" : ""
-      }`}
+      } ${terbuka ? "lp-menu-melayang--terbuka" : ""}`}
       style={{ transform: `translate3d(${xy.x}px, ${xy.y}px, 0)` }}
     >
       {terbuka ? (
         <nav
           id="lp-menu-melayang-panel"
-          className={`lp-menu-melayang-panel lp-menu-melayang-panel--${sisiSekarang} ${
-            keAtas ? "lp-menu-melayang-panel--atas" : "lp-menu-melayang-panel--bawah"
-          }`}
+          className="lp-menu-melayang-lingkar"
           aria-label={ariaLabel}
+          style={{ "--jari-piringan": `${jari + 48}px` } as React.CSSProperties}
         >
-          {items.map((item) => {
+          <span
+            className="lp-menu-melayang-piringan"
+            aria-hidden="true"
+            onClick={() => setTerbuka(false)}
+          />
+          {items.map((item, i) => {
             const Icon = item.icon;
+            const { dx, dy } = posisiItem(i, items.length);
             return (
               <Link
                 key={item.to}
                 to={item.to}
                 aria-current={item.active ? "page" : undefined}
                 className={`lp-menu-melayang-item ${item.active ? "lp-menu-melayang-item--aktif" : ""}`}
+                style={
+                  {
+                    "--dx": `${dx}px`,
+                    "--dy": `${dy}px`,
+                    animationDelay: `${i * 30}ms`,
+                  } as React.CSSProperties
+                }
                 onClick={() => setTerbuka(false)}
               >
                 <span className="lp-menu-melayang-ikon" aria-hidden="true">

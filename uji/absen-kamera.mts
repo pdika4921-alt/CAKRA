@@ -171,6 +171,12 @@ cek("tombol menempel ke tepi kiri/kanan saat dilepas",
 cek("menu melayang ikut disembunyikan saat kamera Face ID / SOS terbuka",
   /body\[data-face-camera="open"\] \.lp-menu-melayang/.test(gayaAndroid) &&
     /body\[data-sos-sheet="open"\] \.lp-menu-melayang/.test(gayaAndroid));
+cek("menu berbentuk lingkaran: ikon disusun pada busur (cos/sin), bukan panel kotak",
+  /Math\.cos\(sudut\)/.test(menuMelayang) && /Math\.sin\(sudut\)/.test(menuMelayang) &&
+    /lp-menu-melayang-piringan \{[\s\S]{0,400}border-radius: 999px/.test(gayaAndroid) &&
+    !/lp-menu-melayang-panel \{/.test(gayaAndroid));
+cek("busur diperlebar dekat tepi layar agar ikon tidak bertumpuk",
+  /JARAK_MIN/.test(menuMelayang) && /jari < JARI_MAKS/.test(menuMelayang));
 cek("menu melayang disembunyikan saat dialog terbuka",
   /body\[data-open-overlays\] \.lp-menu-melayang \{[\s\S]{0,80}pointer-events: none;/.test(gayaAndroid));
 
