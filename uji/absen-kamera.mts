@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bolehBukaKameraOtomatis, type KeadaanKameraAbsen } from "../src/lib/absen-kamera.ts";
 
@@ -173,8 +173,12 @@ cek("menu melayang ikut disembunyikan saat kamera Face ID / SOS terbuka",
     /body\[data-sos-sheet="open"\] \.lp-menu-melayang/.test(gayaAndroid));
 cek("menu berbentuk lingkaran: ikon disusun pada busur (cos/sin), bukan panel kotak",
   /Math\.cos\(sudut\)/.test(menuMelayang) && /Math\.sin\(sudut\)/.test(menuMelayang) &&
-    /lp-menu-melayang-piringan \{[\s\S]{0,400}border-radius: 999px/.test(gayaAndroid) &&
     !/lp-menu-melayang-panel \{/.test(gayaAndroid));
+cek("ikon menu melayang tanpa latar hitam (piringan dihapus)",
+  !/lp-menu-melayang-piringan/.test(menuMelayang) && !/lp-menu-melayang-piringan/.test(gayaAndroid));
+cek("tombol memakai gambar tombol merah",
+  /tombol_menu_melayang\.png/.test(menuMelayang) &&
+    existsSync(join("public", "gambar", "ICONMENU", "tombol_menu_melayang.png")));
 cek("busur diperlebar dekat tepi layar agar ikon tidak bertumpuk",
   /JARAK_MIN/.test(menuMelayang) && /jari < JARI_MAKS/.test(menuMelayang));
 cek("menu melayang disembunyikan saat dialog terbuka",

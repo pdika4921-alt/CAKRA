@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, type ComponentType, type PointerEvent as RPointerEvent } from "react";
 import { Link } from "react-router-dom";
-import { Menu, X } from "lucide-react";
+import { X } from "lucide-react";
 
 /**
  * Menu melayang APK (gaya AssistiveTouch) — pengganti bilah navigasi bawah.
@@ -35,6 +35,7 @@ const TEPI = 8; // jarak dari tepi layar (px)
 const AMBANG_GESER = 6; // gerakan < ini dianggap ketukan
 const KUNCI_POSISI = "cakra-menu-melayang-posisi-v1";
 const JEDA_PUDAR_MS = 3000;
+const GAMBAR_TOMBOL = "/gambar/ICONMENU/tombol_menu_melayang.png";
 const JARI = 112; // jari-jari busur tempat ikon menu (px)
 const ITEM = 52; // diameter gelembung ikon (px)
 const SETENGAH_BUSUR = 78; // busur bawaan: -78°..+78° dari arah tengah layar
@@ -268,13 +269,7 @@ export function MenuMelayang({ items, ariaLabel, labelBuka, labelTutup }: Props)
           id="lp-menu-melayang-panel"
           className="lp-menu-melayang-lingkar"
           aria-label={ariaLabel}
-          style={{ "--jari-piringan": `${jari + 48}px` } as React.CSSProperties}
         >
-          <span
-            className="lp-menu-melayang-piringan"
-            aria-hidden="true"
-            onClick={() => setTerbuka(false)}
-          />
           {items.map((item, i) => {
             const Icon = item.icon;
             const { dx, dy } = posisiItem(i, items.length);
@@ -325,9 +320,12 @@ export function MenuMelayang({ items, ariaLabel, labelBuka, labelTutup }: Props)
           }
         }}
       >
-        <span className="lp-menu-melayang-cincin" aria-hidden="true">
-          {terbuka ? <X /> : <Menu />}
-        </span>
+        <img className="lp-menu-melayang-gambar" src={GAMBAR_TOMBOL} alt="" draggable={false} aria-hidden="true" />
+        {terbuka ? (
+          <span className="lp-menu-melayang-tutup" aria-hidden="true">
+            <X />
+          </span>
+        ) : null}
         {!terbuka && totalBadge > 0 ? (
           <span className="lp-menu-melayang-badge lp-menu-melayang-badge--tombol" aria-hidden="true">
             {totalBadge > 99 ? "99+" : totalBadge}
