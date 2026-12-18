@@ -3569,6 +3569,17 @@ body[data-sos-sheet="open"] .lp-android-tabbar {
   animation: lp-menu-melayang-letup .26s cubic-bezier(.2, .9, .3, 1.3) both;
 }
 
+/*
+ * Aturan umum `.lp-android-dashboard a:active { animation: lp-click-pulse }`
+ * menganimasikan `transform: scale()` sehingga menimpa translate posisi ikon:
+ * saat diketuk ikon melompat ke pusat tombol dan klik jatuh ke elemen di
+ * bawahnya (menu "Peta" tidak merespons). Pertahankan animasi item sendiri
+ * (nilai identik = tidak diulang); umpan balik tekan cukup pada gelembung ikon.
+ */
+.lp-menu-melayang .lp-menu-melayang-item:active {
+  animation: lp-menu-melayang-letup .26s cubic-bezier(.2, .9, .3, 1.3) both;
+}
+
 @keyframes lp-menu-melayang-letup {
   from { opacity: 0; transform: translate(0, 0) scale(.3); }
   to { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1); }
@@ -3620,5 +3631,6 @@ body[data-sos-sheet="open"] .lp-menu-melayang {
 @media (prefers-reduced-motion: reduce) {
   .lp-menu-melayang,
   .lp-menu-melayang-tombol,
-  .lp-menu-melayang-item { transition: none; animation: none; }
+  .lp-menu-melayang-item,
+  .lp-menu-melayang .lp-menu-melayang-item:active { transition: none; animation: none; }
 }

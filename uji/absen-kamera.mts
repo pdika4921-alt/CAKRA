@@ -183,6 +183,10 @@ cek("busur diperlebar dekat tepi layar agar ikon tidak bertumpuk",
   /JARAK_MIN/.test(menuMelayang) && /jari < JARI_MAKS/.test(menuMelayang));
 cek("menu melayang disembunyikan saat dialog terbuka",
   /body\[data-open-overlays\] \.lp-menu-melayang \{[\s\S]{0,80}pointer-events: none;/.test(gayaAndroid));
+// Regresi "Peta tidak merespons": denyut klik global (`a:active` → animasi
+// transform scale) menimpa translate posisi ikon sehingga ketukan meleset.
+cek("ikon menu melayang tidak tergeser animasi tekan global (:active)",
+  /\.lp-menu-melayang \.lp-menu-melayang-item:active \{\s*animation: lp-menu-melayang-letup/.test(gayaAndroid));
 
 console.log(gagal === 0 ? "\nSEMUA UJI KAMERA ABSEN LULUS" : `\n${gagal} UJI GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);
