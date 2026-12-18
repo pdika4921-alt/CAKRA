@@ -1238,6 +1238,8 @@ export function initDatabase() {
   ensureColumn("companies", "hrd_signature_url", "TEXT");
   /* Tanggal mulai bekerja tampil di kepala slip. */
   ensureColumn("users", "join_date", "TEXT");
+  /* Foto profil pilihan pengguna sendiri (Profil -> Ganti foto). */
+  ensureColumn("users", "profile_photo_url", "TEXT");
   /* Snapshot periode: nilai ikut terkunci saat finalisasi. */
   ensureColumn("payroll_periode", "cutoff_mulai", "TEXT");
   ensureColumn("payroll_periode", "cutoff_selesai", "TEXT");

@@ -290,30 +290,45 @@ html.is-apk body .lp-team-activity,
 html.is-apk body .lp-ta-page {
   background: transparent !important;
 }
-/* Login: teks yang langsung di atas gambar latar dibuat putih supaya tidak
-   menyaru dengan warna merah/coral pada gambar. Teks di dalam kotak isian
-   dan tombol tidak diubah. */
-html.is-apk body .lp-login-form-wrap > h1,
+/* Login: teks yang langsung di atas gambar latar. Latar sekarang kain PUTIH
+   (latar_bg1.jpg), jadi teks dibuat GELAP — dulu putih untuk latar merah dan
+   akhirnya menyaru dengan latar. Bayangan putih tipis menjaga keterbacaan di
+   lipatan kain yang agak abu-abu. Teks di dalam kotak isian/tombol tidak diubah. */
+html.is-apk body .lp-login-form-wrap > h1 {
+  color: #7f1d1d !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 12px rgba(255, 255, 255, 0.85);
+}
 html.is-apk body .lp-login-sub,
 html.is-apk body .lp-login-label,
+html.is-apk body .lp-login-join,
+html.is-apk body .lp-otp-sub,
+html.is-apk body .lp-otp-hint,
+html.is-apk body .lp-otp-meta {
+  color: #2b1d1d !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 10px rgba(255, 255, 255, 0.8);
+}
 html.is-apk body .lp-login-links,
 html.is-apk body .lp-login-links a,
 html.is-apk body .lp-login-links span,
 html.is-apk body .lp-login-links button,
 html.is-apk body .lp-login-forgot,
 html.is-apk body .lp-login-register-link,
-html.is-apk body .lp-login-status,
-html.is-apk body .lp-login-status span,
-html.is-apk body .lp-login-join,
-html.is-apk body .lp-login-footer,
-html.is-apk body .lp-login-footer a,
-html.is-apk body .lp-otp-sub,
-html.is-apk body .lp-otp-hint,
-html.is-apk body .lp-otp-meta,
 html.is-apk body .lp-otp-back {
-  color: #ffffff !important;
-  text-decoration-color: rgba(255, 255, 255, 0.8) !important;
-  text-shadow: 0 1px 3px rgba(60, 0, 0, 0.55);
+  color: #8b0000 !important;
+  font-weight: 700;
+  text-decoration-color: rgba(139, 0, 0, 0.55) !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 10px rgba(255, 255, 255, 0.8);
+}
+html.is-apk body .lp-login-status,
+html.is-apk body .lp-login-status span {
+  color: #166534 !important;
+  font-weight: 700;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 10px rgba(255, 255, 255, 0.8);
+}
+html.is-apk body .lp-login-footer,
+html.is-apk body .lp-login-footer a {
+  color: #4a3a3a !important;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 /* ============================================================
@@ -420,4 +435,113 @@ html.is-apk body .lp-login-header-inner {
 html.is-apk body .lp-bahasa-login {
   margin-left: 0;
   margin-right: auto;
+}
+
+/* ============================================================
+   LAYAR MASUK APK — PAS SATU LAYAR (tanpa gulir)
+   body[data-login-pas] dipasang login.tsx HANYA pada mode masuk; formulir
+   panjang (Daftar Baru, Daftar Perusahaan) tetap bisa digulir.
+   - Jarak status bar sudah ditanggung .lp-login-compact (padding-top
+     --app-safe-top), jadi header tidak menambah jarak status bar lagi
+     (sebelumnya terhitung dua kali ≈ 78px kosong di atas).
+   - Logo menyusut mengikuti sisa ruang (56–220px) alih-alih tetap 240px.
+   - Bila ruang tetap kurang (keyboard terbuka, pesan galat), hanya bagian
+     tengah yang bisa digeser — tombol Masuk tidak pernah terpotong.
+   ============================================================ */
+html.is-apk body[data-login-pas] {
+  overflow: hidden;
+}
+html.is-apk body[data-login-pas] .lp-login.lp-login-compact {
+  display: flex !important;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0 !important;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-header {
+  flex: none;
+  min-height: 0 !important;
+  padding-top: 6px !important;
+  padding-bottom: 4px !important;
+  border-bottom: 0 !important;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-main {
+  display: flex !important;
+  flex: 1 1 auto;
+  align-items: stretch !important;
+  min-height: 0 !important;
+  padding: 4px 18px 6px !important;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-grid {
+  display: flex !important;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100%;
+  gap: 0 !important;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-grid > * {
+  flex: none;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-grid > .lp-login-form-wrap {
+  display: flex !important;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-form-wrap > * {
+  flex: none;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-form-wrap > .lp-login-mark {
+  flex: 1 1 0;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 56px;
+  max-height: 220px;
+  margin: 0 auto 6px !important;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-form-wrap > .lp-login-mark {
+  position: relative;
+  display: block !important;
+}
+/* Tinggi persen pada anak item flex tidak selalu terselesaikan; gambar
+   diposisikan absolut supaya benar-benar ikut menyusut bersama kotaknya. */
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-mark-img {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-sub {
+  margin: 2px 0 12px !important;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-method-toggle {
+  margin-bottom: 10px !important;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-field-group {
+  margin-bottom: 8px !important;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-status {
+  margin-top: 10px !important;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-footer {
+  flex: none;
+}
+html.is-apk body[data-login-pas] .lp-login-compact .lp-login-footer-inner {
+  padding-top: 4px !important;
+  padding-bottom: 6px !important;
+}
+
+/* Panel dialog harus PEKAT. Aturan kaca di atas ikut mengenai panel dialog
+   (kelas bg-[var(--lp-surface)]) sehingga isi halaman di belakangnya
+   menembus dan teks dialog bertumpuk. Aturan kaca berbobot (0,4,2) karena
+   dua :not(); kelas panel diulang supaya aturan ini (0,5,2) yang menang. */
+html.is-apk body .lp-dialog-overlay .lp-dialog-panel.lp-dialog-panel.lp-dialog-panel {
+  background-color: #ffffff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }

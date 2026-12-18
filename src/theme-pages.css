@@ -394,3 +394,72 @@
 .lp-payroll-error {
     border-radius: 14px
 }
+
+/* ---------- Pengaturan → Tambah banyak pengguna ---------- */
+.lp-tambah-banyak-pilih {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #8b0000;
+  border-radius: 8px;
+  color: #fff;
+  background: #8b0000;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lp-tambah-banyak-pilih svg {
+  width: 16px;
+  height: 16px;
+}
+.lp-tambah-banyak-galat,
+.lp-tambah-banyak-ok {
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.lp-tambah-banyak-galat {
+  color: #991b1b;
+  background: #fef2f2;
+}
+.lp-tambah-banyak-ok {
+  color: #166534;
+  background: #f0fdf4;
+}
+.lp-tambah-banyak-tabel {
+  max-height: min(50vh, 420px);
+  overflow: auto;
+  border: 1px solid var(--lp-line);
+  border-radius: 8px;
+}
+.lp-tambah-banyak-tabel table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.lp-tambah-banyak-tabel th {
+  position: sticky;
+  top: 0;
+  padding: 6px 8px;
+  text-align: left;
+  background: var(--lp-surface, #fff);
+  border-bottom: 1px solid var(--lp-line);
+}
+.lp-tambah-banyak-tabel td {
+  padding: 6px 8px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--lp-line);
+}
+.lp-tambah-banyak-tabel tr.is-ok td:last-child {
+  color: #15803d;
+  font-weight: 700;
+}
+.lp-tambah-banyak-tabel tr.is-galat td:last-child {
+  color: #b91c1c;
+}
+.lp-tambah-banyak-tabel ul {
+  margin: 0;
+  padding-left: 16px;
+  list-style: disc;
+}

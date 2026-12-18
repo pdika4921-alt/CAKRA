@@ -188,5 +188,22 @@ cek("menu melayang disembunyikan saat dialog terbuka",
 cek("ikon menu melayang tidak tergeser animasi tekan global (:active)",
   /\.lp-menu-melayang \.lp-menu-melayang-item:active \{\s*animation: lp-menu-melayang-letup/.test(gayaAndroid));
 
+console.log("--- Login APK, dialog, & validasi wajah ---");
+const kaca = readFileSync(join("src", "apk-kaca.css"), "utf8");
+const halLogin = readFileSync(join("src", "pages", "login.tsx"), "utf8");
+const aplikasi = readFileSync(join("src", "App.tsx"), "utf8");
+// Latar login kini kain putih: teks putih menyaru. Label/tautan harus gelap.
+const aturanLabel = kaca.match(/html\.is-apk body \.lp-login-label[^{]*\{([^}]*)\}/)?.[1] || "";
+cek("teks login APK tidak putih di atas latar putih",
+  /color:\s*#2b1d1d/.test(aturanLabel) && !/color:\s*#fff(fff)?\s*!important/.test(aturanLabel));
+cek("layar masuk APK dipaskan satu layar (penanda hanya pada mode masuk)",
+  /body\[data-login-pas\] \.lp-login\.lp-login-compact \{[\s\S]{0,160}height: 100dvh/.test(kaca) &&
+    /IS_ANDROID_BUILD && mode === "login" && !trialOpen/.test(halLogin) &&
+    /dataset\.loginPas = "1"/.test(halLogin));
+cek("panel dialog APK pekat (tidak ikut efek kaca)",
+  /\.lp-dialog-overlay \.lp-dialog-panel\.lp-dialog-panel\.lp-dialog-panel \{\s*background-color: #ffffff !important/.test(kaca));
+cek("dasbor dibungkus PenjagaWajah (scan wajah saat pertama masuk)",
+  /<PenjagaWajah>\s*<DashboardLayout \/>\s*<\/PenjagaWajah>/.test(aplikasi));
+
 console.log(gagal === 0 ? "\nSEMUA UJI KAMERA ABSEN LULUS" : `\n${gagal} UJI GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);

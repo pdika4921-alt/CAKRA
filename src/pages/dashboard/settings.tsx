@@ -32,6 +32,7 @@ import RbacSettingsPanel from "@/pages/dashboard/rbac-settings";
 import PanelMasterShift from "@/components/settings/panel-master-shift";
 import PanelPerangkatSesi from "@/components/settings/panel-perangkat-sesi";
 import PanelCustomerService from "@/components/settings/panel-customer-service";
+import DialogTambahBanyak from "@/components/settings/dialog-tambah-banyak";
 import {
   DEFAULT_SOS_ALARM_SETTINGS,
   normalizeSosAlarmSettings,
@@ -105,7 +106,7 @@ interface AdminOverviewResponse {
 }
 
 export default function SettingsPage() {
-  const { user, selectedCompanyId, timezone, refreshProfile, can } = useAuth();
+  const { user, companies, selectedCompanyId, timezone, refreshProfile, can } = useAuth();
   const { t } = useBahasa();
   const qc = useQueryClient();
 
@@ -128,6 +129,7 @@ export default function SettingsPage() {
     | "tiered"
   >("users");
   const [newUserOpen, setNewUserOpen] = useState(false);
+  const [tambahBanyakOpen, setTambahBanyakOpen] = useState(false);
   const [uName, setUName] = useState("");
   const [uNik, setUNik] = useState("");
   const [uEmail, setUEmail] = useState("");
@@ -591,6 +593,18 @@ export default function SettingsPage() {
                       tone: "primary",
                       onClick: () => setNewUserOpen(true),
                     },
+                    ...(isSuperAdmin
+                      ? [
+                          {
+                            id: "bulk-user",
+                            label: t("pengaturan.banyakTombol"),
+                            ariaLabel: t("pengaturan.banyakJudul"),
+                            icon: <Users className="h-4 w-4" />,
+                            tone: "secondary" as const,
+                            onClick: () => setTambahBanyakOpen(true),
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               ) : undefined
@@ -714,10 +728,18 @@ export default function SettingsPage() {
               </CardDescription>
             </div>
             {isAdmin && (
-              <Button size="sm" onClick={() => setNewUserOpen(true)}>
-                <Plus className="h-4 w-4" />
-                <span>{copy("pengaturan.setTambah", "pengaturan.setTambahAkun")}</span>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {isSuperAdmin ? (
+                  <Button size="sm" variant="outline" onClick={() => setTambahBanyakOpen(true)}>
+                    <Users className="h-4 w-4" />
+                    <span>{t("pengaturan.banyakTombol")}</span>
+                  </Button>
+                ) : null}
+                <Button size="sm" onClick={() => setNewUserOpen(true)}>
+                  <Plus className="h-4 w-4" />
+                  <span>{copy("pengaturan.setTambah", "pengaturan.setTambahAkun")}</span>
+                </Button>
+              </div>
             )}
           </CardHeader>
           <CardContent className="overflow-x-auto">
@@ -1211,6 +1233,18 @@ export default function SettingsPage() {
           </Card>
         </div>
       )}
+
+      {isSuperAdmin ? (
+        <DialogTambahBanyak
+          open={tambahBanyakOpen}
+          onOpenChange={setTambahBanyakOpen}
+          companyId={selectedCompanyId ?? user?.company_id ?? null}
+          namaPerusahaan={
+            companies.find((c) => c.id === (selectedCompanyId ?? user?.company_id))?.name || "—"
+          }
+          sites={(data?.sites || []).map((s) => ({ code: s.code, name: s.name }))}
+        />
+      ) : null}
 
       {/* Create User Modal */}
       <Dialog

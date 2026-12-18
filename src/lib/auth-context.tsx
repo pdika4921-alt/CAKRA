@@ -27,6 +27,10 @@ export interface CurrentUser {
   role_label?: string;
   role_display_name?: string;
   permissions?: Record<string, boolean>;
+  /** Foto profil pilihan sendiri (/uploads/...), null = tampilkan inisial. */
+  profile_photo_url?: string | null;
+  /** false = wajah belum terdaftar → wajib scan saat pertama masuk. */
+  face_enrolled?: boolean;
 }
 
 export interface CompanyItem {

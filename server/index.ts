@@ -18,6 +18,7 @@ import {
   type AuthUser,
   type UserRole,
   hashPassword,
+  hashPasswordAsync,
   maskNik,
   rateLimit,
   signSessionToken,
@@ -1439,10 +1440,15 @@ async function startServer() {
               .prepare(`SELECT * FROM sites WHERE company_id = ? AND is_active = 1`)
               .all(user.company_id);
 
+    const ekstra = db
+      .prepare(`SELECT profile_photo_url, face_embedding FROM users WHERE id = ?`)
+      .get(user.id) as { profile_photo_url?: string | null; face_embedding?: string | null } | undefined;
     res.json({
       user: {
         ...user,
         nik: maskNik(user.nik),
+        profile_photo_url: ekstra?.profile_photo_url || null,
+        face_enrolled: punyaWajahTerdaftar(ekstra?.face_embedding),
         permissions: getEffectivePermissions(
           user.role === "super_admin" ? 0 : user.company_id,
           user.role,
@@ -1461,6 +1467,122 @@ async function startServer() {
       subscription: user.role === "super_admin" ? null : getSubscriptionState(user.company_id),
     });
   });
+
+  // ==================== PROFIL SENDIRI: FOTO & WAJAH ====================
+
+  /** Ganti foto profil dengan foto pilihan sendiri (galeri/kamera). */
+  app.post("/api/me/photo", requireAuth, upload.single("photo"), (req: AuthenticatedRequest, res) => {
+    const file = req.file as Express.Multer.File | undefined;
+    if (!file) return res.status(400).json({ error: "Pilih foto terlebih dahulu." });
+    const url = `/uploads/${file.filename}`;
+    // Berkas foto lama TIDAK dihapus: riwayat SOS menyimpan alamatnya
+    // (sender_photo_url) dan harus tetap bisa menampilkannya.
+    db.prepare(`UPDATE users SET profile_photo_url = ? WHERE id = ?`).run(url, req.user!.id);
+    logAudit(req.user!.company_id, req.user!, "PROFILE_PHOTO_UPDATED", "user", req.user!.id, "Foto profil diganti.");
+    res.json({ profile_photo_url: url });
+  });
+
+  /** Hapus foto profil (kembali ke inisial nama). */
+  app.delete("/api/me/photo", requireAuth, (req: AuthenticatedRequest, res) => {
+    // Berkas foto lama TIDAK dihapus: riwayat SOS menyimpan alamatnya
+    // (sender_photo_url) dan harus tetap bisa menampilkannya.
+    db.prepare(`UPDATE users SET profile_photo_url = NULL WHERE id = ?`).run(req.user!.id);
+    logAudit(req.user!.company_id, req.user!, "PROFILE_PHOTO_REMOVED", "user", req.user!.id, "Foto profil dihapus.");
+    res.json({ profile_photo_url: null });
+  });
+
+  /**
+   * Validasi wajah saat akun pertama kali masuk.
+   *
+   * Akun yang dibuat admin (satu per satu atau lewat Tambah Banyak) belum
+   * punya data wajah. Sebelum boleh memakai aplikasi, pemilik akun memindai
+   * wajahnya sendiri; hasilnya menjadi acuan verifikasi absensi.
+   * - Hanya boleh SEKALI: wajah yang sudah terdaftar tidak bisa ditimpa dari
+   *   sini (mencegah orang lain mengganti acuan wajah lewat HP yang dipinjam).
+   * - Wajah yang sudah dipakai akun lain ditolak (satu orang = satu akun).
+   */
+  app.post(
+    "/api/me/face-enrollment",
+    requireAuth,
+    rateLimit(10, 60_000),
+    upload.single("photo"),
+    (req: AuthenticatedRequest, res) => {
+      const file = req.file as Express.Multer.File | undefined;
+      if (!file) return res.status(400).json({ error: "Foto scan wajah wajib diambil dari kamera." });
+      const persetujuan = String(req.body?.biometricConsent || "") === "1";
+      if (!persetujuan) {
+        return res.status(400).json({
+          error: "Persetujuan pemrosesan data biometrik wajah (UU PDP) wajib dicentang.",
+        });
+      }
+      let embedding: unknown = null;
+      try {
+        embedding = JSON.parse(String(req.body?.faceEmbedding || "null"));
+      } catch {
+        embedding = null;
+      }
+      if (
+        !Array.isArray(embedding) ||
+        embedding.length !== 128 ||
+        embedding.some((v) => !Number.isFinite(Number(v)))
+      ) {
+        return res.status(400).json({ error: "Data wajah tidak valid. Silakan ulangi scan wajah." });
+      }
+      const probe = embedding.map(Number);
+      const saya = db
+        .prepare(`SELECT face_embedding FROM users WHERE id = ?`)
+        .get(req.user!.id) as { face_embedding?: string | null } | undefined;
+      if (punyaWajahTerdaftar(saya?.face_embedding)) {
+        return res.status(409).json({
+          error: "Wajah akun ini sudah terdaftar. Hubungi admin bila perlu mendaftar ulang.",
+        });
+      }
+      const lain = db
+        .prepare(
+          `SELECT id, face_embedding FROM users
+            WHERE id <> ? AND face_embedding IS NOT NULL AND face_embedding <> '' AND is_active = 1`,
+        )
+        .all(req.user!.id) as Array<{ id: number; face_embedding: string }>;
+      for (const row of lain) {
+        let ref: unknown = null;
+        try {
+          ref = JSON.parse(row.face_embedding);
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(ref) || ref.length !== 128) continue;
+        const jarak = Math.sqrt(ref.reduce((sum: number, v, i) => sum + (Number(v) - probe[i]) ** 2, 0));
+        if (jarak <= FACE_MATCH_MAX_DISTANCE) {
+          logAudit(
+            req.user!.company_id,
+            req.user!,
+            "FACE_ENROLL_DUPLICATE",
+            "user",
+            req.user!.id,
+            `Scan wajah ditolak: mirip dengan wajah akun lain (#${row.id}).`,
+          );
+          return res.status(409).json({
+            error: "Wajah ini sudah terdaftar pada akun lain. Satu orang hanya boleh memiliki satu akun — hubungi admin.",
+          });
+        }
+      }
+      db.prepare(
+        `UPDATE users
+            SET face_embedding = ?, face_enrollment_url = ?,
+                biometric_consent_at = COALESCE(biometric_consent_at, datetime('now'))
+          WHERE id = ?`,
+      ).run(JSON.stringify(probe), `/uploads/${file.filename}`, req.user!.id);
+      logAudit(
+        req.user!.company_id,
+        req.user!,
+        "FACE_ENROLLED",
+        "user",
+        req.user!.id,
+        "Wajah didaftarkan saat pertama kali masuk.",
+      );
+      res.json({ ok: true, face_enrolled: true });
+    },
+  );
 
   // ==================== RBAC SETTINGS (Super Admin) ====================
 
@@ -2670,7 +2792,10 @@ async function startServer() {
     const chosenType = SOS_EMERGENCY_TYPES.includes(String(emergencyType) as any) ? String(emergencyType) : "Darurat Umum";
     const silent = settingsSos.allowSilent && Boolean(silentMode);
     const battery = typeof batteryLevel === "number" && Number.isFinite(batteryLevel) ? Math.max(0, Math.min(100, Math.round(batteryLevel))) : null;
-    const senderPhotoUrl = (req.user as any)?.profile_photo_url ?? null;
+    const senderPhotoUrl =
+      (db.prepare(`SELECT profile_photo_url FROM users WHERE id = ?`).get(req.user!.id) as
+        | { profile_photo_url?: string | null }
+        | undefined)?.profile_photo_url ?? null;
     let ticketNo = generateTicketNo(new Date().toISOString());
     const insertSos = db.prepare(`INSERT INTO sos_alerts
       (company_id, site_id, user_id, lat, lng, accuracy_m, location_source, status, escalation_level, note, ticket_no,
@@ -3121,6 +3246,40 @@ async function startServer() {
   const MAX_WEEKLY_SHIFT_HOURS = Number(process.env.MAX_WEEKLY_SHIFT_HOURS) || 72;
   // Jarak Euclidean descriptor face-api: < 0.6 umumnya orang yang sama.
 const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0.55;
+
+/** Batas baris per unggahan Tambah Banyak Pengguna. */
+const BATAS_TAMBAH_BANYAK = 500;
+
+/** Isian kolom "Peran" pada berkas Tambah Banyak -> kode peran sistem. */
+const ALIAS_PERAN: Record<string, string> = {
+  guard: "guard",
+  petugas: "guard",
+  satpam: "guard",
+  security: "guard",
+  "petugas keamanan": "guard",
+  supervisor: "supervisor",
+  spv: "supervisor",
+  danru: "supervisor",
+  "komandan regu": "supervisor",
+  admin: "company_admin",
+  company_admin: "company_admin",
+  "admin perusahaan": "company_admin",
+  owner: "owner",
+  pemilik: "owner",
+  client: "client",
+  klien: "client",
+};
+
+/** true bila kolom face_embedding berisi acuan wajah 128 dimensi yang sah. */
+function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
+  if (!nilai) return false;
+  try {
+    const arr = JSON.parse(nilai);
+    return Array.isArray(arr) && arr.length === 128;
+  } catch {
+    return false;
+  }
+}
 
   app.post(
     "/api/attendance/check-in",
@@ -6916,6 +7075,153 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
         `Menambahkan akun ${fullName} (${role})`,
       );
       res.status(201).json({ id: result.lastInsertRowid });
+    },
+  );
+
+  /**
+   * Tambah banyak pengguna sekaligus (khusus Super Admin, menu Pengaturan).
+   *
+   * Kolom mengikuti formulir Daftar Baru: NIK, Nama Lengkap, Email, No HP,
+   * Kata Sandi, Site (+ Peran opsional, bawaan Petugas). PT = perusahaan yang
+   * sedang dipilih di Pengaturan (companyId).
+   * - dryRun: hanya memeriksa, tidak menyimpan apa pun (untuk pratinjau).
+   * - Tanpa dryRun: baris yang lolos disimpan dalam SATU transaksi; baris
+   *   bermasalah dilewati dan dilaporkan per nomor baris Excel.
+   * Akun langsung disetujui; wajah belum terdaftar sehingga pemilik akun
+   * wajib scan wajah saat pertama kali masuk (/api/me/face-enrollment).
+   */
+  app.post(
+    "/api/admin/users/bulk",
+    requireAuth,
+    requireRole("super_admin"),
+    async (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const { rows, dryRun } = req.body || {};
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return res.status(400).json({ error: "Berkas tidak berisi baris pengguna." });
+      }
+      if (rows.length > BATAS_TAMBAH_BANYAK) {
+        return res
+          .status(400)
+          .json({ error: `Maksimal ${BATAS_TAMBAH_BANYAK} pengguna per unggahan.` });
+      }
+      const perusahaan = db
+        .prepare(`SELECT id, name FROM companies WHERE id = ?`)
+        .get(companyId) as { id: number; name: string } | undefined;
+      if (!perusahaan) return res.status(400).json({ error: "Perusahaan tidak ditemukan." });
+
+      const daftarSite = db
+        .prepare(`SELECT id, code, name FROM sites WHERE company_id = ? AND is_active = 1`)
+        .all(companyId) as Array<{ id: number; code: string | null; name: string }>;
+      const norm = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+      const cariSite = (v: unknown) => {
+        const k = norm(v);
+        if (!k) return undefined;
+        return daftarSite.find((s) => norm(s.code) === k || norm(s.name) === k || String(s.id) === k);
+      };
+      const emailDb = db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`);
+      const nikDb = db.prepare(`SELECT id FROM users WHERE nik = ?`);
+      const emailFile = new Set<string>();
+      const nikFile = new Set<string>();
+
+      type Hasil = {
+        baris: number;
+        nama: string;
+        email: string;
+        ok: boolean;
+        galat: string[];
+        id?: number;
+      };
+      const siap: Array<{ hasil: Hasil; data: { nik: string; nama: string; email: string; hp: string; sandi: string; peran: string; siteId: number | null } }> = [];
+      const hasil: Hasil[] = rows.slice(0, BATAS_TAMBAH_BANYAK).map((r: any, i: number) => {
+        const baris = Number.isInteger(Number(r?.baris)) && Number(r.baris) > 0 ? Number(r.baris) : i + 2;
+        const nik = String(r?.nik ?? "").trim();
+        const nama = String(r?.nama ?? "").trim().replace(/\s+/g, " ");
+        const email = String(r?.email ?? "").trim().toLowerCase();
+        const hp = String(r?.hp ?? "").trim();
+        const sandi = String(r?.sandi ?? "");
+        const peranMentah = norm(r?.peran);
+        const peran = peranMentah ? ALIAS_PERAN[peranMentah] : "guard";
+        const galat: string[] = [];
+
+        if (!nik) galat.push("NIK wajib diisi.");
+        else if (/e\+?\d/i.test(nik)) galat.push("NIK terbaca sebagai angka ilmiah — format kolom NIK di Excel sebagai Teks.");
+        else if (!/^[A-Za-z0-9./-]{3,30}$/.test(nik)) galat.push("NIK hanya boleh huruf/angka (3–30 karakter).");
+        if (!nama) galat.push("Nama lengkap wajib diisi.");
+        else if (nama.length > 120) galat.push("Nama terlalu panjang.");
+        if (!email) galat.push("Email wajib diisi.");
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) galat.push("Format email tidak valid.");
+        if (hp && !/^[+0-9 ()-]{6,20}$/.test(hp)) galat.push("No HP tidak valid.");
+        if (sandi.length < 8) galat.push("Kata sandi minimal 8 karakter.");
+        if (!peran) galat.push(`Peran "${r?.peran}" tidak dikenal (Petugas, Supervisor, Admin, Owner, Klien).`);
+
+        let siteId: number | null = null;
+        if (peran && peran !== "company_admin" && peran !== "owner") {
+          const site = cariSite(r?.site);
+          if (!String(r?.site ?? "").trim()) galat.push("Site wajib diisi.");
+          else if (!site) galat.push(`Site "${String(r.site).trim()}" tidak ditemukan di ${perusahaan.name}.`);
+          else siteId = site.id;
+        }
+
+        if (email && emailFile.has(email)) galat.push("Email ganda di dalam berkas.");
+        else if (email && emailDb.get(email)) galat.push("Email sudah terdaftar.");
+        if (nik && nikFile.has(nik)) galat.push("NIK ganda di dalam berkas.");
+        else if (nik && nikDb.get(nik)) galat.push("NIK sudah terdaftar.");
+        if (email) emailFile.add(email);
+        if (nik) nikFile.add(nik);
+
+        const h: Hasil = { baris, nama, email, ok: galat.length === 0, galat };
+        if (h.ok) siap.push({ hasil: h, data: { nik, nama, email, hp, sandi, peran: peran!, siteId } });
+        return h;
+      });
+
+      const ringkas = () => ({
+        perusahaan: perusahaan.name,
+        total: hasil.length,
+        valid: hasil.filter((h) => h.ok).length,
+        gagal: hasil.filter((h) => !h.ok).length,
+        hasil,
+      });
+      if (dryRun) return res.json({ ...ringkas(), dibuat: 0, dryRun: true });
+
+      // Express 4 tidak menangkap galat handler async — tangani di sini.
+      try {
+      // Hash di luar transaksi (asinkron) supaya server tetap melayani.
+      const hashes: string[] = [];
+      for (let i = 0; i < siap.length; i += 8) {
+        hashes.push(...(await Promise.all(siap.slice(i, i + 8).map((x) => hashPasswordAsync(x.data.sandi)))));
+      }
+      const sisip = db.prepare(
+        `INSERT INTO users (company_id, site_id, nik, full_name, email, phone, password_hash, role, approval_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved')`,
+      );
+      let dibuat = 0;
+      db.transaction(() => {
+        siap.forEach((x, i) => {
+          // Periksa ulang: bisa saja email/NIK baru terdaftar sejak pratinjau.
+          if (emailDb.get(x.data.email) || nikDb.get(x.data.nik)) {
+            x.hasil.ok = false;
+            x.hasil.galat.push("Email/NIK baru saja terdaftar oleh proses lain.");
+            return;
+          }
+          const r = sisip.run(companyId, x.data.siteId, x.data.nik, x.data.nama, x.data.email, x.data.hp, hashes[i], x.data.peran);
+          x.hasil.id = Number(r.lastInsertRowid);
+          dibuat++;
+        });
+      })();
+      logAudit(
+        companyId,
+        req.user!,
+        "USER_BULK_CREATED",
+        "user",
+        0,
+        `Tambah banyak pengguna: ${dibuat} dibuat, ${hasil.length - dibuat} dilewati.`,
+      );
+      res.status(dibuat > 0 ? 201 : 200).json({ ...ringkas(), dibuat, dryRun: false });
+      } catch (err) {
+        console.error("[tambah-banyak] gagal", err);
+        res.status(500).json({ error: "Gagal menyimpan pengguna. Tidak ada akun yang dibuat dari proses ini." });
+      }
     },
   );
 

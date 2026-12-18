@@ -84,6 +84,20 @@ export function hashPassword(password: string): string {
   return `${salt}:${derived}`;
 }
 
+/**
+ * Versi asinkron hashPassword (format hasil identik) — dipakai saat membuat
+ * banyak akun sekaligus supaya ratusan scrypt tidak memblokir server.
+ */
+export function hashPasswordAsync(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, (err, derived) => {
+      if (err) reject(err);
+      else resolve(`${salt}:${derived.toString("hex")}`);
+    });
+  });
+}
+
 export function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(":");
   if (parts.length !== 2) return false;

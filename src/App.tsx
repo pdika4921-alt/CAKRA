@@ -12,6 +12,7 @@ import { IS_ANDROID_BUILD, IS_NATIVE_APP, MENU_HOME_PATH } from "@/lib/platform"
 import { WsProvider } from "@/lib/ws-context";
 import { applyDisplayScale, readDisplayScale } from "@/lib/display-prefs";
 import PenjagaIdle from "@/components/auth/penjaga-idle";
+import PenjagaWajah from "@/components/auth/penjaga-wajah";
 
 // Judul WebView APK mengikuti nama aplikasi; web tetap memakai judul index.html.
 if (IS_ANDROID_BUILD && typeof document !== "undefined") {
@@ -196,7 +197,10 @@ export default function App() {
                         kunci tetap dapat ditekan tanpa memasukkan PIN.
                       */}
                       <PenjagaIdle>
-                        <DashboardLayout />
+                        {/* Akun baru (dibuat admin) wajib scan wajah saat pertama masuk. */}
+                        <PenjagaWajah>
+                          <DashboardLayout />
+                        </PenjagaWajah>
                       </PenjagaIdle>
                     </RequireAuth>
                   }

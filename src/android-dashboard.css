@@ -3634,3 +3634,164 @@ body[data-sos-sheet="open"] .lp-menu-melayang {
   .lp-menu-melayang-item,
   .lp-menu-melayang .lp-menu-melayang-item:active { transition: none; animation: none; }
 }
+
+/* ==========================================================================
+   VALIDASI WAJAH SAAT PERTAMA MASUK (components/auth/penjaga-wajah.tsx)
+   ========================================================================== */
+.lp-wajib-wajah {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: calc(var(--app-safe-top, 0px) + 16px) 16px calc(var(--app-safe-bottom, 0px) + 16px);
+  background: #f6f2f2 url('/gambar/latar_bg1.jpg') center / cover no-repeat;
+  color: #1c1414;
+}
+.lp-wajib-wajah-kartu {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+  padding: 22px 18px 18px;
+  border: 1px solid rgba(139, 0, 0, 0.14);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 14px 34px rgba(60, 10, 10, 0.14);
+  text-align: center;
+}
+.lp-wajib-wajah-ikon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  color: #fff;
+  background: #8b0000;
+}
+.lp-wajib-wajah-ikon svg { width: 30px; height: 30px; }
+.lp-wajib-wajah h1 {
+  margin: 4px 0 0;
+  color: #7f1d1d;
+  font-size: 20px;
+  font-weight: 800;
+}
+.lp-wajib-wajah-nama {
+  margin: 0;
+  font-weight: 700;
+}
+.lp-wajib-wajah-sub {
+  margin: 0;
+  color: #4a3a3a;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.lp-wajib-wajah-bingkai {
+  position: relative;
+  width: min(100%, 280px);
+  aspect-ratio: 1 / 1;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 4px solid #d1d5db;
+  border-radius: 50%;
+  background: #111;
+  transition: border-color 0.2s ease;
+}
+.lp-wajib-wajah-bingkai.is-siap { border-color: #16a34a; }
+.lp-wajib-wajah-bingkai.is-banyak,
+.lp-wajib-wajah-bingkai.is-galat { border-color: #dc2626; }
+.lp-wajib-wajah-bingkai video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* cermin, seperti kamera depan biasa */
+}
+.lp-wajib-wajah-panduan {
+  position: absolute;
+  inset: 14%;
+  border: 2px dashed rgba(255, 255, 255, 0.65);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.lp-wajib-wajah-tutup {
+  position: absolute;
+  top: 12%;
+  right: 12%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+.lp-wajib-wajah-tutup svg { width: 18px; height: 18px; }
+.lp-wajib-wajah-status {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #4a3a3a;
+}
+.lp-wajib-wajah-status.is-siap { color: #15803d; }
+.lp-wajib-wajah-status.is-banyak,
+.lp-wajib-wajah-status.is-galat { color: #b91c1c; }
+.lp-wajib-wajah-setuju {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+}
+.lp-wajib-wajah-setuju input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  accent-color: #8b0000;
+}
+.lp-wajib-wajah-galat {
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: #991b1b;
+  background: #fef2f2;
+  font-size: 12.5px;
+  text-align: left;
+}
+.lp-wajib-wajah-utama,
+.lp-wajib-wajah-keluar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 800;
+}
+.lp-wajib-wajah-utama {
+  margin-top: 4px;
+  border: 1px solid #8b0000;
+  color: #fff;
+  background: #8b0000;
+  box-shadow: 0 6px 14px rgba(139, 0, 0, 0.22);
+}
+.lp-wajib-wajah-utama:disabled { opacity: 0.55; }
+.lp-wajib-wajah-keluar {
+  min-height: 42px;
+  border: 1px solid rgba(139, 0, 0, 0.18);
+  color: #8b0000;
+  background: #fff;
+}
+.lp-wajib-wajah-utama svg,
+.lp-wajib-wajah-keluar svg { width: 18px; height: 18px; }

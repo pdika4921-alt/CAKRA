@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { APP_VERSION_LABEL } from "@/lib/app-version";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 import {
   BadgeCheck,
   Building2,
+  Camera,
   ChevronRight,
   Clock3,
   Fingerprint,
@@ -16,6 +17,7 @@ import {
   Languages,
   RotateCw,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -28,17 +30,10 @@ import PanelAksesSos from "@/components/auth/panel-akses-sos";
 import PanelKesiapanHp from "@/components/auth/panel-kesiapan-hp";
 import { useBahasa } from "@/lib/bahasa";
 import PemilihBahasa from "@/components/pemilih-bahasa";
+import { FotoPengguna } from "@/components/foto-pengguna";
+import { siapkanFotoProfil } from "@/lib/foto-profil";
 
 const BIOMETRIC_KEY = "cakra-guard.biometric-enabled";
-
-function initials(fullName: string) {
-  return fullName
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("");
-}
 
 export default function ProfilePage() {
   const { user, companies, sites, selectedCompanyId, selectedSiteId, timezone, refreshProfile, logout } =
@@ -58,7 +53,55 @@ export default function ProfilePage() {
     }
   });
   const [securityBusy, setSecurityBusy] = useState(false);
+  const [fotoBusy, setFotoBusy] = useState(false);
+  const inputFotoRef = useRef<HTMLInputElement>(null);
   if (!user) return null;
+
+  const pilihFoto = () => inputFotoRef.current?.click();
+
+  const gantiFoto = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = ""; // pilih foto yang sama lagi tetap memicu onChange
+    if (!file) return;
+    setFotoBusy(true);
+    setMessage(null);
+    try {
+      const blob = await siapkanFotoProfil(file);
+      const form = new FormData();
+      form.append("photo", blob, "profil.jpg");
+      await apiFetch("/api/me/photo", { method: "POST", body: form });
+      await refreshProfile();
+      setMessage({ tone: "success", text: t("profil.fotoTersimpan") });
+    } catch (err) {
+      setMessage({ tone: "error", text: err instanceof Error ? err.message : t("profil.fotoGagal") });
+    } finally {
+      setFotoBusy(false);
+    }
+  };
+
+  const hapusFoto = async () => {
+    setFotoBusy(true);
+    setMessage(null);
+    try {
+      await apiFetch("/api/me/photo", { method: "DELETE" });
+      await refreshProfile();
+      setMessage({ tone: "success", text: t("profil.fotoDihapus") });
+    } catch (err) {
+      setMessage({ tone: "error", text: err instanceof Error ? err.message : t("profil.fotoGagal") });
+    } finally {
+      setFotoBusy(false);
+    }
+  };
+
+  const inputFoto = (
+    <input
+      ref={inputFotoRef}
+      type="file"
+      accept="image/*"
+      hidden
+      onChange={(event) => void gantiFoto(event)}
+    />
+  );
 
   const companyName =
     companies.find((company) => company.id === (selectedCompanyId ?? user.company_id))?.name || "—";
@@ -151,9 +194,19 @@ export default function ProfilePage() {
         <section className="pf-hero" aria-label={t("profil.identitas")}>
           <span className="pf-hero-glow" aria-hidden="true" />
           <div className="pf-hero-top">
-            <span className="pf-avatar" aria-hidden="true">
-              {initials(user.full_name)}
-            </span>
+            <button
+              type="button"
+              className="pf-avatar-tombol"
+              aria-label={t("profil.gantiFotoAria")}
+              onClick={pilihFoto}
+              disabled={fotoBusy}
+            >
+              <FotoPengguna className="pf-avatar" nama={user.full_name} foto={user.profile_photo_url} />
+              <span className="pf-avatar-kamera" aria-hidden="true">
+                {fotoBusy ? <RefreshCw className="lp-spin" /> : <Camera />}
+              </span>
+            </button>
+            {inputFoto}
             <div className="pf-hero-copy">
               <p className="pf-hero-eyebrow">Cakra Guard</p>
               <h2>{user.full_name}</h2>
@@ -172,6 +225,18 @@ export default function ProfilePage() {
               <Building2 aria-hidden="true" />
               <span className="pf-ellipsis">{companyName}</span>
             </span>
+          </div>
+          <div className="pf-foto-aksi">
+            <button type="button" onClick={pilihFoto} disabled={fotoBusy}>
+              <Camera aria-hidden="true" />
+              {fotoBusy ? t("profil.fotoMengunggah") : t("profil.gantiFoto")}
+            </button>
+            {user.profile_photo_url ? (
+              <button type="button" onClick={() => void hapusFoto()} disabled={fotoBusy}>
+                <Trash2 aria-hidden="true" />
+                {t("profil.hapusFoto")}
+              </button>
+            ) : null}
           </div>
         </section>
 
@@ -306,6 +371,29 @@ export default function ProfilePage() {
         <CardTitle>Profil pengguna</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
+        <div className="flex items-center gap-3">
+          <FotoPengguna
+            className="pf-avatar-web"
+            nama={user.full_name}
+            foto={user.profile_photo_url}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={pilihFoto} disabled={fotoBusy}>
+              <Camera /> {fotoBusy ? t("profil.fotoMengunggah") : t("profil.gantiFoto")}
+            </Button>
+            {user.profile_photo_url ? (
+              <Button variant="outline" size="sm" onClick={() => void hapusFoto()} disabled={fotoBusy}>
+                <Trash2 /> {t("profil.hapusFoto")}
+              </Button>
+            ) : null}
+          </div>
+          {inputFoto}
+        </div>
+        {message ? (
+          <p className={message.tone === "error" ? "text-red-700" : "text-green-700"} role={message.tone === "error" ? "alert" : "status"}>
+            {message.text}
+          </p>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           {accountRows.map(({ label, value }) => (
             <div key={label}>

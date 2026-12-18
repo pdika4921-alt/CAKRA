@@ -29,6 +29,7 @@ import { findMyAttendance } from "@/lib/format";
 import { useApprovalSummary } from "@/lib/use-approval-summary";
 import { currentRound, hhmm, nextRound, roundTitle, useMyPatrolRounds } from "@/lib/patrol-rounds";
 import { useBahasa } from "@/lib/bahasa";
+import { FotoPengguna } from "@/components/foto-pengguna";
 
 interface OverviewResponse {
   kpis: {
@@ -274,9 +275,12 @@ export default function AndroidBerandaPage() {
           >
             <img className="lp-beranda-cs-img" src="/gambar/ICONMENU/menu_cs.png" alt="" />
           </button>
-          <span className="lp-beranda-avatar" aria-hidden="true">
-            {firstName.slice(0, 1).toUpperCase()}
-          </span>
+          <FotoPengguna
+            className="lp-beranda-avatar"
+            nama={user?.full_name || firstName}
+            foto={user?.profile_photo_url}
+            inisial={firstName.slice(0, 1).toUpperCase()}
+          />
         </div>
       </header>
 

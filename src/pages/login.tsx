@@ -645,6 +645,18 @@ export default function LoginPage() {
     }
   };
 
+  // Layar masuk APK dipaskan satu layar (tanpa gulir). Formulir panjang
+  // seperti Daftar Baru tetap boleh digulir, jadi penanda hanya dipasang
+  // pada mode masuk.
+  const layarPas = IS_ANDROID_BUILD && mode === "login" && !trialOpen;
+  useEffect(() => {
+    if (!layarPas) return;
+    document.body.dataset.loginPas = "1";
+    return () => {
+      delete document.body.dataset.loginPas;
+    };
+  }, [layarPas]);
+
   const switchMode = (next: "login" | "register" | "claim" | "company") => {
     setMode(next);
     setError(null);
