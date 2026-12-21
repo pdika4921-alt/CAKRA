@@ -1547,10 +1547,13 @@ async function startServer() {
           error: "Wajah akun ini sudah terdaftar. Hubungi admin bila perlu mendaftar ulang.",
         });
       }
+      // Akun Super Admin tidak ikut dibandingkan: akun pengelola sistem wajar
+      // dipegang orang yang juga punya akun petugas/supervisor sendiri.
       const lain = db
         .prepare(
           `SELECT id, face_embedding FROM users
-            WHERE id <> ? AND face_embedding IS NOT NULL AND face_embedding <> '' AND is_active = 1`,
+            WHERE id <> ? AND face_embedding IS NOT NULL AND face_embedding <> '' AND is_active = 1
+              AND role <> 'super_admin'`,
         )
         .all(req.user!.id) as Array<{ id: number; face_embedding: string }>;
       for (const row of lain) {

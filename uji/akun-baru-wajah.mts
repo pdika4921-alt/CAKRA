@@ -162,6 +162,17 @@ cek("wajah yang sama untuk akun lain ditolak (409)", r.status === 409 && /akun l
 r = await daftarWajah(p2, vektor());
 cek("wajah berbeda untuk akun lain diterima", r.status === 200, `status=${r.status} ${r.body?.error || ""}`);
 
+// Wajah yang tersimpan di akun Super Admin tidak menghalangi petugas
+// (pengelola sistem bisa saja orang yang sama dengan supervisor lapangan).
+const wajahSa = vektor();
+db.prepare("UPDATE users SET face_embedding = ? WHERE id = ?").run(JSON.stringify(wajahSa), superAdmin);
+const p3 = buat(`p3${DOMAIN}`, "supervisor", site.id);
+r = await daftarWajah(p3, wajahSa.map((v) => v + 0.001));
+cek("wajah mirip akun Super Admin TIDAK ditolak", r.status === 200, `status=${r.status} ${r.body?.error || ""}`);
+const p4 = buat(`p4${DOMAIN}`, "guard", site.id);
+r = await daftarWajah(p4, wajahSa.map((v) => v + 0.002));
+cek("...tetapi wajah itu kini milik akun p3, jadi akun ketiga ditolak (409)", r.status === 409, `status=${r.status}`);
+
 console.log("--- foto profil ---");
 const fotoForm = () => {
   const f = new FormData();
