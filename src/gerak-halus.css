@@ -108,6 +108,20 @@ html.is-apk .lp-layar-muat {
 .lp-halaman-masuk {
   animation: lp-halaman-masuk var(--lp-durasi-halaman) var(--lp-gerak-lembut) backwards;
 }
+/* Versi APK punya aturan lama `.lp-android-dashboard #konten-dashboard`
+   (lp-page-enter .28s) yang mengalahkan kelas di atas — makanya pindah menu
+   di APK tetap "kaget". Di sini <main> tidak dianimasikan; yang dianimasikan
+   isinya, supaya halaman yang baru selesai diunduh (setelah loader) juga
+   masuk dengan lembut, bukan muncul tiba-tiba. */
+html body #konten-dashboard.lp-halaman-masuk {
+  animation: none;
+}
+html body #konten-dashboard.lp-halaman-masuk > * {
+  animation: lp-halaman-masuk var(--lp-durasi-halaman) var(--lp-gerak-lembut) backwards;
+}
+html body #konten-dashboard.lp-halaman-masuk > .lp-halaman-muat {
+  animation: lp-pudar-masuk .7s var(--lp-gerak-pudar) .12s backwards;
+}
 @keyframes lp-halaman-masuk {
   from { opacity: 0; translate: 0 6px; }
   /* Opacity naik lebih dulu & pelan, geseran ikut mengendap di akhir. */
@@ -323,6 +337,7 @@ html.is-apk .lp-layar-muat {
   .lp-login-masuk *,
   .lp-app-masuk,
   .lp-halaman-masuk,
+  html body #konten-dashboard.lp-halaman-masuk > *,
   .lp-live-pill-masuk,
   .lp-live-pill-aksi,
   .lp-login .lp-login-alert.lp-login-alert {
