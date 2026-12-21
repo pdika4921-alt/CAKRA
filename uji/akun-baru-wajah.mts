@@ -173,6 +173,37 @@ const p4 = buat(`p4${DOMAIN}`, "guard", site.id);
 r = await daftarWajah(p4, wajahSa.map((v) => v + 0.002));
 cek("...tetapi wajah itu kini milik akun p3, jadi akun ketiga ditolak (409)", r.status === 409, `status=${r.status}`);
 
+// Dua orang berbeda sering berjarak 0,45–0,55: tidak boleh dianggap wajah ganda.
+const geser = (v: number[], jarak: number) => v.map((x) => x + jarak / Math.sqrt(128));
+const p5 = buat(`p5${DOMAIN}`, "guard", site.id);
+r = await daftarWajah(p5, geser(wajahSa, 0.47));
+cek("wajah berjarak 0,47 dari akun lain TIDAK dianggap ganda", r.status === 200, `status=${r.status} ${r.body?.error || ""}`);
+const p6 = buat(`p6${DOMAIN}`, "guard", site.id);
+r = await daftarWajah(p6, geser(wajahSa, 0.3));
+cek("wajah berjarak 0,3 (orang yang sama) tetap ditolak (409)", r.status === 409, `status=${r.status}`);
+const jejak = db.prepare("SELECT details FROM audit_logs WHERE entity_id = ? AND details LIKE 'Scan wajah ditolak%' ORDER BY id DESC").get(p6) as any;
+cek("penolakan mencatat jarak wajah di log", /jarak 0\.\d{3}/.test(jejak?.details || ""), String(jejak?.details));
+
+console.log("--- reset wajah oleh admin ---");
+r = await api(`/api/admin/users/${p3}/reset-face`, p4, { method: "POST" });
+cek("Satpam tidak boleh mereset wajah orang lain", r.status === 403, `status=${r.status}`);
+r = await api(`/api/admin/users/${p3}/reset-face`, adminPt, { method: "POST" });
+cek("Admin PT mereset wajah akun di PT-nya", r.status === 200, `status=${r.status} ${r.body?.error || ""}`);
+r = await api("/api/auth/me", p3);
+cek("setelah reset, face_enrolled = false (wajib scan ulang)", r.body?.user?.face_enrolled === false);
+const p3Db = db.prepare("SELECT face_embedding, face_enrollment_url FROM users WHERE id = ?").get(p3) as any;
+cek("acuan & foto wajah dikosongkan (tidak lagi jadi pembanding wajah ganda)",
+  p3Db.face_embedding === null && p3Db.face_enrollment_url === null);
+const auditReset = db.prepare("SELECT 1 FROM audit_logs WHERE action = 'FACE_RESET' AND entity_id = ?").get(p3);
+cek("reset wajah tercatat di log audit", Boolean(auditReset));
+r = await api(`/api/admin/users/${superAdmin}/reset-face`, adminPt, { method: "POST" });
+cek("Admin PT tidak bisa mereset wajah Super Admin", r.status === 403 || r.status === 404, `status=${r.status}`);
+r = await api(`/api/admin/users/999999999/reset-face`, adminPt, { method: "POST" });
+cek("akun yang tidak ada -> 404", r.status === 404, `status=${r.status}`);
+r = await api("/api/admin/overview", adminPt);
+const barisP1 = (r.body?.users ?? []).find((u: any) => u.id === p1.id);
+cek("daftar pengguna admin memuat status face_enrolled", barisP1?.face_enrolled === 1, JSON.stringify(barisP1?.face_enrolled));
+
 console.log("--- foto profil ---");
 const fotoForm = () => {
   const f = new FormData();

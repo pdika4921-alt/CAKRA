@@ -1565,14 +1565,14 @@ async function startServer() {
         }
         if (!Array.isArray(ref) || ref.length !== 128) continue;
         const jarak = Math.sqrt(ref.reduce((sum: number, v, i) => sum + (Number(v) - probe[i]) ** 2, 0));
-        if (jarak <= FACE_MATCH_MAX_DISTANCE) {
+        if (jarak <= FACE_DUPLICATE_MAX_DISTANCE) {
           logAudit(
             req.user!.company_id,
             req.user!,
             "FACE_ENROLL_DUPLICATE",
             "user",
             req.user!.id,
-            `Scan wajah ditolak: mirip dengan wajah akun lain (#${row.id}).`,
+            `Scan wajah ditolak: mirip dengan wajah akun lain (#${row.id}), jarak ${jarak.toFixed(3)}.`,
           );
           return res.status(409).json({
             error: "Wajah ini sudah terdaftar pada akun lain. Satu orang hanya boleh memiliki satu akun — hubungi admin.",
@@ -3269,6 +3269,14 @@ async function startServer() {
   const MAX_WEEKLY_SHIFT_HOURS = Number(process.env.MAX_WEEKLY_SHIFT_HOURS) || 72;
   // Jarak Euclidean descriptor face-api: < 0.6 umumnya orang yang sama.
 const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0.55;
+/**
+ * Batas "wajah ganda" saat MENDAFTARKAN wajah (bandingkan dengan akun lain).
+ * Sengaja lebih ketat dari batas verifikasi absen: model 128-dimensi ini
+ * cukup sering menilai dua orang BERBEDA berjarak ~0,45–0,55 (terutama foto
+ * kamera depan HP di cahaya kurang), sehingga 0,55 memblokir petugas yang sah.
+ * Satu orang yang sama biasanya berjarak < 0,4.
+ */
+const FACE_DUPLICATE_MAX_DISTANCE = Number(process.env.FACE_DUPLICATE_MAX_DISTANCE) || 0.4;
 
 /** Batas baris per unggahan Tambah Banyak Pengguna. */
 const BATAS_TAMBAH_BANYAK = 500;
@@ -7027,7 +7035,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         db
           .prepare(
             `SELECT u.id, u.company_id, u.site_id, u.nik, u.full_name, u.email, u.phone, u.role, u.ptkp_status, u.base_salary, u.approval_status, u.is_active,
-                    s.name as site_name, ud.device_model, ud.device_fingerprint, ud.last_seen_at
+                    s.name as site_name, ud.device_model, ud.device_fingerprint, ud.last_seen_at,
+                    CASE WHEN u.face_embedding IS NOT NULL AND u.face_embedding <> '' THEN 1 ELSE 0 END AS face_enrolled
              FROM users u
              LEFT JOIN sites s ON s.id = u.site_id
              LEFT JOIN user_devices ud ON ud.user_id = u.id AND ud.is_active = 1
@@ -7489,6 +7498,45 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         "user",
         userId,
         "Ikatan perangkat 1:1 direset oleh Admin/Supervisor.",
+      );
+      res.json({ ok: true });
+    },
+  );
+
+  /**
+   * Reset data wajah satu akun: pemiliknya wajib scan wajah ulang saat masuk
+   * berikutnya. Dipakai bila wajah terdaftar keliru (mis. yang terekam wajah
+   * rekan yang membantu) atau scan ditolak karena "mirip akun lain".
+   */
+  app.post(
+    "/api/admin/users/:id/reset-face",
+    requireAuth,
+    requirePermission("users.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const userId = Number(req.params.id);
+      if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: "ID pengguna tidak valid." });
+      }
+      const target = db
+        .prepare(`SELECT id, company_id, role, full_name FROM users WHERE id = ?`)
+        .get(userId) as { id: number; company_id: number; role: string; full_name: string } | undefined;
+      if (
+        !target ||
+        (req.user!.role !== "super_admin" && target.company_id !== req.user!.company_id)
+      ) {
+        return res.status(404).json({ error: "Pengguna tidak ditemukan." });
+      }
+      if (target.role === "super_admin" && req.user!.role !== "super_admin") {
+        return res.status(403).json({ error: "Wajah Super Admin tidak dapat direset lewat menu ini." });
+      }
+      db.prepare(`UPDATE users SET face_embedding = NULL, face_enrollment_url = NULL WHERE id = ?`).run(userId);
+      logAudit(
+        target.company_id,
+        req.user,
+        "FACE_RESET",
+        "user",
+        userId,
+        `Data wajah ${target.full_name} direset; wajib scan wajah ulang saat masuk.`,
       );
       res.json({ ok: true });
     },

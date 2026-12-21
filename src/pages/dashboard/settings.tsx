@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Check, Clock, Database, Download, Headset, MapPin, Pencil, Play, Plus, RefreshCw, ScrollText, Settings as SettingsIcon, ShieldCheck, Siren, SlidersHorizontal, Smartphone, Trash2, UserCheck, Users, X } from "lucide-react";
+import { BellRing, Check, Clock, Database, Download, Headset, MapPin, Pencil, Play, Plus, RefreshCw, ScanFace, ScrollText, Settings as SettingsIcon, ShieldCheck, Siren, SlidersHorizontal, Smartphone, Trash2, UserCheck, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -64,6 +64,7 @@ interface AdminUser {
   is_active: number;
   device_model?: string;
   device_fingerprint?: string;
+  face_enrolled?: number;
 }
 
 interface EditUserForm {
@@ -303,6 +304,21 @@ export default function SettingsPage() {
     },
     onError: showError,
   });
+
+  const resetFaceMutation = useMutation({
+    mutationFn: (id: number) =>
+      apiFetch(`/api/admin/users/${id}/reset-face`, { method: "POST" }),
+    onSuccess: () => {
+      setActionError("");
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    },
+    onError: showError,
+  });
+  const resetWajah = (u: AdminUser) => {
+    if (window.confirm(t("pengaturan.resetWajahKonfirmasi", { nama: u.full_name }))) {
+      resetFaceMutation.mutate(u.id);
+    }
+  };
 
   const createUserMutation = useMutation({
     mutationFn: () =>
@@ -653,6 +669,19 @@ export default function SettingsPage() {
                         },
                       ]
                     : []),
+                  ...(u.face_enrolled && canManageUser(u)
+                    ? [
+                        {
+                          id: `reset-wajah-${u.id}`,
+                          label: t("pengaturan.resetWajah"),
+                          ariaLabel: t("pengaturan.resetWajahNama", { nama: u.full_name }),
+                          icon: <ScanFace className="h-4 w-4" />,
+                          tone: "secondary" as const,
+                          disabled: resetFaceMutation.isPending,
+                          onClick: () => resetWajah(u),
+                        },
+                      ]
+                    : []),
                   ...(canManageUser(u)
                     ? [
                         {
@@ -825,6 +854,19 @@ export default function SettingsPage() {
                         >
                           <UserCheck className="h-3.5 w-3.5" />
                           <span>{copy("pengaturan.setReset", "pengaturan.setResetDevice")}</span>
+                        </Button>
+                      )}
+                      {Boolean(u.face_enrolled) && canManageUser(u) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-9 px-2 text-sm"
+                          disabled={resetFaceMutation.isPending}
+                          aria-label={t("pengaturan.resetWajahNama", { nama: u.full_name })}
+                          onClick={() => resetWajah(u)}
+                        >
+                          <ScanFace className="h-3.5 w-3.5" />
+                          <span>{t("pengaturan.resetWajah")}</span>
                         </Button>
                       )}
                       {canManageUser(u) && (
