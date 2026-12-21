@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -113,6 +113,20 @@ export default function DashboardLayout() {
   } = useWs();
   const qc = useQueryClient();
   const location = useLocation();
+  const jenisNavigasi = useNavigationType();
+  // Arah geser halaman: masuk dari kanan saat membuka menu, dari kiri saat
+  // kembali (tombol back HP atau pulang ke beranda/peta).
+  const arahHalaman = useRef<{ path: string; arah: "maju" | "mundur" }>({
+    path: location.pathname,
+    arah: "maju",
+  });
+  if (arahHalaman.current.path !== location.pathname) {
+    const tingkat = (p: string) => (p === "/dashboard" || p === "/dashboard/beranda" ? 0 : 1);
+    const mundur =
+      jenisNavigasi === "POP" ||
+      tingkat(location.pathname) < tingkat(arahHalaman.current.path);
+    arahHalaman.current = { path: location.pathname, arah: mundur ? "mundur" : "maju" };
+  }
   const navigate = useNavigate();
   // Modul 1.4: heartbeat berkala selagi pengguna masuk, agar dashboard tidak
   // salah menandai petugas sebagai "Tidak terhubung". Jeda diatur admin.
@@ -970,6 +984,7 @@ export default function DashboardLayout() {
         <main
           key={location.pathname}
           id="konten-dashboard"
+          data-arah={arahHalaman.current.arah}
           tabIndex={-1}
           className={`lp-halaman-masuk flex-1 ${IS_ANDROID_BUILD ? "lp-android-main" : "p-4 lg:p-6"} ${
             IS_ANDROID_BUILD && location.pathname === "/dashboard" ? "lp-android-main--home lp-android-main--map" : ""

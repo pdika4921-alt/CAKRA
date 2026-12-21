@@ -32,6 +32,8 @@ interface PersonelTerdaftar {
   idPegawai: string | null;
   peran: string;
   site: string | null;
+  ptId: number | null;
+  pt: string | null;
   fotoUrl: string | null;
   telepon: string | null;
   email: string | null;
@@ -79,23 +81,32 @@ function tanggalPendek(nilai: string | null): string {
 export default function PersonelTerdaftarPage() {
   const navigate = useNavigate();
   const { t } = useBahasa();
-  const { companies, sites, selectedCompanyId, selectedSiteId } = useAuth();
+  const { user, companies, sites, selectedCompanyId, selectedSiteId } = useAuth();
+  const superAdmin = user?.role === "super_admin";
   const [cari, setCari] = useState("");
   const [saring, setSaring] = useState<SaringStatus>("semua");
   const [saringSite, setSaringSite] = useState<string>("semua");
+  /** Khusus super admin: "semua" = seluruh PT, atau id PT tertentu. */
+  const [saringPt, setSaringPt] = useState<string>("semua");
 
+  const ptDiminta = superAdmin ? saringPt : selectedCompanyId ? String(selectedCompanyId) : "";
   const { data, isLoading } = useQuery<ResponsTerdaftar>({
-    queryKey: ["personel-terdaftar", selectedCompanyId, selectedSiteId],
+    queryKey: ["personel-terdaftar", ptDiminta, superAdmin ? null : selectedSiteId],
     queryFn: () => {
       const params = new URLSearchParams();
-      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
-      if (selectedSiteId) params.set("siteId", String(selectedSiteId));
+      if (ptDiminta) params.set("companyId", ptDiminta);
+      // Site global hanya berlaku untuk PT yang sedang dibuka; super admin
+      // menyaring site lewat pilihan di halaman ini.
+      if (!superAdmin && selectedSiteId) params.set("siteId", String(selectedSiteId));
       return apiFetch<ResponsTerdaftar>(`/api/personel/terdaftar?${params.toString()}`);
     },
   });
 
-  const namaPt =
-    companies.find((c) => c.id === selectedCompanyId)?.name ?? companies[0]?.name ?? "PT";
+  const lihatSemuaPt = superAdmin && saringPt === "semua";
+  const idPtTampil = superAdmin ? (lihatSemuaPt ? null : Number(saringPt)) : selectedCompanyId;
+  const namaPt = lihatSemuaPt
+    ? t("peta.semuaPt")
+    : companies.find((c) => c.id === idPtTampil)?.name ?? companies[0]?.name ?? "PT";
 
   const jumlahUbin = (key: SaringStatus): number => {
     const r = data?.ringkas;
@@ -114,10 +125,10 @@ export default function PersonelTerdaftarPage() {
     const daftar = new Set<string>();
     for (const p of data?.personel ?? []) if (p.site) daftar.add(p.site);
     for (const s of sites) {
-      if (!selectedCompanyId || s.company_id === selectedCompanyId) daftar.add(s.name);
+      if (!idPtTampil || s.company_id === idPtTampil) daftar.add(s.name);
     }
     return Array.from(daftar).sort((a, b) => a.localeCompare(b, "id"));
-  }, [data?.personel, sites, selectedCompanyId]);
+  }, [data?.personel, sites, idPtTampil]);
 
   const terlihat = useMemo(() => {
     const kunci = cari.trim().toLowerCase();
@@ -130,7 +141,8 @@ export default function PersonelTerdaftarPage() {
       return (
         p.nama.toLowerCase().includes(kunci) ||
         (p.idPegawai ?? "").toLowerCase().includes(kunci) ||
-        (p.site ?? "").toLowerCase().includes(kunci)
+        (p.site ?? "").toLowerCase().includes(kunci) ||
+        (p.pt ?? "").toLowerCase().includes(kunci)
       );
     });
   }, [data?.personel, cari, saring, saringSite]);
@@ -192,6 +204,26 @@ export default function PersonelTerdaftarPage() {
               aria-label={t("peta.cariPersonelAria")}
             />
           </label>
+          {superAdmin ? (
+            <select
+              className="lp-personel-select"
+              value={saringPt}
+              onChange={(e) => {
+                setSaringPt(e.target.value);
+                setSaringSite("semua");
+              }}
+              aria-label={t("peta.saringPt")}
+            >
+              <option value="semua">{t("peta.semuaPt")}</option>
+              {[...companies]
+                .sort((a, b) => a.name.localeCompare(b.name, "id"))
+                .map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          ) : null}
           <select
             className="lp-personel-select"
             value={saringSite}
@@ -231,6 +263,9 @@ export default function PersonelTerdaftarPage() {
                 status={statusKartu(p)}
                 lencana={lencanaKartu(p)}
                 rincian={[
+                  ...(lihatSemuaPt
+                    ? [{ ikon: "info" as const, label: t("peta.perusahaan"), nilai: p.pt || "-" }]
+                    : []),
                   { ikon: "info", label: t("peta.peran"), nilai: ROLE_LABELS[p.peran] ?? p.peran },
                   { ikon: "info", label: t("peta.bergabung"), nilai: tanggalPendek(p.tanggalGabung) },
                   {

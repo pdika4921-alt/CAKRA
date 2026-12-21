@@ -108,19 +108,63 @@ html.is-apk .lp-layar-muat {
 .lp-halaman-masuk {
   animation: lp-halaman-masuk var(--lp-durasi-halaman) var(--lp-gerak-lembut) backwards;
 }
-/* Versi APK punya aturan lama `.lp-android-dashboard #konten-dashboard`
-   (lp-page-enter .28s) yang mengalahkan kelas di atas — makanya pindah menu
-   di APK tetap "kaget". Di sini <main> tidak dianimasikan; yang dianimasikan
-   isinya, supaya halaman yang baru selesai diunduh (setelah loader) juga
-   masuk dengan lembut, bukan muncul tiba-tiba. */
+/* Pindah menu = GESER (slide). Membuka menu: isi masuk dari kanan;
+   kembali ke beranda/peta atau tombol back: dari kiri (data-arah di <main>).
+
+   Kenapa tidak menggeser <main> atau akar halaman begitu saja:
+   bar judul APK (.lp-topbar dkk.) memakai position: fixed. Elemen yang
+   sedang di-translate menjadi "wadah" bagi anak fixed-nya, sehingga bar
+   judul ikut turun/bergeser selama animasi lalu MELOMPAT saat selesai —
+   itulah transisi yang terasa nge-lag/bug (mis. Kendali Patroli).
+   Jadi: yang digeser hanya bagian yang TIDAK berisi bar judul; bar judul
+   sendiri cukup memudar (opacity tidak mengubah posisi fixed).
+
+   Aturan lama `.lp-android-dashboard #konten-dashboard` (lp-page-enter)
+   juga dimatikan di sini — dulu ia mengalahkan transisi lembut. */
+:root {
+  --lp-durasi-geser: .72s;
+  --lp-gerak-geser: cubic-bezier(.22, 1, .36, 1);
+}
 html body #konten-dashboard.lp-halaman-masuk {
   animation: none;
+  /* Isi yang sedang digeser tidak boleh memunculkan gulir ke samping. */
+  overflow-x: clip;
 }
+/* Cadangan untuk WebView lama tanpa :has() — cukup memudar, posisi aman. */
 html body #konten-dashboard.lp-halaman-masuk > * {
-  animation: lp-halaman-masuk var(--lp-durasi-halaman) var(--lp-gerak-lembut) backwards;
+  animation: lp-pudar-masuk var(--lp-durasi-geser) var(--lp-gerak-pudar) backwards;
 }
-html body #konten-dashboard.lp-halaman-masuk > .lp-halaman-muat {
-  animation: lp-pudar-masuk .7s var(--lp-gerak-pudar) .12s backwards;
+/* Bagian halaman yang bebas bar judul: digeser masuk. */
+html body #konten-dashboard.lp-halaman-masuk > :not(:has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock)),
+html body #konten-dashboard.lp-halaman-masuk > :has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock) > :not(:is(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock, .fixed)):not(:has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock)),
+html body #konten-dashboard.lp-halaman-masuk > :has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock) > :has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock) > :not(:is(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock, .fixed)) {
+  animation: lp-geser-maju var(--lp-durasi-geser) var(--lp-gerak-geser) backwards;
+}
+html body #konten-dashboard.lp-halaman-masuk[data-arah="mundur"] > :not(:has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock)),
+html body #konten-dashboard.lp-halaman-masuk[data-arah="mundur"] > :has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock) > :not(:is(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock, .fixed)):not(:has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock)),
+html body #konten-dashboard.lp-halaman-masuk[data-arah="mundur"] > :has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock) > :has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock) > :not(:is(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock, .fixed)) {
+  animation-name: lp-geser-mundur;
+}
+/* Pembungkus yang berisi bar judul: tidak dianimasikan sendiri. */
+html body #konten-dashboard.lp-halaman-masuk > :has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock),
+html body #konten-dashboard.lp-halaman-masuk > * > :has(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar, .lp-sub-lock) {
+  animation: none;
+}
+/* Bar judul: hanya memudar, posisinya tidak pernah bergeser. */
+html body #konten-dashboard.lp-halaman-masuk :is(.lp-topbar, .lp-attendance-topbar, .lp-patrol-topbar, .lp-chat-topbar, .lp-incident-topbar, .lp-payroll-topbar, .lp-shift-topbar, .lp-kasbon-topbar, .lp-team-topbar) {
+  animation: lp-pudar-masuk .5s var(--lp-gerak-pudar) backwards;
+}
+/* Loader halaman: memudar saja, sedikit ditunda supaya tidak berkedip. */
+html body #konten-dashboard.lp-halaman-masuk[data-arah] > .lp-halaman-muat {
+  animation: lp-pudar-masuk .6s var(--lp-gerak-pudar) .12s backwards;
+}
+@keyframes lp-geser-maju {
+  from { opacity: 0; translate: 44px 0; }
+  45% { opacity: .9; }
+}
+@keyframes lp-geser-mundur {
+  from { opacity: 0; translate: -44px 0; }
+  45% { opacity: .9; }
 }
 @keyframes lp-halaman-masuk {
   from { opacity: 0; translate: 0 6px; }
@@ -338,6 +382,8 @@ html body #konten-dashboard.lp-halaman-masuk > .lp-halaman-muat {
   .lp-app-masuk,
   .lp-halaman-masuk,
   html body #konten-dashboard.lp-halaman-masuk > *,
+  html body #konten-dashboard.lp-halaman-masuk > * > *,
+  html body #konten-dashboard.lp-halaman-masuk > * > * > *,
   .lp-live-pill-masuk,
   .lp-live-pill-aksi,
   .lp-login .lp-login-alert.lp-login-alert {

@@ -153,6 +153,22 @@ cek("Satpam TIDAK melihat kontak", r.body?.bolehLihatKontak === false);
 cek("nomor telepon disembunyikan untuk Satpam",
   (r.body?.personel ?? []).every((p: any) => p.telepon === null));
 
+console.log("--- Modul 4b: Super Admin melihat semua PT ---");
+r = await api(superTok, `/api/personel/terdaftar?companyId=semua`);
+const semua: any[] = r.body?.personel ?? [];
+cek("Super Admin boleh membuka semua PT", r.status === 200, `status=${r.status}`);
+cek("personel PT lain ikut tampil", semua.some((p) => p.nama === "Personel PT Lain"));
+cek("personel PT utama juga tampil", semua.some((p) => p.ptId === PT));
+cek("nama PT ikut dikirim per personel", semua.every((p) => "pt" in p && "ptId" in p));
+cek("total semua PT >= total satu PT", semua.length >= daftar.length, `${semua.length} vs ${daftar.length}`);
+r = await api(guardTok, `/api/personel/terdaftar?companyId=semua`);
+cek("Satpam TIDAK bisa membuka semua PT (tetap PT sendiri)",
+  r.status === 200 && !(r.body?.personel ?? []).some((p: any) => p.nama === "Personel PT Lain"),
+  `status=${r.status}`);
+const halamanPersonel = readFileSync(join("src", "pages", "dashboard", "personel.tsx"), "utf8");
+cek("saringan PT hanya untuk Super Admin",
+  /superAdmin \? \(\s*<select/.test(halamanPersonel) && /aria-label=\{t\("peta\.saringPt"\)\}/.test(halamanPersonel));
+
 console.log("--- Modul 5: tanpa sesi ditolak ---");
 r = await api("token-palsu", `/api/personel/harian?companyId=${PT}`);
 cek("daftar harian butuh sesi", r.status === 401, `status=${r.status}`);

@@ -207,7 +207,10 @@ export function registerPersonel({
     requireAuth,
     requirePermission("monitoring.view"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req);
+      // Super admin boleh melihat personel SEMUA PT sekaligus (companyId=semua).
+      // Peran lain tetap terkunci ke PT-nya sendiri lewat resolveCompanyScope.
+      const semuaPt = req.user!.role === "super_admin" && req.query.companyId === "semua";
+      const companyId = semuaPt ? null : resolveCompanyScope(req);
       const siteId = req.query.siteId ? Number(req.query.siteId) : null;
       // Nomor telepon & email adalah data pribadi: hanya untuk pengelola
       // pengguna, bukan untuk semua yang bisa membuka peta.
@@ -217,16 +220,17 @@ export function registerPersonel({
         .prepare(
           `SELECT u.id, u.full_name, u.nik, u.role, u.phone, u.email, u.join_date,
                   u.approval_status, u.is_active, u.face_enrollment_url,
-                  u.site_id, s.name AS site_name,
+                  u.site_id, s.name AS site_name, u.company_id, c.name AS company_name,
                   (SELECT a.attendance_date FROM attendance_logs a
                     WHERE a.user_id = u.id AND a.company_id = u.company_id
                     ORDER BY a.attendance_date DESC LIMIT 1) AS absen_terakhir
              FROM users u
              LEFT JOIN sites s ON s.id = u.site_id
-            WHERE u.company_id = ?
+             LEFT JOIN companies c ON c.id = u.company_id
+            WHERE (? IS NULL OR u.company_id = ?)
             ORDER BY u.is_active DESC, u.full_name ASC`,
         )
-        .all(companyId) as Array<Record<string, unknown>>;
+        .all(companyId, companyId) as Array<Record<string, unknown>>;
 
       const tersaring = siteId ? baris.filter((b) => Number(b.site_id) === siteId) : baris;
 
@@ -236,6 +240,8 @@ export function registerPersonel({
         idPegawai: (b.nik as string) || null,
         peran: String(b.role || ""),
         site: (b.site_name as string) || null,
+        ptId: b.company_id == null ? null : Number(b.company_id),
+        pt: (b.company_name as string) || null,
         fotoUrl: (b.face_enrollment_url as string) || null,
         telepon: bolehLihatKontak ? (b.phone as string) || null : null,
         email: bolehLihatKontak ? (b.email as string) || null : null,
