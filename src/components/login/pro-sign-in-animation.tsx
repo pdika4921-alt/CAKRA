@@ -60,7 +60,7 @@ export function ProSignInAnimation({
 }: ProSignInAnimationProps) {
   const { t } = useBahasa();
   return (
-    <div className={compact ? "lp-login lp-login-compact" : "lp-login"}>
+    <div className={`${compact ? "lp-login lp-login-compact" : "lp-login"} lp-login-masuk`}>
       <svg className="lp-login-defs" aria-hidden="true" style={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}>
         <symbol id="lp-login-mail" viewBox="0 0 24 24">
           <g fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5">

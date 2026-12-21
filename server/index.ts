@@ -1441,14 +1441,17 @@ async function startServer() {
               .all(user.company_id);
 
     const ekstra = db
-      .prepare(`SELECT profile_photo_url, face_embedding FROM users WHERE id = ?`)
-      .get(user.id) as { profile_photo_url?: string | null; face_embedding?: string | null } | undefined;
+      .prepare(`SELECT profile_photo_url, face_embedding, must_change_password FROM users WHERE id = ?`)
+      .get(user.id) as
+      | { profile_photo_url?: string | null; face_embedding?: string | null; must_change_password?: number | null }
+      | undefined;
     res.json({
       user: {
         ...user,
         nik: maskNik(user.nik),
         profile_photo_url: ekstra?.profile_photo_url || null,
         face_enrolled: punyaWajahTerdaftar(ekstra?.face_embedding),
+        must_change_password: Boolean(ekstra?.must_change_password),
         permissions: getEffectivePermissions(
           user.role === "super_admin" ? 0 : user.company_id,
           user.role,
@@ -1704,12 +1707,22 @@ async function startServer() {
       return res.status(400).json({ error: "Kata sandi baru minimal 8 karakter." });
     }
     const row = db
-      .prepare(`SELECT password_hash FROM users WHERE id = ?`)
-      .get(req.user!.id) as { password_hash: string | null } | undefined;
-    if (row?.password_hash && !verifyPassword(String(currentPassword || ""), row.password_hash)) {
+      .prepare(`SELECT password_hash, must_change_password FROM users WHERE id = ?`)
+      .get(req.user!.id) as { password_hash: string | null; must_change_password?: number | null } | undefined;
+    // Akun bersandi awal (wajib ganti) baru saja login dengan sandi itu, jadi
+    // sandi lama tidak ditanyakan lagi — cukup pastikan sandi baru berbeda.
+    const wajibGanti = Boolean(row?.must_change_password);
+    if (
+      !wajibGanti &&
+      row?.password_hash &&
+      !verifyPassword(String(currentPassword || ""), row.password_hash)
+    ) {
       return res.status(401).json({ error: "Kata sandi saat ini tidak sesuai." });
     }
-    db.prepare(`UPDATE users SET password_hash = ? WHERE id = ?`).run(
+    if (row?.password_hash && verifyPassword(String(newPassword), row.password_hash)) {
+      return res.status(400).json({ error: "Kata sandi baru harus berbeda dari kata sandi awal." });
+    }
+    db.prepare(`UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?`).run(
       hashPassword(String(newPassword)),
       req.user!.id,
     );
@@ -3249,6 +3262,13 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
 
 /** Batas baris per unggahan Tambah Banyak Pengguna. */
 const BATAS_TAMBAH_BANYAK = 500;
+
+/**
+ * Sandi awal bila kolom "Kata Sandi" pada berkas Tambah Banyak dikosongkan.
+ * Akun hasil Tambah Banyak selalu ditandai must_change_password, sehingga
+ * sandi ini hanya berlaku sampai pemilik akun menggantinya saat pertama masuk.
+ */
+const SANDI_AWAL_BAKU = "1234";
 
 /** Isian kolom "Peran" pada berkas Tambah Banyak -> kode peran sistem. */
 const ALIAS_PERAN: Record<string, string> = {
@@ -7139,7 +7159,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         const nama = String(r?.nama ?? "").trim().replace(/\s+/g, " ");
         const email = String(r?.email ?? "").trim().toLowerCase();
         const hp = String(r?.hp ?? "").trim();
-        const sandi = String(r?.sandi ?? "");
+        // Sandi kosong = sandi awal standar; tetap wajib diganti saat pertama masuk.
+        const sandi = String(r?.sandi ?? "").trim() || SANDI_AWAL_BAKU;
         const peranMentah = norm(r?.peran);
         const peran = peranMentah ? ALIAS_PERAN[peranMentah] : "guard";
         const galat: string[] = [];
@@ -7152,7 +7173,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         if (!email) galat.push("Email wajib diisi.");
         else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) galat.push("Format email tidak valid.");
         if (hp && !/^[+0-9 ()-]{6,20}$/.test(hp)) galat.push("No HP tidak valid.");
-        if (sandi.length < 8) galat.push("Kata sandi minimal 8 karakter.");
+        if (sandi.length < 4) galat.push("Kata sandi awal minimal 4 karakter.");
         if (!peran) galat.push(`Peran "${r?.peran}" tidak dikenal (Petugas, Supervisor, Admin, Owner, Klien).`);
 
         let siteId: number | null = null;
@@ -7192,8 +7213,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         hashes.push(...(await Promise.all(siap.slice(i, i + 8).map((x) => hashPasswordAsync(x.data.sandi)))));
       }
       const sisip = db.prepare(
-        `INSERT INTO users (company_id, site_id, nik, full_name, email, phone, password_hash, role, approval_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved')`,
+        `INSERT INTO users (company_id, site_id, nik, full_name, email, phone, password_hash, role, approval_status, must_change_password)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', 1)`,
       );
       let dibuat = 0;
       db.transaction(() => {
@@ -7259,8 +7280,10 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         return res.status(400).json({ error: "Status persetujuan tidak valid." });
       }
       const nextPassword = password ? String(password) : "";
-      if (nextPassword && nextPassword.length < 8) {
-        return res.status(400).json({ error: "Kata sandi baru minimal 8 karakter." });
+      // Sandi yang diset admin adalah sandi awal (boleh pendek, mis. "1234"):
+      // pemilik akun wajib menggantinya sendiri saat masuk berikutnya.
+      if (nextPassword && nextPassword.length < 4) {
+        return res.status(400).json({ error: "Kata sandi awal minimal 4 karakter." });
       }
 
       const target = db
@@ -7319,7 +7342,11 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       if (isActive !== undefined) {
         add("is_active", isActive === true || isActive === 1 || isActive === "1" ? 1 : 0);
       }
-      if (nextPassword) add("password_hash", hashPassword(nextPassword));
+      if (nextPassword) {
+        add("password_hash", hashPassword(nextPassword));
+        // Mengganti sandi akun sendiri tidak perlu dipaksa ganti lagi.
+        add("must_change_password", target.id === req.user!.id ? 0 : 1);
+      }
       values.push(userId, companyId);
 
       db.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ? AND company_id = ?`).run(

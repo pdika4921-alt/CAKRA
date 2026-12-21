@@ -164,8 +164,8 @@ async function unduhTemplate(sites: Array<{ code: string; name: string }>) {
   const contohSite = sites[0]?.code || sites[0]?.name || "KODE-SITE";
   const aoa = [
     JUDUL_TEMPLATE.map(([, j]) => j),
-    ["3201010101010001", "Budi Santoso", "budi@contoh.co.id", "081234567890", "Rahasia123", contohSite, "Petugas"],
-    ["3201010101010002", "Siti Aminah", "siti@contoh.co.id", "081298765432", "Rahasia456", contohSite, "Supervisor"],
+    ["3201010101010001", "Budi Santoso", "budi@contoh.co.id", "081234567890", "1234", contohSite, "Petugas"],
+    ["3201010101010002", "Siti Aminah", "siti@contoh.co.id", "081298765432", "", contohSite, "Supervisor"],
   ];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   // NIK & No HP sebagai TEKS supaya Excel tidak membulatkan angka panjang.

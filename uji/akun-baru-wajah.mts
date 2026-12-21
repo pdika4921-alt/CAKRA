@@ -70,7 +70,9 @@ const api = async (path: string, id: number, init: RequestInit = {}) => {
 const bulk = (id: number, rows: unknown[], dryRun: boolean) =>
   api("/api/admin/users/bulk", id, { method: "POST", body: JSON.stringify({ companyId: 1, dryRun, rows }) });
 
-const NIK = (n: number) => `UJIBNY${Date.now() % 1_000_000}${n}`;
+// Cap waktu diambil SEKALI: NIK(1) harus selalu sama agar uji "NIK ganda" stabil.
+const CAP_NIK = Date.now() % 1_000_000;
+const NIK = (n: number) => `UJIBNY${CAP_NIK}${n}`;
 const baris = [
   { baris: 2, nik: NIK(1), nama: "Petugas Satu", email: `p1${DOMAIN}`, hp: "081234567890", sandi: "Rahasia123", site: site.code, peran: "Petugas" },
   { baris: 3, nik: NIK(2), nama: "Admin Dua", email: `a2${DOMAIN}`, hp: "", sandi: "Rahasia123", site: "", peran: "Admin" },
@@ -95,7 +97,7 @@ cek("pratinjau 200", r.status === 200, `status=${r.status} ${r.body?.error || ""
 cek("2 baris valid, 8 bermasalah", r.body?.valid === 2 && r.body?.gagal === 8, `valid=${r.body?.valid} gagal=${r.body?.gagal}`);
 cek("pratinjau tidak menyimpan apa pun", !db.prepare("SELECT 1 FROM users WHERE email = ?").get(`p1${DOMAIN}`));
 cek("email tidak valid terdeteksi", /email tidak valid/i.test(galatBaris(r, 4)));
-cek("sandi < 8 terdeteksi", /minimal 8/.test(galatBaris(r, 5)));
+cek("sandi awal < 4 terdeteksi", /minimal 4/.test(galatBaris(r, 5)));
 cek("site tidak dikenal terdeteksi", /tidak ditemukan/.test(galatBaris(r, 6)));
 cek("peran tidak dikenal terdeteksi", /tidak dikenal/.test(galatBaris(r, 7)));
 cek("email ganda dalam berkas terdeteksi", /ganda/.test(galatBaris(r, 8)));
@@ -181,6 +183,56 @@ r = await api("/api/me/photo", p1.id, { method: "DELETE" });
 cek("hapus foto profil", r.status === 200 && r.body?.profile_photo_url === null);
 r = await api("/api/auth/me", p1.id);
 cek("/auth/me kembali tanpa foto", r.body?.user?.profile_photo_url === null);
+
+console.log("--- sandi awal 1234 + wajib ganti sandi ---");
+const masuk = (identifier: string, password: string, fp: string) =>
+  fetch(`${BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier, password, deviceFingerprint: fp, deviceModel: "Uji" }),
+  });
+r = await bulk(
+  superAdmin,
+  [
+    { baris: 2, nik: NIK(21), nama: "Sandi Kosong", email: `p21${DOMAIN}`, hp: "", sandi: "", site: site.code, peran: "Petugas" },
+    { baris: 3, nik: NIK(22), nama: "Sandi 1234", email: `p22${DOMAIN}`, hp: "", sandi: "1234", site: site.name, peran: "Supervisor" },
+  ],
+  false,
+);
+cek("tambah banyak: sandi kosong & '1234' diterima", r.body?.dibuat === 2, `dibuat=${r.body?.dibuat} ${JSON.stringify(r.body?.hasil?.map((h: any) => h.galat))}`);
+const p21 = db.prepare("SELECT id, must_change_password FROM users WHERE email = ?").get(`p21${DOMAIN}`) as any;
+const p22 = db.prepare("SELECT id, must_change_password FROM users WHERE email = ?").get(`p22${DOMAIN}`) as any;
+cek("akun tambah banyak ditandai wajib ganti sandi", p21?.must_change_password === 1 && p22?.must_change_password === 1);
+cek("sandi kosong = 1234 (bisa login)", (await masuk(`p21${DOMAIN}`, "1234", "DEV-uji-sandi-21")).status === 200);
+cek("sandi '1234' bisa login", (await masuk(`p22${DOMAIN}`, "1234", "DEV-uji-sandi-22")).status === 200);
+r = await api("/api/auth/me", p21.id);
+cek("/auth/me: must_change_password = true", r.body?.user?.must_change_password === true);
+const ganti = (id: number, body: object) =>
+  api("/api/auth/change-password", id, { method: "POST", body: JSON.stringify(body) });
+r = await ganti(p21.id, { newPassword: "1234567" });
+cek("sandi baru < 8 ditolak", r.status === 400, `status=${r.status}`);
+r = await ganti(p21.id, { newPassword: "SandiBaru#2026" });
+cek("wajib ganti: sandi lama tidak ditanya, ganti berhasil", r.status === 200, `status=${r.status} ${r.body?.error || ""}`);
+r = await api("/api/auth/me", p21.id);
+cek("/auth/me: must_change_password = false setelah ganti", r.body?.user?.must_change_password === false);
+cek("sandi 1234 tidak berlaku lagi", (await masuk(`p21${DOMAIN}`, "1234", "DEV-uji-sandi-21")).status === 401);
+cek("sandi baru berlaku", (await masuk(`p21${DOMAIN}`, "SandiBaru#2026", "DEV-uji-sandi-21")).status === 200);
+r = await ganti(p21.id, { newPassword: "SandiLain#2026" });
+cek("setelah itu ganti sandi kembali butuh sandi lama", r.status === 401, `status=${r.status}`);
+
+// Reset sandi oleh admin dari Edit Akun -> sandi awal, wajib diganti lagi.
+const dataP21 = db.prepare("SELECT nik, full_name, email, role, site_id FROM users WHERE id = ?").get(p21.id) as any;
+r = await api(`/api/admin/users/${p21.id}`, superAdmin, {
+  method: "PATCH",
+  body: JSON.stringify({
+    companyId: 1, siteId: dataP21.site_id, nik: dataP21.nik, fullName: dataP21.full_name,
+    email: dataP21.email, role: dataP21.role, password: "1234",
+  }),
+});
+cek("admin reset sandi ke '1234' diterima", r.status === 200, `status=${r.status} ${r.body?.error || ""}`);
+cek("reset admin -> wajib ganti sandi lagi", (db.prepare("SELECT must_change_password m FROM users WHERE id = ?").get(p21.id) as any)?.m === 1);
+r = await ganti(p22.id, { newPassword: "1234" });
+cek("sandi baru sama dengan sandi awal ditolak", r.status === 400, `status=${r.status}`);
 
 // Berkas unggahan uji dibiarkan di uploads/ (sama seperti uji lain); data akun dibersihkan.
 bersihkan();

@@ -1,0 +1,319 @@
+/* ============================================================
+   GERAK HALUS — transisi lembut di seluruh aplikasi.
+   1. Layar muat (identik dengan splash index.html) + loader morph.
+   2. Buka aplikasi: halaman login & dasbor memudar masuk bertahap.
+   3. Pindah menu dasbor: konten memudar + naik sedikit.
+   4. Tombol morph: bentuk tombol berubah saat ditekan (lib/tombol-morph.ts).
+   5. Live pill: notifikasi berbentuk kapsul yang mekar dari bulatan.
+
+   Catatan teknis: animasi masuk memakai properti `translate`/`scale` dengan
+   fill-mode "backwards" — setelah selesai tidak ada transform tersisa,
+   sehingga elemen position:fixed di dalamnya (dialog, tombol SOS, peta)
+   kembali mengacu ke layar seperti biasa.
+   ============================================================ */
+
+:root {
+  --lp-gerak-lembut: cubic-bezier(.22, 1, .36, 1);
+  --lp-gerak-pegas: cubic-bezier(.34, 1.45, .5, 1);
+}
+
+/* ---------- 1. Layar muat & loader morph ---------- */
+.lp-layar-muat {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: #f4efe6;
+}
+html.is-native .lp-layar-muat,
+html.is-apk .lp-layar-muat {
+  background: #ffffff;
+}
+.lp-layar-muat > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 34px;
+  padding: 24px;
+}
+.lp-layar-muat img {
+  width: min(42vw, 200px);
+  height: auto;
+  object-fit: contain;
+}
+.lp-morph-bungkus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Halaman dasbor yang sedang diunduh: loader di area konten saja. */
+.lp-halaman-muat {
+  display: grid;
+  place-items: center;
+  min-height: 50vh;
+  animation: lp-pudar-masuk .35s ease both;
+}
+
+/* ---------- 2. Buka aplikasi ---------- */
+@keyframes lp-pudar-masuk {
+  from { opacity: 0; }
+}
+@keyframes lp-naik-masuk {
+  from { opacity: 0; translate: 0 14px; }
+}
+@keyframes lp-logo-masuk {
+  from { opacity: 0; scale: .86; }
+}
+
+/* Login: logo "melanjutkan" dari splash, lalu judul, form, status bertahap. */
+.lp-login-masuk .lp-login-header {
+  animation: lp-pudar-masuk .7s ease .25s backwards;
+}
+.lp-login-masuk .lp-login-mark.lp-login-rise {
+  animation: lp-logo-masuk .8s var(--lp-gerak-lembut) backwards;
+}
+.lp-login-masuk h1.lp-login-rise {
+  animation: lp-naik-masuk .7s var(--lp-gerak-lembut) .1s backwards;
+}
+.lp-login-masuk .lp-login-sub.lp-login-rise {
+  animation: lp-naik-masuk .7s var(--lp-gerak-lembut) .16s backwards;
+}
+.lp-login-masuk .lp-login-form-wrap > :nth-child(n + 4) {
+  animation: lp-naik-masuk .75s var(--lp-gerak-lembut) .24s backwards;
+}
+.lp-login-masuk .lp-login-status {
+  animation: lp-pudar-masuk .8s ease .45s backwards;
+}
+
+/* Dasbor pertama kali tampil: memudar (hanya opacity — aman untuk fixed). */
+.lp-app-masuk {
+  animation: lp-pudar-masuk .5s ease backwards;
+}
+
+/* ---------- 3. Pindah halaman dasbor ---------- */
+/* <main> diberi key=pathname, jadi animasi ini berulang tiap ganti menu. */
+.lp-halaman-masuk {
+  animation: lp-halaman-masuk .45s var(--lp-gerak-lembut) backwards;
+}
+@keyframes lp-halaman-masuk {
+  from { opacity: 0; translate: 0 10px; }
+}
+
+/* ---------- 4. Tombol morph ---------- */
+/* Dijalankan lewat Web Animations API di src/lib/tombol-morph.ts. */
+
+/* ---------- 5. Live pill (notifikasi) ---------- */
+/* Masuk: mekar dari bulatan kecil di tengah menjadi kapsul/kartu penuh. */
+.lp-live-pill-masuk {
+  animation: lp-pill-mekar .62s var(--lp-gerak-lembut) backwards;
+}
+@keyframes lp-pill-mekar {
+  0% { opacity: 0; clip-path: inset(0 calc(50% - 22px) round 999px); translate: 0 -8px; }
+  35% { opacity: 1; clip-path: inset(0 calc(50% - 22px) round 999px); translate: 0 0; }
+  100% { clip-path: inset(0 0 round 999px); }
+}
+
+.lp-live-dot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+.lp-live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: lp-live-denyut 1.6s ease-out infinite;
+}
+@keyframes lp-live-denyut {
+  from { opacity: .75; scale: 1; }
+  to { opacity: 0; scale: 2.8; }
+}
+
+.lp-live-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  width: 100%;
+  max-width: 420px;
+  min-height: 52px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 999px;
+  color: #fff;
+  background: rgba(22, 10, 10, .9);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: 0 14px 30px rgba(20, 4, 4, .32), inset 0 0 0 1px rgba(255, 255, 255, .08);
+  transition: border-radius .45s var(--lp-gerak-lembut), padding .45s var(--lp-gerak-lembut);
+}
+.lp-live-pill.is-terbuka {
+  flex-wrap: wrap;
+  border-radius: 26px;
+  padding: 10px 10px 10px 12px;
+}
+.lp-live-pill.is-danger .lp-live-dot { background: #ef4444; }
+.lp-live-pill.is-danger { box-shadow: 0 14px 30px rgba(120, 8, 8, .4), inset 0 0 0 1px rgba(239, 68, 68, .45); }
+
+.lp-live-pill-isi {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.lp-live-pill-ikon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .12);
+}
+.lp-live-pill-ikon svg { width: 18px; height: 18px; }
+.lp-live-pill-ikon .lp-live-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  box-shadow: 0 0 0 2px rgba(22, 10, 10, .9);
+}
+.lp-live-pill-teks {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.lp-live-pill-teks strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lp-live-pill-teks span {
+  overflow: hidden;
+  color: rgba(255, 255, 255, .72);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.lp-live-pill.is-terbuka .lp-live-pill-teks strong,
+.lp-live-pill.is-terbuka .lp-live-pill-teks span {
+  white-space: normal;
+}
+.lp-live-pill-aksi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  order: 3;
+  flex: 1 0 100%;
+  min-height: 40px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 999px;
+  color: #5c0606;
+  font-size: 12.5px;
+  font-weight: 800;
+  background: #fff;
+  cursor: pointer;
+  animation: lp-naik-masuk .4s var(--lp-gerak-lembut) backwards;
+}
+.lp-live-pill-aksi svg { width: 16px; height: 16px; }
+.lp-live-pill-tutup {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, .12);
+  cursor: pointer;
+}
+.lp-live-pill-tutup svg { width: 16px; height: 16px; }
+
+/* Chip ronde patroli (diciutkan) ikut bergaya live pill. */
+.lp-round-chip.lp-live-pill-masuk {
+  color: #fff;
+  background: rgba(22, 10, 10, .9);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 26px rgba(20, 4, 4, .3), inset 0 0 0 1px rgba(255, 255, 255, .08);
+}
+.lp-round-chip .lp-live-dot { background: #ef4444; }
+/* Kartu alarm ronde: mekar dari pill lalu jadi kartu (sudut 18px). */
+.lp-round-alert.lp-live-pill-masuk {
+  animation-name: lp-kartu-mekar;
+}
+@keyframes lp-kartu-mekar {
+  0% { opacity: 0; clip-path: inset(0 calc(50% - 22px) calc(100% - 44px) round 999px); translate: 0 -8px; }
+  35% { opacity: 1; clip-path: inset(0 calc(50% - 22px) calc(100% - 44px) round 999px); translate: 0 0; }
+  100% { clip-path: inset(0 0 0 round 18px); }
+}
+
+/* Pesan di layar login (galat/berhasil) juga berbentuk pill + titik hidup. */
+.lp-login .lp-login-alert.lp-login-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 22px;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+  /* Lewat background-image: tema kaca APK (apk-kaca.css) memaksa
+     background-color dengan !important, gambar latar tetap menimpanya. */
+  background-image: linear-gradient(rgba(22, 10, 10, .9), rgba(22, 10, 10, .9));
+  box-shadow: 0 10px 24px rgba(20, 4, 4, .22);
+  animation: lp-pill-mekar .55s var(--lp-gerak-lembut) backwards;
+}
+.lp-login .lp-login-alert::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 0 rgba(239, 68, 68, .6);
+  animation: lp-titik-cincin 1.6s ease-out infinite;
+}
+.lp-login .lp-login-alert-success::before {
+  background: #22c55e;
+  box-shadow: 0 0 0 0 rgba(34, 197, 94, .6);
+  animation-name: lp-titik-cincin-hijau;
+}
+@keyframes lp-titik-cincin { to { box-shadow: 0 0 0 9px rgba(239, 68, 68, 0); } }
+@keyframes lp-titik-cincin-hijau { to { box-shadow: 0 0 0 9px rgba(34, 197, 94, 0); } }
+
+/* ---------- Kurangi gerak (pengaturan aksesibilitas HP) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .lp-login-masuk *,
+  .lp-app-masuk,
+  .lp-halaman-masuk,
+  .lp-live-pill-masuk,
+  .lp-live-pill-aksi,
+  .lp-login .lp-login-alert.lp-login-alert {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+  }
+  .lp-live-dot::after { animation: none; }
+}

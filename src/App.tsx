@@ -13,6 +13,8 @@ import { WsProvider } from "@/lib/ws-context";
 import { applyDisplayScale, readDisplayScale } from "@/lib/display-prefs";
 import PenjagaIdle from "@/components/auth/penjaga-idle";
 import PenjagaWajah from "@/components/auth/penjaga-wajah";
+import PenjagaGantiSandi from "@/components/auth/penjaga-ganti-sandi";
+import { LayarMuat } from "@/components/ui/morph-loader";
 
 // Judul WebView APK mengikuti nama aplikasi; web tetap memakai judul index.html.
 if (IS_ANDROID_BUILD && typeof document !== "undefined") {
@@ -73,26 +75,16 @@ const queryClient = new QueryClient({
   },
 });
 
+// Pemuatan awal (halaman login/dasbor belum terunduh) & pemulihan sesi
+// memakai layar yang sama persis dengan splash: logo + loader shape morph.
+// Jadi splash -> layar muat -> halaman terasa satu alur yang lembut, bukan
+// layar gelap/spinner yang muncul tiba-tiba.
 function RouteFallback() {
-  return (
-    <div className="flex min-h-[60vh] items-center justify-center">
-      <div className="flex flex-col items-center gap-3 text-sm text-slate-500">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-sky-500" />
-        Memuat halaman…
-      </div>
-    </div>
-  );
+  return <LayarMuat label="Memuat halaman…" />;
 }
 
 function AuthGate() {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-[#0d0808] text-sm text-[#c9b1b1]">
-      <div className="flex flex-col items-center gap-3">
-        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#3a2222] border-t-[#8b0000]" />
-        Memulihkan sesi…
-      </div>
-    </div>
-  );
+  return <LayarMuat label="Memulihkan sesi…" />;
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -139,15 +131,19 @@ export default function App() {
   React.useEffect(() => {
     const splash = document.getElementById("initial-splash");
     if (!splash) return;
-    // APK tidak perlu splash panjang: langsung menuju menu login.
-    const timer = window.setTimeout(
-      () => {
-        splash.classList.add("is-hidden");
-        window.setTimeout(() => splash.remove(), 320);
-      },
-      isNativeApp ? 0 : 2200,
-    );
-    return () => window.clearTimeout(timer);
+    // Splash tidak lagi memuat pemberitahuan (GPS dsb.), cukup logo + loader.
+    // Ia memudar pelan setelah logo sempat tampil, sehingga perpindahan ke
+    // layar berikutnya (identik/halaman yang ikut memudar masuk) tidak kaget.
+    const sisa = Math.max(0, 650 - performance.now());
+    let hapus = 0;
+    const timer = window.setTimeout(() => {
+      splash.classList.add("is-hidden");
+      hapus = window.setTimeout(() => splash.remove(), 600);
+    }, sisa);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(hapus);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -199,7 +195,10 @@ export default function App() {
                       <PenjagaIdle>
                         {/* Akun baru (dibuat admin) wajib scan wajah saat pertama masuk. */}
                         <PenjagaWajah>
-                          <DashboardLayout />
+                          {/* Lalu sandi awal dari admin (mis. "1234") wajib diganti. */}
+                          <PenjagaGantiSandi>
+                            <DashboardLayout />
+                          </PenjagaGantiSandi>
                         </PenjagaWajah>
                       </PenjagaIdle>
                     </RequireAuth>

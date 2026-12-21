@@ -21,6 +21,8 @@
 @import "./web-theme.css";
 @import "./map-pro.css";
 @import "./apk-kaca.css";
+/* Transisi lembut: buka aplikasi, pindah halaman, tombol morph, live pill. */
+@import "./gerak-halus.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

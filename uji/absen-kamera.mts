@@ -202,8 +202,8 @@ cek("layar masuk APK dipaskan satu layar (penanda hanya pada mode masuk)",
     /dataset\.loginPas = "1"/.test(halLogin));
 cek("panel dialog APK pekat (tidak ikut efek kaca)",
   /\.lp-dialog-overlay \.lp-dialog-panel\.lp-dialog-panel\.lp-dialog-panel \{\s*background-color: #ffffff !important/.test(kaca));
-cek("dasbor dibungkus PenjagaWajah (scan wajah saat pertama masuk)",
-  /<PenjagaWajah>\s*<DashboardLayout \/>\s*<\/PenjagaWajah>/.test(aplikasi));
+cek("dasbor dibungkus PenjagaWajah lalu PenjagaGantiSandi (scan wajah dulu, baru ganti sandi)",
+  /<PenjagaWajah>[\s\S]*?<PenjagaGantiSandi>\s*<DashboardLayout \/>\s*<\/PenjagaGantiSandi>\s*<\/PenjagaWajah>/.test(aplikasi));
 
 console.log(gagal === 0 ? "\nSEMUA UJI KAMERA ABSEN LULUS" : `\n${gagal} UJI GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);

@@ -2,6 +2,7 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { pantauInsetSistem } from './lib/layanan-tugas';
+import { pasangTombolMorph } from './lib/tombol-morph';
 
 /**
  * Penanda APK dipasang dari MODE build, bukan dari deteksi runtime Capacitor.
@@ -20,5 +21,8 @@ if (import.meta.env.MODE === "android") {
 
 // Nilai inset yang sebenarnya diambil dari Android; kelas di atas hanya dasar.
 pantauInsetSistem();
+
+// Semua tombol berubah bentuk (morph) halus saat ditekan.
+pasangTombolMorph();
 
 createRoot(document.getElementById('root')!).render(<App />);

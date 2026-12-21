@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MorphLoader } from "@/components/ui/morph-loader";
 import { Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -488,7 +489,7 @@ export default function DashboardLayout() {
 
   return (
     <div
-      className={`lp-dashboard flex min-h-screen bg-[var(--lp-paper)] text-[var(--lp-ink)] ${
+      className={`lp-dashboard lp-app-masuk flex min-h-screen bg-[var(--lp-paper)] text-[var(--lp-ink)] ${
         IS_ANDROID_BUILD ? "lp-android-dashboard" : ""
       } ${isBerandaPage ? "lp-android-beranda" : ""}`}
       data-scrolled={isiDigulir ? "1" : "0"}
@@ -970,7 +971,7 @@ export default function DashboardLayout() {
           key={location.pathname}
           id="konten-dashboard"
           tabIndex={-1}
-          className={`flex-1 ${IS_ANDROID_BUILD ? "lp-android-main" : "p-4 lg:p-6"} ${
+          className={`lp-halaman-masuk flex-1 ${IS_ANDROID_BUILD ? "lp-android-main" : "p-4 lg:p-6"} ${
             IS_ANDROID_BUILD && location.pathname === "/dashboard" ? "lp-android-main--home lp-android-main--map" : ""
           } ${
             isBerandaPage ? "lp-android-main--beranda" : ""
@@ -995,7 +996,17 @@ export default function DashboardLayout() {
           ) : (
             <>
               <SubscriptionBanner />
-              <Outlet />
+              {/* Halaman yang belum terunduh: loader morph DI DALAM area konten,
+                  header & menu tetap di tempat (dulu seluruh layar diganti). */}
+              <React.Suspense
+                fallback={
+                  <div className="lp-halaman-muat">
+                    <MorphLoader ukuran={40} label={t("akun.memuatHalaman")} />
+                  </div>
+                }
+              >
+                <Outlet />
+              </React.Suspense>
             </>
           )}
         </main>

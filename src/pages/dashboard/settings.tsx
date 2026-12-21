@@ -1456,7 +1456,7 @@ export default function SettingsPage() {
                   !editingUser.fullName ||
                   !editingUser.nik ||
                   !editingUser.email ||
-                  (editingUser.password !== "" && editingUser.password.length < 8) ||
+                  (editingUser.password !== "" && editingUser.password.length < 4) ||
                   updateUserMutation.isPending
                 }
                 onClick={() => updateUserMutation.mutate(editingUser)}

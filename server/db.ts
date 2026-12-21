@@ -1240,6 +1240,9 @@ export function initDatabase() {
   ensureColumn("users", "join_date", "TEXT");
   /* Foto profil pilihan pengguna sendiri (Profil -> Ganti foto). */
   ensureColumn("users", "profile_photo_url", "TEXT");
+  /* Sandi awal dari admin (mis. "1234" lewat Tambah Banyak): wajib diganti
+     pemilik akun setelah scan wajah pertama kali masuk. */
+  ensureColumn("users", "must_change_password", "INTEGER NOT NULL DEFAULT 0");
   /* Snapshot periode: nilai ikut terkunci saat finalisasi. */
   ensureColumn("payroll_periode", "cutoff_mulai", "TEXT");
   ensureColumn("payroll_periode", "cutoff_selesai", "TEXT");

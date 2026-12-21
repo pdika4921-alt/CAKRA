@@ -31,6 +31,8 @@ export interface CurrentUser {
   profile_photo_url?: string | null;
   /** false = wajah belum terdaftar → wajib scan saat pertama masuk. */
   face_enrolled?: boolean;
+  /** true = sandi awal dari admin (mis. "1234") → wajib diganti setelah scan wajah. */
+  must_change_password?: boolean;
 }
 
 export interface CompanyItem {

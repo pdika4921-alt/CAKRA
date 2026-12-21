@@ -63,6 +63,8 @@ export function PatrolRoundCenter() {
   const chimedRef = useRef<Set<number>>(new Set());
   const seenNotifRef = useRef<Set<number> | null>(null);
   const [toasts, setToasts] = useState<AppNotification[]>([]);
+  // Live pill yang sedang dibuka (diketuk) untuk menampilkan isi lengkap.
+  const [pillTerbuka, setPillTerbuka] = useState<number | null>(null);
 
   usePatrolNotificationTap((to) => navigate(to));
 
@@ -123,12 +125,13 @@ export function PatrolRoundCenter() {
     <div className="lp-round-center" aria-live="assertive">
       {showRound && active ? (
         collapsedId === active.id ? (
-          <button type="button" className="lp-round-chip" onClick={() => navigate("/dashboard/patrols")}>
+          <button type="button" className="lp-round-chip lp-live-pill-masuk" onClick={() => navigate("/dashboard/patrols")}>
+            <span className="lp-live-dot" aria-hidden="true" />
             <Footprints aria-hidden="true" />
             {t("patroli.rondeChip", { judul: roundTitle(active), jam: hhmm(active.windowEnd) })}
           </button>
         ) : (
-          <section className="lp-round-alert" role="alert">
+          <section className="lp-round-alert lp-live-pill-masuk" role="alert">
             <span className="lp-round-alert-icon" aria-hidden="true">
               <Footprints />
             </span>
@@ -160,27 +163,51 @@ export function PatrolRoundCenter() {
         )
       ) : null}
 
-      {toasts.map((n) => (
-        <section
-          key={n.id}
-          className={`lp-round-toast ${n.kind === "patrol_escalation" ? "is-danger" : ""}`}
-          role="status"
-        >
-          <BellRing aria-hidden="true" />
-          <div>
-            <strong>{n.title}</strong>
-            <span>{n.body}</span>
-            {n.link ? (
-              <button type="button" onClick={() => closeToast(n, true)}>
+      {/* Notifikasi = "live pill": kapsul yang mekar dari bulatan kecil.
+          Ketuk kapsul untuk membuka isi lengkap & tombol aksinya. */}
+      {toasts.map((n) => {
+        const terbuka = pillTerbuka === n.id;
+        return (
+          <section
+            key={n.id}
+            className={`lp-live-pill lp-live-pill-masuk ${n.kind === "patrol_escalation" ? "is-danger" : ""} ${
+              terbuka ? "is-terbuka" : ""
+            }`}
+            role="status"
+          >
+            <button
+              type="button"
+              className="lp-live-pill-isi"
+              aria-expanded={terbuka}
+              data-tanpa-morph
+              onClick={() => setPillTerbuka(terbuka ? null : n.id)}
+            >
+              <span className="lp-live-pill-ikon" aria-hidden="true">
+                <BellRing />
+                <span className="lp-live-dot" />
+              </span>
+              <span className="lp-live-pill-teks">
+                <strong>{n.title}</strong>
+                <span>{n.body}</span>
+              </span>
+            </button>
+            {terbuka && n.link ? (
+              <button type="button" className="lp-live-pill-aksi" onClick={() => closeToast(n, true)}>
                 {t("patroli.lihatDetail")}
+                <ChevronRight aria-hidden="true" />
               </button>
             ) : null}
-          </div>
-          <button type="button" className="lp-round-toast-close" aria-label={t("patroli.tutup")} onClick={() => closeToast(n, false)}>
-            <X aria-hidden="true" />
-          </button>
-        </section>
-      ))}
+            <button
+              type="button"
+              className="lp-live-pill-tutup"
+              aria-label={t("patroli.tutup")}
+              onClick={() => closeToast(n, false)}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </section>
+        );
+      })}
     </div>
   );
 }
