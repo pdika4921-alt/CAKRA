@@ -134,11 +134,11 @@ export default function App() {
     // Splash tidak lagi memuat pemberitahuan (GPS dsb.), cukup logo + loader.
     // Ia memudar pelan setelah logo sempat tampil, sehingga perpindahan ke
     // layar berikutnya (identik/halaman yang ikut memudar masuk) tidak kaget.
-    const sisa = Math.max(0, 650 - performance.now());
+    const sisa = Math.max(0, 1200 - performance.now());
     let hapus = 0;
     const timer = window.setTimeout(() => {
       splash.classList.add("is-hidden");
-      hapus = window.setTimeout(() => splash.remove(), 600);
+      hapus = window.setTimeout(() => splash.remove(), 1150);
     }, sisa);
     return () => {
       window.clearTimeout(timer);

@@ -54,3 +54,7 @@ _tmp_*
 android/.idea/
 android/local.properties
 *.iml
+
+# Data migrasi petugas (data pribadi) — jangan pernah di-commit
+data migrasi*.xlsx
+~$*.xlsx

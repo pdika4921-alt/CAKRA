@@ -43,6 +43,10 @@ interface VerifyOtpResponse {
 }
 
 // labelKey null = label tidak diterjemahkan (nama peran sama di semua bahasa).
+// Tab trial hanya tampil pada build demo (VITE_TRIAL_LOGIN=1); server juga
+// menolak login trial kecuali TRIAL_LOGIN_ENABLED=1.
+const TRIAL_AKTIF = import.meta.env.VITE_TRIAL_LOGIN === "1";
+
 const TRIAL_ACCOUNTS: Array<{ email: string; role: string; label: string; labelKey: KunciTeks | null }> = [
   { email: "owner@cakra.id", role: "owner", label: "Owner", labelKey: null },
   { email: "admin@cakra.id", role: "company_admin", label: "Admin Perusahaan", labelKey: "akun.peranAdminPerusahaan" },
@@ -800,7 +804,9 @@ export default function LoginPage() {
             >
               {t("login.tabMasuk")}
             </button>
-            <button type="button" className={trialOpen ? "active" : ""} onClick={() => { setTrialOpen((value) => !value); if (mode !== "login") switchMode("login"); }}>{t("akun.tabTrial")}</button>
+            {TRIAL_AKTIF ? (
+              <button type="button" className={trialOpen ? "active" : ""} onClick={() => { setTrialOpen((value) => !value); if (mode !== "login") switchMode("login"); }}>{t("akun.tabTrial")}</button>
+            ) : null}
             <button
               type="button"
               className={mode === "register" ? "active" : ""}
@@ -830,7 +836,7 @@ export default function LoginPage() {
           </div>
         ) : null}
 
-        {trialOpen ? <div className="lp-trial-panel"><button type="button" className="lp-trial-back" onClick={() => { setTrialOpen(false); setError(null); setSuccessMsg(null); }}><ArrowLeft aria-hidden="true" />{t("akun.kembaliMasuk")}</button><strong>{t("akun.trialJudul")}</strong><p>{t("akun.trialSub")}</p>{TRIAL_ACCOUNTS.map((account) => <button type="button" key={account.email} onClick={() => void handleTrialLogin(account.email)} disabled={loading}><span>{account.email}</span><small>{account.labelKey ? t(account.labelKey) : account.label}</small></button>)}</div> : null}
+        {TRIAL_AKTIF && trialOpen ? <div className="lp-trial-panel"><button type="button" className="lp-trial-back" onClick={() => { setTrialOpen(false); setError(null); setSuccessMsg(null); }}><ArrowLeft aria-hidden="true" />{t("akun.kembaliMasuk")}</button><strong>{t("akun.trialJudul")}</strong><p>{t("akun.trialSub")}</p>{TRIAL_ACCOUNTS.map((account) => <button type="button" key={account.email} onClick={() => void handleTrialLogin(account.email)} disabled={loading}><span>{account.email}</span><small>{account.labelKey ? t(account.labelKey) : account.label}</small></button>)}</div> : null}
 
         {mode === "claim" ? (
           <form onSubmit={handleClaimAdmin}>

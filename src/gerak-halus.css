@@ -13,8 +13,20 @@
    ============================================================ */
 
 :root {
-  --lp-gerak-lembut: cubic-bezier(.22, 1, .36, 1);
-  --lp-gerak-pegas: cubic-bezier(.34, 1.45, .5, 1);
+  /* Kurva "lembut": mulai pelan, meluncur, lalu mengendap perlahan —
+     tidak menyentak di awal seperti kurva expo-out. */
+  --lp-gerak-lembut: cubic-bezier(.45, 0, .15, 1);
+  /* Kurva memudar (opacity) yang rata dan tenang. */
+  --lp-gerak-pudar: cubic-bezier(.4, 0, .25, 1);
+  --lp-gerak-pegas: cubic-bezier(.34, 1.3, .5, 1);
+
+  /* Semua durasi di satu tempat — ubah di sini untuk mempercepat/memperlambat. */
+  --lp-durasi-pudar: 1s;        /* dasbor & elemen pendukung memudar masuk */
+  --lp-durasi-masuk: 1.15s;     /* judul/form login naik masuk */
+  --lp-durasi-logo: 1.3s;       /* logo login melanjutkan dari splash */
+  --lp-durasi-halaman: .85s;    /* pindah menu dasbor */
+  --lp-durasi-pill: 1.1s;       /* live pill mekar */
+  --lp-jeda-bertahap: .14s;     /* jarak antar elemen yang muncul bertahap */
 }
 
 /* ---------- 1. Layar muat & loader morph ---------- */
@@ -52,7 +64,7 @@ html.is-apk .lp-layar-muat {
   display: grid;
   place-items: center;
   min-height: 50vh;
-  animation: lp-pudar-masuk .35s ease both;
+  animation: lp-pudar-masuk .7s var(--lp-gerak-pudar) both;
 }
 
 /* ---------- 2. Buka aplikasi ---------- */
@@ -60,44 +72,46 @@ html.is-apk .lp-layar-muat {
   from { opacity: 0; }
 }
 @keyframes lp-naik-masuk {
-  from { opacity: 0; translate: 0 14px; }
+  from { opacity: 0; translate: 0 10px; }
 }
 @keyframes lp-logo-masuk {
-  from { opacity: 0; scale: .86; }
+  from { opacity: 0; scale: .93; }
 }
 
 /* Login: logo "melanjutkan" dari splash, lalu judul, form, status bertahap. */
-.lp-login-masuk .lp-login-header {
-  animation: lp-pudar-masuk .7s ease .25s backwards;
-}
 .lp-login-masuk .lp-login-mark.lp-login-rise {
-  animation: lp-logo-masuk .8s var(--lp-gerak-lembut) backwards;
+  animation: lp-logo-masuk var(--lp-durasi-logo) var(--lp-gerak-lembut) backwards;
 }
 .lp-login-masuk h1.lp-login-rise {
-  animation: lp-naik-masuk .7s var(--lp-gerak-lembut) .1s backwards;
+  animation: lp-naik-masuk var(--lp-durasi-masuk) var(--lp-gerak-lembut) calc(var(--lp-jeda-bertahap) * 2) backwards;
 }
 .lp-login-masuk .lp-login-sub.lp-login-rise {
-  animation: lp-naik-masuk .7s var(--lp-gerak-lembut) .16s backwards;
+  animation: lp-naik-masuk var(--lp-durasi-masuk) var(--lp-gerak-lembut) calc(var(--lp-jeda-bertahap) * 3) backwards;
 }
 .lp-login-masuk .lp-login-form-wrap > :nth-child(n + 4) {
-  animation: lp-naik-masuk .75s var(--lp-gerak-lembut) .24s backwards;
+  animation: lp-naik-masuk var(--lp-durasi-masuk) var(--lp-gerak-lembut) calc(var(--lp-jeda-bertahap) * 4) backwards;
+}
+.lp-login-masuk .lp-login-header {
+  animation: lp-pudar-masuk var(--lp-durasi-pudar) var(--lp-gerak-pudar) calc(var(--lp-jeda-bertahap) * 5) backwards;
 }
 .lp-login-masuk .lp-login-status {
-  animation: lp-pudar-masuk .8s ease .45s backwards;
+  animation: lp-pudar-masuk var(--lp-durasi-pudar) var(--lp-gerak-pudar) calc(var(--lp-jeda-bertahap) * 6) backwards;
 }
 
 /* Dasbor pertama kali tampil: memudar (hanya opacity — aman untuk fixed). */
 .lp-app-masuk {
-  animation: lp-pudar-masuk .5s ease backwards;
+  animation: lp-pudar-masuk var(--lp-durasi-pudar) var(--lp-gerak-pudar) backwards;
 }
 
 /* ---------- 3. Pindah halaman dasbor ---------- */
 /* <main> diberi key=pathname, jadi animasi ini berulang tiap ganti menu. */
 .lp-halaman-masuk {
-  animation: lp-halaman-masuk .45s var(--lp-gerak-lembut) backwards;
+  animation: lp-halaman-masuk var(--lp-durasi-halaman) var(--lp-gerak-lembut) backwards;
 }
 @keyframes lp-halaman-masuk {
-  from { opacity: 0; translate: 0 10px; }
+  from { opacity: 0; translate: 0 6px; }
+  /* Opacity naik lebih dulu & pelan, geseran ikut mengendap di akhir. */
+  40% { opacity: .75; }
 }
 
 /* ---------- 4. Tombol morph ---------- */
@@ -106,7 +120,7 @@ html.is-apk .lp-layar-muat {
 /* ---------- 5. Live pill (notifikasi) ---------- */
 /* Masuk: mekar dari bulatan kecil di tengah menjadi kapsul/kartu penuh. */
 .lp-live-pill-masuk {
-  animation: lp-pill-mekar .62s var(--lp-gerak-lembut) backwards;
+  animation: lp-pill-mekar var(--lp-durasi-pill) var(--lp-gerak-lembut) backwards;
 }
 @keyframes lp-pill-mekar {
   0% { opacity: 0; clip-path: inset(0 calc(50% - 22px) round 999px); translate: 0 -8px; }
@@ -129,7 +143,7 @@ html.is-apk .lp-layar-muat {
   inset: 0;
   border-radius: inherit;
   background: inherit;
-  animation: lp-live-denyut 1.6s ease-out infinite;
+  animation: lp-live-denyut 2.2s var(--lp-gerak-pudar) infinite;
 }
 @keyframes lp-live-denyut {
   from { opacity: .75; scale: 1; }
@@ -151,7 +165,7 @@ html.is-apk .lp-layar-muat {
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   backdrop-filter: blur(14px) saturate(1.3);
   box-shadow: 0 14px 30px rgba(20, 4, 4, .32), inset 0 0 0 1px rgba(255, 255, 255, .08);
-  transition: border-radius .45s var(--lp-gerak-lembut), padding .45s var(--lp-gerak-lembut);
+  transition: border-radius .8s var(--lp-gerak-lembut), padding .8s var(--lp-gerak-lembut);
 }
 .lp-live-pill.is-terbuka {
   flex-wrap: wrap;
@@ -233,7 +247,7 @@ html.is-apk .lp-layar-muat {
   font-weight: 800;
   background: #fff;
   cursor: pointer;
-  animation: lp-naik-masuk .4s var(--lp-gerak-lembut) backwards;
+  animation: lp-naik-masuk .75s var(--lp-gerak-lembut) .1s backwards;
 }
 .lp-live-pill-aksi svg { width: 16px; height: 16px; }
 .lp-live-pill-tutup {
@@ -284,7 +298,7 @@ html.is-apk .lp-layar-muat {
      background-color dengan !important, gambar latar tetap menimpanya. */
   background-image: linear-gradient(rgba(22, 10, 10, .9), rgba(22, 10, 10, .9));
   box-shadow: 0 10px 24px rgba(20, 4, 4, .22);
-  animation: lp-pill-mekar .55s var(--lp-gerak-lembut) backwards;
+  animation: lp-pill-mekar var(--lp-durasi-pill) var(--lp-gerak-lembut) backwards;
 }
 .lp-login .lp-login-alert::before {
   content: "";
@@ -294,7 +308,7 @@ html.is-apk .lp-layar-muat {
   border-radius: 50%;
   background: #ef4444;
   box-shadow: 0 0 0 0 rgba(239, 68, 68, .6);
-  animation: lp-titik-cincin 1.6s ease-out infinite;
+  animation: lp-titik-cincin 2.2s var(--lp-gerak-pudar) infinite;
 }
 .lp-login .lp-login-alert-success::before {
   background: #22c55e;

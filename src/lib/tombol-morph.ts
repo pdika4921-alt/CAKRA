@@ -17,7 +17,7 @@
 const PEMILIH_TOMBOL = 'button, [role="button"], a.lp-btn, .lp-btn-primary, .lp-btn-secondary, .lp-btn-ghost';
 // Kontrol peta Leaflet & elemen yang minta dikecualikan tidak ikut.
 const PENGECUALIAN = ".leaflet-control, .leaflet-container a, [data-tanpa-morph]";
-const DURASI_MS = 520;
+const DURASI_MS = 780;
 
 const animasiAktif = new WeakMap<HTMLElement, Animation>();
 let terpasang = false;
@@ -57,13 +57,13 @@ function mulaiMorph(el: HTMLElement) {
         ]
       : [
           // `easing` pada keyframe berlaku untuk segmen SESUDAHNYA.
-          { borderRadius: radiusAwal, scale: "1", easing: "cubic-bezier(.3, 0, .2, 1)" },
-          { borderRadius: radiusTujuan, scale: "0.95", offset: 0.38, easing: "cubic-bezier(.4, 0, .6, 1)" },
-          { borderRadius: radiusTujuan, scale: "1.015", offset: 0.62, easing: "cubic-bezier(.34, 1.45, .5, 1)" },
+          { borderRadius: radiusAwal, scale: "1", easing: "cubic-bezier(.4, 0, .2, 1)" },
+          { borderRadius: radiusTujuan, scale: "0.97", offset: 0.35, easing: "cubic-bezier(.45, 0, .55, 1)" },
+          { borderRadius: radiusTujuan, scale: "1.005", offset: 0.6, easing: "cubic-bezier(.45, 0, .15, 1)" },
           { borderRadius: radiusAwal, scale: "1" },
         ],
     // Linear di tingkat keseluruhan; kelembutan diatur per segmen di atas.
-    { duration: kurangi ? 240 : DURASI_MS, easing: "linear" },
+    { duration: kurangi ? 320 : DURASI_MS, easing: "linear" },
   );
   animasiAktif.set(el, animasi);
   animasi.onfinish = () => {

@@ -860,6 +860,13 @@ async function startServer() {
   });
 
   app.post("/api/auth/trial-login", rateLimit(12, 60_000), (req, res) => {
+    // Login trial membuat sesi TANPA sandi sebagai Owner/Admin perusahaan
+    // pertama. Begitu aplikasi berisi data asli, itu membuka data pribadi
+    // petugas ke siapa pun — jadi mati secara bawaan; nyalakan hanya untuk
+    // server demo dengan TRIAL_LOGIN_ENABLED=1.
+    if (process.env.TRIAL_LOGIN_ENABLED !== "1") {
+      return res.status(404).json({ error: "Mode trial tidak tersedia." });
+    }
     const trialAccounts: Record<string, { role: "super_admin" | "owner" | "company_admin" | "supervisor" | "guard"; name: string }> = {
       "owner@cakra.id": { role: "owner", name: "Owner Trial Cakra" },
       "admin@cakra.id": { role: "company_admin", name: "Admin Trial Cakra" },
