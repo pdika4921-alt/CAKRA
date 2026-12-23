@@ -1,3 +1,5 @@
+import { periksaIntegritas } from "@/lib/integritas";
+
 export interface DeviceLocation {
   lat: number;
   lng: number;
@@ -37,12 +39,15 @@ export function getCurrentDeviceLocation(timeoutMs = 15000): Promise<DeviceLocat
           reject(new Error("Koordinat GPS tidak valid. Coba lagi."));
           return;
         }
-        resolve({
+        const hasil = {
           lat: latitude,
           lng: longitude,
           accuracyM: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
           capturedAt: new Date().toISOString(),
-        });
+        };
+        // APK: periksa Fake GPS / root dari lokasi yang baru saja dipakai.
+        // Hasilnya ikut terkirim (header X-Integritas) pada request berikutnya.
+        void periksaIntegritas().finally(() => resolve(hasil));
       },
       (error) => reject(new Error(locationErrorMessage(error.code))),
       {

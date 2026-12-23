@@ -179,6 +179,7 @@ export default function DashboardLayout() {
     "/dashboard/patrol-control",
     "/dashboard/subscription",
     "/dashboard/personel",
+    "/dashboard/payroll",
   ];
   const punyaTopbar = IS_ANDROID_BUILD && ROUTE_BER_TOPBAR.includes(location.pathname);
   /**

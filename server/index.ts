@@ -323,6 +323,59 @@ function logAudit(
  * Bila ID stabil belum cocok tetapi sidik jari lama cocok dengan ikatan yang
  * tersimpan, ikatan dipindahkan ke ID stabil — tanpa perlu reset admin.
  */
+/**
+ * Hasil pemeriksaan integritas lokasi dari APK (Fake GPS / root).
+ *
+ * APK memeriksa lewat plugin native "Integritas" (Location.isMock() dan jejak
+ * root) setiap kali membaca GPS, lalu mengirimnya di header
+ * `X-Integritas: mock=0;root=0;t=<epoch ms>` pada setiap request. Klien lama
+ * dan browser tidak mengirim header ini -> dianggap "tidak diketahui", tidak
+ * ditolak. Isian body lama `isMockLocation` / `isRootedDevice` tetap dihormati.
+ */
+function bacaIntegritas(req: express.Request): { mock: boolean; root: boolean; diketahui: boolean } {
+  const h = String(req.header("x-integritas") || "");
+  const ambil = (k: string) => new RegExp(`(?:^|;)\\s*${k}=1(?:;|$)`).test(h);
+  const b = (req.body || {}) as { isMockLocation?: unknown; isRootedDevice?: unknown };
+  return {
+    mock: ambil("mock") || b.isMockLocation === true,
+    root: ambil("root") || b.isRootedDevice === true,
+    diketahui: /(?:^|;)\s*mock=[01]/.test(h),
+  };
+}
+
+/**
+ * Terapkan kebijakan PT/site terhadap hasil integritas. Mengembalikan pesan
+ * penolakan atau null. Deteksi SELALU dicatat di audit log, ditolak ataupun
+ * tidak, supaya admin bisa melihat siapa yang memakai lokasi palsu.
+ */
+function tolakBilaLokasiPalsu(
+  req: AuthenticatedRequest,
+  companyId: number,
+  siteId: number,
+  konteks: string,
+): string | null {
+  const it = bacaIntegritas(req);
+  if (!it.mock && !it.root) return null;
+  const tolakMock = it.mock && settings.bool("absen.tolak_fake_gps", companyId, siteId);
+  const tolakRoot = it.root && settings.bool("absen.tolak_hp_root", companyId, siteId);
+  const ditolak = tolakMock || tolakRoot;
+  logAudit(
+    companyId,
+    req.user,
+    ditolak ? "INTEGRITAS_DITOLAK" : "INTEGRITAS_TERDETEKSI",
+    "user",
+    req.user?.id ?? null,
+    `${konteks}: ${[it.mock ? "Fake GPS/mock location" : "", it.root ? "HP root" : ""].filter(Boolean).join(" + ")} terdeteksi${ditolak ? " — DITOLAK" : " — diterima (kebijakan PT), ditandai"}.`,
+  );
+  if (tolakMock) {
+    return "Ditolak: lokasi terdeteksi berasal dari aplikasi lokasi palsu (Fake GPS / Mock Location). Matikan aplikasi tersebut dan opsi \"Aplikasi lokasi palsu\" di Opsi Pengembang, lalu coba lagi.";
+  }
+  if (tolakRoot) {
+    return "Ditolak: HP terdeteksi di-root. Absen dan patroli tidak dapat dilakukan dari HP root di PT ini; hubungi admin.";
+  }
+  return null;
+}
+
 function cekIkatanPerangkat(opts: {
   user: AuthUser;
   fp: string;
@@ -617,7 +670,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Authorization, Content-Type, Accept, Origin, X-Requested-With, X-Device-Fingerprint",
+      "Authorization, Content-Type, Accept, Origin, X-Requested-With, X-Device-Fingerprint, X-Integritas",
     );
     res.setHeader(
       "Access-Control-Allow-Methods",
@@ -2881,7 +2934,10 @@ async function startServer() {
     });
   });
 
-  app.get("/api/sos/:id", requireAuth, requirePermission("monitoring.view", "sos.respond", "sos.trigger"), (req: AuthenticatedRequest, res) => {
+  /* ":id(\\d+)" — hanya angka. Tanpa batasan ini rute ini (didaftarkan lebih
+     dulu) menelan GET /api/sos/alarm-settings dan membalas 404 "SOS tidak
+     ditemukan", sehingga nada alarm pilihan Super Admin tidak pernah dipakai. */
+  app.get("/api/sos/:id(\\d+)", requireAuth, requirePermission("monitoring.view", "sos.respond", "sos.trigger"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
     const sosId = Number(req.params.id);
     const detail = sosDetailPayload(companyId, sosId);
@@ -3372,8 +3428,6 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       siteId,
       livenessScore,
       faceMatchScore,
-      isMockLocation,
-      isRootedDevice,
       biometricConsent,
       selfieUrl,
       faceEmbedding,
@@ -3392,13 +3446,12 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         .status(400)
         .json({ error: "Foto wajah wajib diambil dari kamera perangkat." });
     }
-    if (isMockLocation || isRootedDevice) {
-      return res.status(403).json({
-        error: "Absensi ditolak: terdeteksi Fake GPS / Mock Location atau perangkat Root/Jailbreak.",
-      });
-    }
-
     const sid = Number(siteId) || req.user!.site_id || 1;
+    const tolakPalsu = tolakBilaLokasiPalsu(req, companyId, sid, "Absen masuk");
+    if (tolakPalsu) {
+      return res.status(403).json({ error: tolakPalsu, code: "LOKASI_PALSU" });
+    }
+    const integritas = bacaIntegritas(req);
     const site = db
       .prepare(`SELECT * FROM sites WHERE id = ? AND company_id = ?`)
       .get(sid, companyId) as
@@ -3527,7 +3580,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
            shift_id, shift_code, shift_name, shift_start_time, shift_end_time,
            shift_break_minutes, shift_crosses_midnight, shift_wage_multiplier,
            late_tolerance_minutes, minutes_late, shift_source)
-         VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, 'device_gps', ?, ?, ?, ?, 0, 0, ?, 'check_in',
+         VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, 'device_gps', ?, ?, ?, ?, ?, ?, ?, 'check_in',
                  ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
@@ -3543,6 +3596,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         liveness,
         verifiedFaceScore,
         isGeofenceValid,
+        integritas.mock ? 1 : 0,
+        integritas.root ? 1 : 0,
         selfieUrl ? String(selfieUrl) : null,
         // Salinan shift: jam yang dipakai menilai keterlambatan ini DIBEKUKAN,
         // supaya perubahan jam shift nanti tidak mengubah absensi yang sudah
@@ -3657,6 +3712,10 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
     // Lokasi & foto absen keluar bersifat opsional agar tetap kompatibel
     // dengan klien lama, tetapi disimpan bila dikirim.
+    const tolakPalsuPulang = tolakBilaLokasiPalsu(req, companyId, log.site_id, "Absen pulang");
+    if (tolakPalsuPulang) {
+      return res.status(403).json({ error: tolakPalsuPulang, code: "LOKASI_PALSU" });
+    }
     const location = readDeviceLocation(req.body);
     const { selfieUrl } = req.body || {};
     let distanceM: number | null = null;
@@ -3948,6 +4007,15 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         results.push({
           idempotencyKey: String(item.idempotencyKey),
           status: "qr_invalid",
+          inserted: false,
+        });
+        continue;
+      }
+
+      if (tolakBilaLokasiPalsu(req, companyId, cp.site_id, `Scan patroli ${cp.code}`)) {
+        results.push({
+          idempotencyKey: String(item.idempotencyKey),
+          status: "mock_location",
           inserted: false,
         });
         continue;

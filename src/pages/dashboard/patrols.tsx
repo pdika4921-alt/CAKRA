@@ -1025,6 +1025,7 @@ export default function PatrolsPage() {
           qr_required: t("patroli.tolakQrRequired"),
           qr_invalid: t("patroli.tolakQrInvalid"),
           location_invalid: t("patroli.tolakLokasi"),
+          mock_location: t("patroli.tolakLokasiPalsu"),
           photo_required: t("patroli.tolakFoto"),
           selfie_required: t("patroli.tolakSelfie"),
           notes_required: t("patroli.tolakCatatan"),

@@ -115,6 +115,11 @@ cek("editor komponen memanggil endpoint components", panel.includes("/api/payrol
 cek("panel master dipasang di halaman payroll",
   baca("src", "pages", "dashboard", "payroll-v2.tsx").includes("<PayrollMasterPanel"));
 
+console.log("--- nada alarm SOS tidak tertelan rute /api/sos/:id ---");
+const alarm = await kirim("/api/sos/alarm-settings", { tok: guardTok });
+cek("GET /api/sos/alarm-settings -> 200 berisi nada", alarm.status === 200 && typeof alarm.body?.tone === "string",
+  `status=${alarm.status} ${JSON.stringify(alarm.body).slice(0, 80)}`);
+
 console.log("--- #1 #4 #5 #8 #9 #12 cek sumber ---");
 const profil = baca("src", "pages", "dashboard", "profile.tsx");
 cek("Profil mengirim currentPassword", /currentPassword/.test(profil) && /autoComplete="current-password"/.test(profil));

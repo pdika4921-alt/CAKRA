@@ -124,7 +124,7 @@ export default function PanelPerbaikan() {
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setKueri(kataCari.trim()); }}>
           <label className="relative flex-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--lp-ink-soft)]" aria-hidden="true" />
-            <Input className="h-10 pl-8 text-sm" value={kataCari} onChange={(e) => setKataCari(e.target.value)} placeholder={t("pengaturan.pb.cariPh")} aria-label={t("pengaturan.pb.cariPh")} />
+            <Input className="h-10 text-sm" style={{ paddingLeft: "2.25rem" }} value={kataCari} onChange={(e) => setKataCari(e.target.value)} placeholder={t("pengaturan.pb.cariPh")} aria-label={t("pengaturan.pb.cariPh")} />
           </label>
           <Button type="submit" size="sm" className="h-10">{t("pengaturan.pb.tombolCari")}</Button>
         </form>

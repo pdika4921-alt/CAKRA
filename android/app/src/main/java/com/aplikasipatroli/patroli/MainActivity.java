@@ -27,6 +27,8 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // Modul 1.4, 1.5 & 1.6: daftarkan plugin jembatan sebelum bridge dibuat.
         registerPlugin(PluginTugas.class);
+        // Deteksi Fake GPS / HP root (dipakai saat absen & scan patroli).
+        registerPlugin(PluginIntegritas.class);
 
         super.onCreate(savedInstanceState);
 

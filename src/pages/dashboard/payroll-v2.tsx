@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Building2, Calendar, Calculator, Download, Eye, FileSpreadsheet, Filter, Lock, MapPin, Pencil, Printer, Search, Send, Settings, ShieldAlert, Users, Wallet } from "lucide-react";
 import { AndroidPageHeader } from "@/components/dashboard/android-compact";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import PayrollRingkasan, { type KomposisiKomponen, type TrenPeriode } from "@/components/dashboard/payroll-ringkasan";
 import TieredSettingsPanel from "@/components/settings/tiered-settings-panel";
 import PayrollMasterPanel from "@/components/dashboard/payroll-master";
@@ -136,7 +137,13 @@ function sumItems(items: EditableComponent[]) { return items.reduce((s, i) => s 
 
 export default function PayrollV2Page() {
   const navigate = useNavigate();
-  const { sites, selectedCompanyId, companies, can } = useAuth();
+  const { sites, selectedCompanyId, setSelectedCompanyId, companies, can } = useAuth();
+  /* PT yang sedang dibuka WAJIB ikut di setiap request payroll. Dulu daftar
+     periode, slip, generate, finalisasi & terbitkan tidak mengirimnya, sehingga
+     Super Admin selalu melihat/mengolah payroll PT-nya sendiri apa pun PT yang
+     dipilih. */
+  const denganPt = (url: string) =>
+    selectedCompanyId ? `${url}${url.includes("?") ? "&" : "?"}companyId=${selectedCompanyId}` : url;
   const qc = useQueryClient();
   const { t, bahasa, locale } = useBahasa();
   /* Nama bulan di LAYAR mengikuti bahasa; slip/berkas resmi tetap memakai monthName (Indonesia). */
@@ -162,20 +169,20 @@ export default function PayrollV2Page() {
   const [previewTarget, setPreviewTarget] = useState<PayrollDetail | null>(null);
 
   const { data: settingsRaw, isError: settingsError, error: settingsErrorObj } = useQuery({
-    queryKey: ["payroll-v2-settings"],
-    queryFn: () => apiFetch<PayrollSettings>("/api/payroll/v2/settings"),
+    queryKey: ["payroll-v2-settings", selectedCompanyId],
+    queryFn: () => apiFetch<PayrollSettings>(denganPt("/api/payroll/v2/settings")),
   });
   const { data: masterGajiRaw } = useQuery({
     queryKey: ["payroll-v2-master-gaji", selectedCompanyId],
     queryFn: () => apiFetch<MasterGaji[]>(`/api/payroll/v2/master-gaji?companyId=${selectedCompanyId || ""}`),
   });
   const { data: periodsRaw, isError: periodsError } = useQuery({
-    queryKey: ["payroll-v2-periods"],
-    queryFn: () => apiFetch<PayrollPeriod[]>("/api/payroll/v2/periods"),
+    queryKey: ["payroll-v2-periods", selectedCompanyId],
+    queryFn: () => apiFetch<PayrollPeriod[]>(denganPt("/api/payroll/v2/periods")),
   });
   const { data: detailData, isError: detailsError } = useQuery({
-    queryKey: ["payroll-v2-details", selectedPeriodId],
-    queryFn: () => apiFetch<{ period: PayrollPeriod; details: PayrollDetail[] }>(`/api/payroll/v2/periods/${selectedPeriodId}/details`),
+    queryKey: ["payroll-v2-details", selectedPeriodId, selectedCompanyId],
+    queryFn: () => apiFetch<{ period: PayrollPeriod; details: PayrollDetail[] }>(denganPt(`/api/payroll/v2/periods/${selectedPeriodId}/details`)),
     enabled: selectedPeriodId !== null,
   });
   const { data: companyProfile } = useQuery({
@@ -199,7 +206,9 @@ export default function PayrollV2Page() {
   const periods: PayrollPeriod[] = Array.isArray(periodsRaw) ? periodsRaw : [];
   const details: PayrollDetail[] = Array.isArray(detailData?.details) ? detailData!.details : [];
   const period = detailData?.period ?? undefined;
-  const siteList = Array.isArray(sites) ? sites : [];
+  const siteList = (Array.isArray(sites) ? sites : []).filter(
+    (s: any) => !selectedCompanyId || Number(s.company_id) === Number(selectedCompanyId),
+  );
   const companiesList = Array.isArray(companies) ? companies : [];
   const selectedCompany = companiesList.find((c: any) => c.id === selectedCompanyId) || null;
   const kasbons = Array.isArray((kasbonData as any)?.kasbons) ? (kasbonData as any).kasbons : [];
@@ -207,6 +216,16 @@ export default function PayrollV2Page() {
   const komposisiPeriode: KomposisiKomponen[] = Array.isArray(ringkasanRaw?.komposisi) ? ringkasanRaw!.komposisi : [];
 
   useEffect(() => { if (selectedPeriodId === null && periods.length > 0) setSelectedPeriodId(periods[0].id); }, [periods, selectedPeriodId]);
+  /* Ganti PT -> periode & site milik PT lama tidak berlaku lagi. */
+  const ptSebelumnya = useRef(selectedCompanyId);
+  useEffect(() => {
+    if (ptSebelumnya.current === selectedCompanyId) return;
+    ptSebelumnya.current = selectedCompanyId;
+    setSelectedPeriodId(null);
+    setSiteId("");
+  }, [selectedCompanyId]);
+  const bisaPilihPt = companiesList.length > 1;
+  const gantiPt = (v: string) => { if (v) setSelectedCompanyId(Number(v)); };
 
   const periodLabel = (p?: PayrollPeriod | null) => p ? `${monthName(p.bulan)} ${p.tahun}` : `${monthName(bulan)} ${tahun}`;
   const currentPeriodLabel = periodLabel(period);
@@ -231,25 +250,25 @@ export default function PayrollV2Page() {
   }, [details]);
 
   const generateMutation = useMutation({
-    mutationFn: () => apiFetch("/api/payroll/v2/periods", { method: "POST", body: JSON.stringify({ bulan, tahun: Number(tahun), site_lokasi: siteId }) }),
+    mutationFn: () => apiFetch(denganPt("/api/payroll/v2/periods"), { method: "POST", body: JSON.stringify({ bulan, tahun: Number(tahun), site_lokasi: siteId }) }),
     onSuccess: (res: any) => { qc.invalidateQueries({ queryKey: ["payroll-v2-periods"] }); qc.invalidateQueries({ queryKey: ["payroll-v2-ringkasan"] }); setSelectedPeriodId(res.id); },
   });
   const finalizeMutation = useMutation({
-    mutationFn: () => apiFetch(`/api/payroll/v2/periods/${selectedPeriodId}/finalize`, { method: "POST" }),
+    mutationFn: () => apiFetch(denganPt(`/api/payroll/v2/periods/${selectedPeriodId}/finalize`), { method: "POST" }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] }); qc.invalidateQueries({ queryKey: ["payroll-v2-periods"] }); qc.invalidateQueries({ queryKey: ["payroll-v2-ringkasan"] }); },
   });
   const publishMutation = useMutation({
-    mutationFn: () => apiFetch(`/api/payroll/v2/periods/${selectedPeriodId}/publish`, { method: "POST" }),
+    mutationFn: () => apiFetch(denganPt(`/api/payroll/v2/periods/${selectedPeriodId}/publish`), { method: "POST" }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] }); qc.invalidateQueries({ queryKey: ["payroll-v2-periods"] }); qc.invalidateQueries({ queryKey: ["payroll-v2-ringkasan"] }); },
   });
   const saveComponentsMutation = useMutation({
     mutationFn: async (payload: { detailId: number; items: Array<{ kode: string; nama: string; tipe: "PENDAPATAN"|"POTONGAN"; jumlah: number; urutan: number }> }) =>
-      apiFetch(`/api/payroll/v2/details/${payload.detailId}/components`, { method: "PUT", body: JSON.stringify({ items: payload.items }) }),
+      apiFetch(denganPt(`/api/payroll/v2/details/${payload.detailId}/components`), { method: "PUT", body: JSON.stringify({ items: payload.items }) }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-v2-details", selectedPeriodId] }); qc.invalidateQueries({ queryKey: ["payroll-v2-ringkasan"] }); setEditTarget(null); setDownloadState({ tone: "success", message: t("keuangan.pv2.komponenDisimpan") }); },
     onError: (e: any) => setDownloadState({ tone: "error", message: e?.message || t("keuangan.pv2.gagalSimpanKomponen") }),
   });
   const settingsMutation = useMutation({
-    mutationFn: (payload: Partial<PayrollSettings>) => apiFetch("/api/payroll/v2/settings", { method: "PUT", body: JSON.stringify(payload) }),
+    mutationFn: (payload: Partial<PayrollSettings>) => apiFetch(denganPt("/api/payroll/v2/settings"), { method: "PUT", body: JSON.stringify(payload) }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-v2-settings"] }); setSettingsOpen(false); },
   });
 
@@ -443,6 +462,8 @@ export default function PayrollV2Page() {
 
       <div className="lp-no-print space-y-4">
         {IS_ANDROID_BUILD ? (
+          <>
+          <AndroidTopBar title={t("keuangan.pv2.penggajian")} subtitle={selectedCompany?.name || companyProfile?.name || undefined} />
           <div className="lp-payroll-nilai-apk">
             <section className="lp-set-hero lp-payroll-nilai-hero" aria-label={t("keuangan.pv2.penggajian")}>
               <span className="lp-set-hero-ring" aria-hidden="true" />
@@ -462,6 +483,7 @@ export default function PayrollV2Page() {
               ))}
             </nav>
           </div>
+          </>
         ) : (
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -557,8 +579,10 @@ export default function PayrollV2Page() {
               <div className="lp-pay-field">
                 <label className="lp-pay-label"><Building2 /> {t("keuangan.pv2.perusahaanPt")}</label>
                 <div className="lp-pay-select-wrap">
-                  <select className="lp-pay-select" value={String(selectedCompanyId || "")} disabled>
-                    <option value={String(selectedCompanyId || "")}>{selectedCompany?.name || companyProfile?.name || t("keuangan.pv2.perusahaanAktif")}</option>
+                  <select className="lp-pay-select" aria-label={t("keuangan.pv2.perusahaanPt")} value={String(selectedCompanyId || "")} disabled={!bisaPilihPt} onChange={(e) => gantiPt(e.target.value)}>
+                    {bisaPilihPt
+                      ? companiesList.map((c: any) => <option key={c.id} value={String(c.id)}>{c.name}</option>)
+                      : <option value={String(selectedCompanyId || "")}>{selectedCompany?.name || companyProfile?.name || t("keuangan.pv2.perusahaanAktif")}</option>}
                   </select>
                   <span className="lp-pay-caret">▾</span>
                 </div>
@@ -662,7 +686,13 @@ export default function PayrollV2Page() {
           <CardContent className="grid gap-3 p-4 pt-0 md:grid-cols-5">
             <div className="md:col-span-1">
               <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.perusahaanPt")}</label>
-              <div className="rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface-muted,#f8fafc)] px-3 py-2 text-sm">{selectedCompany?.name || companyProfile?.name || t("keuangan.pv2.perusahaanAktif")}</div>
+              {bisaPilihPt ? (
+                <Select aria-label={t("keuangan.pv2.perusahaanPt")} value={String(selectedCompanyId || "")} onChange={(e) => gantiPt(e.target.value)}>
+                  {companiesList.map((c: any) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+                </Select>
+              ) : (
+                <div className="rounded-md border border-[var(--lp-line)] bg-[var(--lp-surface-muted,#f8fafc)] px-3 py-2 text-sm">{selectedCompany?.name || companyProfile?.name || t("keuangan.pv2.perusahaanAktif")}</div>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-[11px] text-[var(--lp-ink-soft)]">{t("keuangan.pv2.periodeGaji")}</label>

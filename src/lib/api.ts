@@ -16,6 +16,7 @@ import {
   tulisToken,
   waktuKedaluwarsaToken,
 } from "./secure-token-store";
+import { headerIntegritas } from "@/lib/integritas";
 
 let memoryToken: string | null = bacaTokenSinkron("access");
 let memoryRefreshToken: string | null = bacaTokenSinkron("refresh");
@@ -178,6 +179,9 @@ export async function apiFetch<T = unknown>(
   if (memoryToken) {
     headers.set("Authorization", `Bearer ${memoryToken}`);
   }
+  // Hasil deteksi Fake GPS / root terakhir (hanya APK). Lihat lib/integritas.ts.
+  const integritas = headerIntegritas();
+  if (integritas && !headers.has("X-Integritas")) headers.set("X-Integritas", integritas);
 
   // Coba alamat aktif lebih dulu, lalu alamat konfigurasi, lalu cadangan
   // (mis. 10.0.2.2 untuk emulator Android). Hanya beralih ke alamat
