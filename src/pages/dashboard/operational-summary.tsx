@@ -91,7 +91,7 @@ export default function OperationalSummaryPage() {
 
       <section className="lp-dashboard-kasbon-card"><div className="lp-kpi-icon"><Wallet /></div><div><small>{t("dasbor.kasbonBerjalan")}</small><strong>{formatRupiah(kpis.kasbonTotal)}</strong></div><span>{t("dasbor.batasKasbon")}</span></section>
 
-      <section className="lp-dashboard-post-card"><div><strong>{t("dasbor.posUtamaShiftMalam")}</strong><span>{t("dasbor.petugasAktifGerbang", { jumlah: kpis.onlineGuards })}</span></div><div className="lp-dashboard-countdown"><small>{t("dasbor.checkpointBerikutnya")}</small><strong>00:24:18</strong></div></section>
+      <section className="lp-dashboard-post-card"><div><strong>{t("dasbor.posUtamaShiftMalam")}</strong><span>{t("dasbor.petugasAktifGerbang", { jumlah: kpis.onlineGuards })}</span></div><div className="lp-dashboard-countdown"><small>{t("dasbor.checkpointBerikutnya")}</small><strong>{kpis.patrolTotal}</strong></div></section>
 
       <section className="lp-dashboard-chart-card" aria-label={t("dasbor.grafikTrenAria")}>
         <div className="lp-dashboard-chart-heading"><div><h2>{t("dasbor.trenJudul")}</h2><p>{t("dasbor.trenSub")}</p></div></div>

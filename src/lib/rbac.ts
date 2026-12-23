@@ -267,7 +267,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
     "shifts.manage",
     "shifts.swap",
     "shifts.approve",
+    // Klien tidak boleh melihat gaji petugas (data pribadi karyawan).
     "payroll.self",
+    "payroll.view_all",
     "payroll.manage",
     "kasbon.self",
     "kasbon.view_all",

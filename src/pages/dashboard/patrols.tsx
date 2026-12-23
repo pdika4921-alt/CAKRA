@@ -410,31 +410,6 @@ export default function PatrolsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patrolOffline, offlineQueue.length, isOnlineNow]);
 
-  const queueOfflineScan = async () => {
-    const cp = data?.checkpoints[0];
-    if (!cp) return;
-    setLocationError(null);
-    try {
-      const location = await getCurrentDeviceLocation();
-      setOfflineQueue((prev) => [
-        ...prev,
-        {
-          checkpointId: cp.id,
-          checkpointName: cp.name,
-          idempotencyKey: `offline-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-          notes: "Scan tersimpan lokal dengan koordinat GPS perangkat",
-          scannedAt: new Date().toISOString().replace("T", " ").slice(0, 19),
-          lat: location.lat,
-          lng: location.lng,
-          accuracyM: location.accuracyM,
-          qrPayload: JSON.stringify({ id: cp.id, code: cp.code, secret: cp.qr_secret }),
-        },
-      ]);
-    } catch (error) {
-      setLocationError(error instanceof Error ? error.message : t("patroli.gagalBacaLokasi"));
-    }
-  };
-
   const canCreateBarcode = Boolean(user && can("patrols.manage"));
   const myRoundsQuery = useMyPatrolRounds();
   const myRounds = myRoundsQuery.data?.rounds ?? [];
@@ -1373,13 +1348,6 @@ export default function PatrolsPage() {
               <AndroidActions
                 actions={[
                   {
-                    id: "add-scan",
-                    label: `Scan (${offlineQueue.length})`,
-                    icon: <MapPin className="h-4 w-4" />,
-                    tone: "secondary",
-                    onClick: () => void queueOfflineScan(),
-                  },
-                  {
                     id: "sync",
                     label: syncOfflineMutation.isPending ? t("patroli.sinkronProses") : t("patroli.sinkronkan"),
                     icon: <RefreshCw className="h-4 w-4" />,
@@ -1430,9 +1398,6 @@ export default function PatrolsPage() {
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={() => void queueOfflineScan()}>
-                  {t("patroli.tambahScan", { jumlah: offlineQueue.length })}
-                </Button>
                 <Button
                   size="sm"
                   disabled={offlineQueue.length === 0 || syncOfflineMutation.isPending}

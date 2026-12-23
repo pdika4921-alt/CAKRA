@@ -38,6 +38,7 @@ import {
 import { registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
 import { registerCustomerService } from "./cs-service.ts";
 import { registerPersonel } from "./personel.ts";
+import { registerPerbaikan } from "./perbaikan.ts";
 import { bukaRahasia } from "./rahasia.ts";
 import { kirimPesan, teksAman } from "./telegram.ts";
 import { isOtpDevModeEnabled, sendOtpEmail } from "./mailer.ts";
@@ -720,13 +721,16 @@ async function startServer() {
     }
   });
 
-  // Server-side SOS escalation watchdog (runs every 15s)
+  // Server-side SOS escalation watchdog (runs every 15s).
+  // Hanya SOS yang BELUM ditanggapi (status 'active') yang dieskalasi. Begitu
+  // ada yang menekan Diterima/Menuju, penerima Level 2 tidak perlu lagi
+  // dibangunkan alarm untuk kejadian yang sudah ditangani.
   setInterval(() => {
     const activeSos = db
       .prepare(
         `SELECT s.id, s.company_id, s.site_id, s.user_id, s.escalation_level, s.created_at, s.ticket_no, s.status
            FROM sos_alerts s
-          WHERE s.status IN ('active','acknowledged','en_route')`,
+          WHERE s.status = 'active'`,
       )
       .all() as Array<any>;
 
@@ -1388,6 +1392,23 @@ async function startServer() {
       });
     }
 
+    // Satu orang = satu akun: tolak bila wajahnya sudah dipakai akun lain
+    // (termasuk pendaftaran mandiri lain yang masih menunggu persetujuan).
+    const ganda = cariWajahGanda(faceEmbedding.map(Number));
+    if (ganda) {
+      logAudit(
+        cid,
+        undefined,
+        "SELF_REGISTER_FACE_DUPLICATE",
+        "user",
+        ganda.id,
+        `Pendaftaran mandiri ${String(fullName).trim()} ditolak: wajah mirip akun #${ganda.id}, jarak ${ganda.jarak.toFixed(3)}.`,
+      );
+      return res.status(409).json({
+        error: "Wajah ini sudah terdaftar pada akun lain. Satu orang hanya boleh memiliki satu akun — hubungi admin.",
+      });
+    }
+
     const hashed = hashPassword(String(password));
     const result = db
       .prepare(
@@ -1547,37 +1568,19 @@ async function startServer() {
           error: "Wajah akun ini sudah terdaftar. Hubungi admin bila perlu mendaftar ulang.",
         });
       }
-      // Akun Super Admin tidak ikut dibandingkan: akun pengelola sistem wajar
-      // dipegang orang yang juga punya akun petugas/supervisor sendiri.
-      const lain = db
-        .prepare(
-          `SELECT id, face_embedding FROM users
-            WHERE id <> ? AND face_embedding IS NOT NULL AND face_embedding <> '' AND is_active = 1
-              AND role <> 'super_admin'`,
-        )
-        .all(req.user!.id) as Array<{ id: number; face_embedding: string }>;
-      for (const row of lain) {
-        let ref: unknown = null;
-        try {
-          ref = JSON.parse(row.face_embedding);
-        } catch {
-          continue;
-        }
-        if (!Array.isArray(ref) || ref.length !== 128) continue;
-        const jarak = Math.sqrt(ref.reduce((sum: number, v, i) => sum + (Number(v) - probe[i]) ** 2, 0));
-        if (jarak <= FACE_DUPLICATE_MAX_DISTANCE) {
-          logAudit(
-            req.user!.company_id,
-            req.user!,
-            "FACE_ENROLL_DUPLICATE",
-            "user",
-            req.user!.id,
-            `Scan wajah ditolak: mirip dengan wajah akun lain (#${row.id}), jarak ${jarak.toFixed(3)}.`,
-          );
-          return res.status(409).json({
-            error: "Wajah ini sudah terdaftar pada akun lain. Satu orang hanya boleh memiliki satu akun — hubungi admin.",
-          });
-        }
+      const ganda = cariWajahGanda(probe, req.user!.id);
+      if (ganda) {
+        logAudit(
+          req.user!.company_id,
+          req.user!,
+          "FACE_ENROLL_DUPLICATE",
+          "user",
+          req.user!.id,
+          `Scan wajah ditolak: mirip dengan wajah akun lain (#${ganda.id}), jarak ${ganda.jarak.toFixed(3)}.`,
+        );
+        return res.status(409).json({
+          error: "Wajah ini sudah terdaftar pada akun lain. Satu orang hanya boleh memiliki satu akun — hubungi admin.",
+        });
       }
       db.prepare(
         `UPDATE users
@@ -2080,10 +2083,14 @@ async function startServer() {
 
   // ==================== LIVE MONITORING & SOS ====================
   app.get("/api/monitoring/live", requireAuth, requirePermission("monitoring.view", "sos.respond"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    // Super admin boleh melihat peta SEMUA PT sekaligus (companyId=semua).
+    // Peran lain tetap terkunci ke PT-nya sendiri lewat resolveCompanyScope.
+    const semuaPt = req.user!.role === "super_admin" && req.query.companyId === "semua";
+    const companyId = semuaPt ? null : resolveCompanyScope(req);
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const siteFilter = siteId ? "AND gp.site_id = ?" : "";
-    const args = siteId ? [companyId, siteId] : [companyId];
+    // Tiap kueri memakai pola "(? IS NULL OR x.company_id = ?)", jadi id PT dikirim dua kali.
+    const args = siteId ? [companyId, companyId, siteId] : [companyId, companyId];
 
     const guards = db
       .prepare(
@@ -2092,19 +2099,19 @@ async function startServer() {
          FROM guard_positions gp
          JOIN users u ON u.id = gp.user_id
          JOIN sites s ON s.id = gp.site_id
-         WHERE gp.company_id = ? ${siteFilter}`,
+         WHERE (? IS NULL OR gp.company_id = ?) ${siteFilter}`,
       )
       .all(...args);
 
     const checkpoints = db
       .prepare(
-        `SELECT * FROM checkpoints WHERE company_id = ? ${siteId ? "AND site_id = ?" : ""} AND location_source = 'device_gps' ORDER BY sequence_order ASC`,
+        `SELECT * FROM checkpoints WHERE (? IS NULL OR company_id = ?) ${siteId ? "AND site_id = ?" : ""} AND location_source = 'device_gps' ORDER BY sequence_order ASC`,
       )
       .all(...args);
 
     const sites = db
       .prepare(
-        `SELECT * FROM sites WHERE company_id = ? ${siteId ? "AND id = ?" : ""} AND is_active = 1 AND location_source = 'device_gps'`,
+        `SELECT * FROM sites WHERE (? IS NULL OR company_id = ?) ${siteId ? "AND id = ?" : ""} AND is_active = 1 AND location_source = 'device_gps'`,
       )
       .all(...args);
 
@@ -2112,7 +2119,7 @@ async function startServer() {
       .prepare(
         `SELECT i.id, i.title, i.severity, i.status, i.lat, i.lng, i.occurred_at, u.full_name as reporter_name
          FROM incidents i JOIN users u ON u.id = i.reporter_id
-         WHERE i.company_id = ? ${siteId ? "AND i.site_id = ?" : ""} AND i.lat IS NOT NULL`,
+         WHERE (? IS NULL OR i.company_id = ?) ${siteId ? "AND i.site_id = ?" : ""} AND i.lat IS NOT NULL`,
       )
       .all(...args);
 
@@ -2122,7 +2129,7 @@ async function startServer() {
          FROM sos_alerts sa
          JOIN users u ON u.id = sa.user_id
          JOIN sites s ON s.id = sa.site_id
-         WHERE sa.company_id = ? ${siteId ? "AND sa.site_id = ?" : ""}
+         WHERE (? IS NULL OR sa.company_id = ?) ${siteId ? "AND sa.site_id = ?" : ""}
          ORDER BY sa.id DESC LIMIT 20`,
       )
       .all(...args);
@@ -2133,7 +2140,7 @@ async function startServer() {
          FROM patrol_logs pl
          JOIN checkpoints c ON c.id = pl.checkpoint_id
          JOIN users u ON u.id = pl.user_id
-         WHERE pl.company_id = ? ${siteId ? "AND pl.site_id = ?" : ""}
+         WHERE (? IS NULL OR pl.company_id = ?) ${siteId ? "AND pl.site_id = ?" : ""}
          ORDER BY pl.scanned_at ASC LIMIT 50`,
       )
       .all(...args);
@@ -3277,6 +3284,35 @@ const FACE_MATCH_MAX_DISTANCE = Number(process.env.FACE_MATCH_MAX_DISTANCE) || 0
  * Satu orang yang sama biasanya berjarak < 0,4.
  */
 const FACE_DUPLICATE_MAX_DISTANCE = Number(process.env.FACE_DUPLICATE_MAX_DISTANCE) || 0.4;
+
+/**
+ * Cari akun lain yang wajahnya "sama" dengan probe (jarak <= batas ganda).
+ * Dipakai saat validasi wajah pertama kali masuk dan saat registrasi mandiri.
+ * Akun Super Admin tidak ikut dibandingkan: akun pengelola sistem wajar
+ * dipegang orang yang juga punya akun petugas/supervisor sendiri. Akun yang
+ * pendaftarannya sudah ditolak juga dilewati.
+ */
+function cariWajahGanda(probe: number[], kecualiUserId?: number): { id: number; jarak: number } | null {
+  const lain = db
+    .prepare(
+      `SELECT id, face_embedding FROM users
+        WHERE id <> ? AND face_embedding IS NOT NULL AND face_embedding <> '' AND is_active = 1
+          AND role <> 'super_admin' AND COALESCE(approval_status, 'approved') <> 'rejected'`,
+    )
+    .all(kecualiUserId ?? -1) as Array<{ id: number; face_embedding: string }>;
+  for (const row of lain) {
+    let ref: unknown = null;
+    try {
+      ref = JSON.parse(row.face_embedding);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(ref) || ref.length !== 128) continue;
+    const jarak = Math.sqrt(ref.reduce((sum: number, v, i) => sum + (Number(v) - probe[i]) ** 2, 0));
+    if (jarak <= FACE_DUPLICATE_MAX_DISTANCE) return { id: row.id, jarak };
+  }
+  return null;
+}
 
 /** Batas baris per unggahan Tambah Banyak Pengguna. */
 const BATAS_TAMBAH_BANYAK = 500;
@@ -4767,6 +4803,16 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       getEffectivePermissions(permissionCompanyId(req), req.user!.role)[izin] === true,
   });
 
+  // Alat Perbaikan khusus Super Admin: diagnosa & perbaiki kendala akun tanpa ubah kode.
+  registerPerbaikan({
+    app,
+    db,
+    requireAuth,
+    requireSuperAdmin: requireRole("super_admin"),
+    logAudit,
+    sandiAwal: SANDI_AWAL_BAKU,
+  });
+
   // Atensi resmi di chat (hanya Danru/Admin/Owner) + tanda "sudah dibaca".
   registerChatAttention({ app, db, requireAuth, requirePermission, resolveCompanyScope, broadcastToCompany });
 
@@ -6224,6 +6270,37 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
   app.get("/api/payroll/v2/master-gaji", requireAuth, requirePermission("payroll.manage", "payroll.view_all"), (req, res) => {
     const companyId = resolveCompanyScope(req);
+    /*
+     * ?semua=1 -> SELURUH petugas/kepala regu aktif PT ini, termasuk yang
+     * belum punya baris master (nilai 0, punya_master = 0). Dipakai editor
+     * Master Gaji supaya HRD bisa mengisi karyawan baru; karyawan tanpa
+     * master gaji tidak ikut Generate Periode.
+     */
+    if (String((req.query as any).semua || "") === "1") {
+      const semua = db
+        .prepare(
+          `SELECT u.id AS user_id, u.full_name, u.nik, u.site_id, u.role,
+                  s.name AS site_name,
+                  CASE WHEN mg.user_id IS NULL THEN 0 ELSE 1 END AS punya_master,
+                  COALESCE(mg.jabatan, CASE WHEN u.role = 'supervisor' THEN 'Danru' ELSE 'Anggota' END) AS jabatan,
+                  COALESCE(mg.gaji_pokok, 0) AS gaji_pokok,
+                  COALESCE(mg.tarif_lembur_per_jam, 0) AS tarif_lembur_per_jam,
+                  COALESCE(mg.ikut_bpjs, 0) AS ikut_bpjs,
+                  COALESCE(mg.potongan_bpjs_tetap, 0) AS potongan_bpjs_tetap,
+                  COALESCE(mg.tunjangan_jabatan, 0) AS tunjangan_jabatan,
+                  COALESCE(mg.tunjangan_parkir, 0) AS tunjangan_parkir,
+                  COALESCE(mg.uang_makan_per_hari, 0) AS uang_makan_per_hari
+             FROM users u
+             LEFT JOIN master_gaji_karyawan mg ON mg.user_id = u.id
+             LEFT JOIN sites s ON s.id = u.site_id
+            WHERE u.company_id = ? AND u.is_active = 1
+              AND u.role IN ('guard','supervisor')
+              AND COALESCE(u.approval_status, 'approved') = 'approved'
+            ORDER BY u.full_name COLLATE NOCASE`,
+        )
+        .all(companyId);
+      return res.json(semua);
+    }
     const rows = db
       .prepare(
         `SELECT mg.*, u.full_name, u.site_id, u.role

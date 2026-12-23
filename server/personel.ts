@@ -108,7 +108,9 @@ export function registerPersonel({
     requireAuth,
     requirePermission("monitoring.view"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req);
+      // Super admin boleh melihat personel SEMUA PT di peta (companyId=semua).
+      const semuaPt = req.user!.role === "super_admin" && req.query.companyId === "semua";
+      const companyId = semuaPt ? null : resolveCompanyScope(req);
       const siteId = req.query.siteId ? Number(req.query.siteId) : null;
       const tanggal = tanggalDiminta(req.query.tanggal);
       const bolehLihatSemua =
@@ -134,20 +136,20 @@ export function registerPersonel({
              LEFT JOIN sites sa ON sa.id = a.site_id
              LEFT JOIN sites sr ON sr.id = r.site_id
              LEFT JOIN sites su ON su.id = u.site_id
-            WHERE u.company_id = ? AND u.is_active = 1 AND u.approval_status = 'approved'
+            WHERE (? IS NULL OR u.company_id = ?) AND u.is_active = 1 AND u.approval_status = 'approved'
             ORDER BY u.full_name ASC`,
         )
-        .all(tanggal, tanggal, companyId) as Array<BarisHarian & { site_id_efektif: number | null }>;
+        .all(tanggal, tanggal, companyId, companyId) as Array<BarisHarian & { site_id_efektif: number | null }>;
 
       const izinHariIni = new Set(
         (
           db
             .prepare(
               `SELECT user_id FROM leave_requests
-                WHERE company_id = ? AND status = 'approved'
+                WHERE (? IS NULL OR company_id = ?) AND status = 'approved'
                   AND start_date <= ? AND end_date >= ?`,
             )
-            .all(companyId, tanggal, tanggal) as Array<{ user_id: number }>
+            .all(companyId, companyId, tanggal, tanggal) as Array<{ user_id: number }>
         ).map((x) => x.user_id),
       );
 

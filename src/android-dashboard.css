@@ -1881,21 +1881,36 @@ body[data-sos-sheet="open"] .lp-android-tabbar {
   flex: 1;
 }
 
+/*
+ * Judul tile boleh turun ke baris kedua (mis. "Personel Terdaftar",
+ * "Chat Interaktif") alih-alih dipotong "…" di HP sempit. Maksimal 2 baris
+ * supaya tinggi tile tetap seragam.
+ */
 .lp-beranda-card-copy strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
   font-size: 12.5px;
   font-weight: 700;
+  line-height: 1.2;
   color: #1c1414;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .lp-beranda-card-copy small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
+  margin-top: 1px;
   font-size: 9.5px;
+  line-height: 1.25;
   color: var(--lp-ink-soft);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .lp-beranda-card--wide {
@@ -3482,6 +3497,14 @@ body[data-sos-sheet="open"] .lp-android-tabbar {
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
+/*
+ * Di halaman Peta, kartu "Personel Hari Ini" (.lp-map-sheet, z 1100) dan
+ * tombol samping (.lp-map-rail, z 1200) menutupi tombol & ikon menu saat
+ * tombol digeser ke bawah. Khusus halaman ini menu dinaikkan di atasnya,
+ * tetap di bawah tombol SOS (1400) dan modal peta (2000). Halaman lain
+ * tetap 60 supaya tidak menimpa layar penuh seperti perencana shift.
+ */
+body:has(.lp-map-home) .lp-menu-melayang { z-index: 1350; }
 .lp-menu-melayang--digeser { transition: none; }
 .lp-menu-melayang--pudar { opacity: .7; }
 

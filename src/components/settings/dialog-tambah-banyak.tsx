@@ -1,8 +1,9 @@
-import { useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useBahasa } from "@/lib/bahasa";
 
@@ -201,17 +202,29 @@ async function unduhTemplate(sites: Array<{ code: string; name: string }>) {
 export default function DialogTambahBanyak({
   open,
   onOpenChange,
-  companyId,
-  namaPerusahaan,
-  sites,
+  companies,
+  semuaSite,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  companyId: number | null;
-  namaPerusahaan: string;
-  sites: Array<{ code: string; name: string }>;
+  /** Semua PT yang bisa dipilih (super admin). */
+  companies: Array<{ id: number; name: string }>;
+  /** Site semua PT; disaring sesuai PT terpilih untuk template. */
+  semuaSite: Array<{ code: string; name: string; company_id: number }>;
 }) {
   const { t } = useBahasa();
+  /*
+   * PT tujuan dipilih DI DALAM dialog dan wajib dipilih ulang tiap kali
+   * dialog dibuka. Dulu PT diambil diam-diam dari pilihan perusahaan di
+   * header, sehingga file BPS pernah terkirim ke PT Cakrawala ("site
+   * Jakarta Pusat tidak ditemukan").
+   */
+  const [companyId, setCompanyId] = useState<number | null>(null);
+  useEffect(() => {
+    if (open) setCompanyId(null);
+  }, [open]);
+  const namaPerusahaan = companies.find((c) => c.id === companyId)?.name ?? "";
+  const sites = companyId ? semuaSite.filter((s) => s.company_id === companyId) : [];
   const qc = useQueryClient();
   const [namaBerkas, setNamaBerkas] = useState("");
   const [rows, setRows] = useState<BarisBerkas[]>([]);
@@ -294,21 +307,48 @@ export default function DialogTambahBanyak({
         onOpenChange(v);
       }}
       title={t("pengaturan.banyakJudul")}
-      description={t("pengaturan.banyakSub", { pt: namaPerusahaan })}
+      description={namaPerusahaan ? t("pengaturan.banyakSub", { pt: namaPerusahaan }) : t("pengaturan.banyakPilihPtDulu")}
       maxWidthClass="max-w-3xl"
     >
       <div className="lp-tambah-banyak space-y-3 text-sm">
+        <label className="block space-y-1">
+          <span className="font-semibold">{t("pengaturan.banyakPt")}</span>
+          <Select
+            aria-label={t("pengaturan.banyakPt")}
+            value={companyId ? String(companyId) : ""}
+            disabled={sibuk !== null}
+            onChange={(e) => {
+              // Ganti PT = hasil pemeriksaan lama tidak berlaku lagi.
+              reset();
+              setCompanyId(e.target.value ? Number(e.target.value) : null);
+            }}
+          >
+            <option value="">{t("pengaturan.banyakPilihPt")}</option>
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+          {companyId ? (
+            <span className="block text-xs text-[var(--lp-ink-soft)]">
+              {t("pengaturan.banyakSiteTersedia", {
+                daftar: sites.length ? sites.map((s) => s.name).join(", ") : "—",
+              })}
+            </span>
+          ) : null}
+        </label>
         <p className="text-[var(--lp-ink-soft)]">{t("pengaturan.banyakKolom")}</p>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => void unduhTemplate(sites)}>
+          <Button type="button" variant="outline" size="sm" disabled={!companyId} onClick={() => void unduhTemplate(sites)}>
             <Download /> {t("pengaturan.banyakTemplate")}
           </Button>
-          <label className="lp-tambah-banyak-pilih">
+          <label className="lp-tambah-banyak-pilih" aria-disabled={!companyId || sibuk !== null}>
             <input
               type="file"
               accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
               hidden
-              disabled={sibuk !== null}
+              disabled={!companyId || sibuk !== null}
               onChange={(e) => void pilihBerkas(e)}
             />
             <Upload aria-hidden="true" /> {t("pengaturan.banyakPilih")}

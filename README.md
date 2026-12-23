@@ -92,8 +92,9 @@ berada dalam jaringan yang sama dengan komputer server.
    APK debug ada di `android/app/build/outputs/apk/debug/app-debug.apk`.
    Salinan siap pakai disimpan di `apk/cakra-guard.apk` (selalu menunjuk rilis
    terbaru), berdampingan dengan salinan berversi seperti
-   `apk/cakra-guard-v1.1.3-07des.apk`. Folder `apk/` hanya menyimpan rilis
-   terbaru — APK lama dihapus agar tidak menumpuk.
+   `apk/cakra-guard-v1.3.11-vc47.apk`. APK versi lama **tidak** dihapus
+   otomatis dan menumpuk di `apk/`; hapus manual bila sudah tidak diperlukan
+   (folder ini tidak ikut di-commit).
 
 Build APK debug dari command line (set `JAVA_HOME`, `ANDROID_HOME`, dan
 `ANDROID_SDK_ROOT` terlebih dahulu):
@@ -216,6 +217,6 @@ uploads/               # bukti foto insiden/patroli (diunggah)
 - **Absensi GPS + foto wajah** — geofence (haversine), akurasi GPS, foto wajah dari kamera sebagai bukti, penolakan fake GPS & device root
 - **Patroli QR** — checkpoint berurutan, validasi radius, sinkronisasi offline idempoten
 - **Insiden** — kronologi, foto bukti, komentar, status berjenjang
-- **Shift & roster** — deteksi konflik jadwal, batas 48 jam/minggu, tukar shift
+- **Shift & roster** — deteksi konflik jadwal, batas 72 jam/minggu (40 jam normal + lembur, atur lewat `MAX_WEEKLY_SHIFT_HOURS`), tukar shift
 - **Payroll** — BPJS (JKN/JHT/JP/JKK/JKM), PPh 21 TER (PMK 168/2023), kasbon, kunci periode
 - **Keamanan** — audit log lengkap, ikatan 1 akun : 1 perangkat, NIK di-mask, sesi 12 jam

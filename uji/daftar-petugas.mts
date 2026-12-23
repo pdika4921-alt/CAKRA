@@ -20,6 +20,7 @@
  * Yang dijaga: id yang tidak ada ditolak dengan pesan yang bisa dibaca
  * (400), bukan 500 tanpa penjelasan, dan tidak ada lagi jatuh-ke-id-1.
  */
+import Database from "better-sqlite3";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,7 +32,12 @@ const cek = (nama: string, ok: boolean, detail = "") => {
   console.log(`${ok ? "LULUS" : "GAGAL"} | ${nama}${detail ? " | " + detail : ""}`);
 };
 
-const embedding = Array.from({ length: 128 }, (_, i) => i / 128);
+/*
+ * Wajah acak per putaran. Registrasi mandiri kini menolak wajah yang sudah
+ * dipakai akun lain (Lampiran A #11); vektor tetap seperti dulu akan bentrok
+ * dengan akun uji putaran sebelumnya.
+ */
+const embedding = Array.from({ length: 128 }, () => Math.random() * 2 - 1);
 const unik = Date.now();
 
 async function daftar(ubah: Record<string, unknown>) {
@@ -125,6 +131,16 @@ cek("site ikut disesuaikan bila yang tersimpan tidak ada",
   /if \(!adaSite\) setRegSiteId\(siteMilikPt\[0\] \? String\(siteMilikPt\[0\]\.id\) : ""\)/.test(halamanMasuk));
 cek("ganti PT ikut mengganti site",
   /const ptBaru = event\.target\.value;[\s\S]{0,260}setRegSiteId\(/.test(halamanMasuk));
+
+/* Akun uji tidak boleh menumpuk di basis data lokal. */
+{
+  const db = new Database("data/patroli.db");
+  db.prepare(
+    `DELETE FROM users WHERE full_name = 'Petugas Uji' AND email LIKE 'uji%@contoh.test'
+       AND approval_status = 'pending'`,
+  ).run();
+  db.close();
+}
 
 console.log(gagal === 0 ? "\nSEMUA UJI DAFTAR PETUGAS LULUS" : `\n${gagal} UJI GAGAL`);
 process.exit(gagal === 0 ? 0 : 1);

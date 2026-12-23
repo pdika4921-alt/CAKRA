@@ -414,6 +414,11 @@
   width: 16px;
   height: 16px;
 }
+/* Belum memilih PT tujuan: tombol unggah tampak nonaktif. */
+.lp-tambah-banyak-pilih[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .lp-tambah-banyak-galat,
 .lp-tambah-banyak-ok {
   padding: 8px 10px;

@@ -169,6 +169,38 @@ const halamanPersonel = readFileSync(join("src", "pages", "dashboard", "personel
 cek("saringan PT hanya untuk Super Admin",
   /superAdmin \? \(\s*<select/.test(halamanPersonel) && /aria-label=\{t\("peta\.saringPt"\)\}/.test(halamanPersonel));
 
+console.log("--- Modul 4c: peta Super Admin bisa semua PT ---");
+r = await api(superTok, `/api/personel/harian?companyId=semua`);
+const harianSemua: any[] = r.body?.personel ?? [];
+cek("Super Admin boleh membuka daftar harian semua PT", r.status === 200, `status=${r.status}`);
+cek("daftar harian semua PT memuat personel PT lain",
+  harianSemua.some((p) => p.nama === "Personel PT Lain"));
+cek("daftar harian semua PT >= satu PT", harianSemua.length >= orang.length,
+  `${harianSemua.length} vs ${orang.length}`);
+r = await api(guardTok, `/api/personel/harian?companyId=semua`);
+cek("Satpam TIDAK bisa melihat daftar harian semua PT",
+  r.status === 200 && !(r.body?.personel ?? []).some((p: any) => p.nama === "Personel PT Lain"),
+  `status=${r.status}`);
+const situsPtLain = db
+  .prepare("SELECT id FROM sites WHERE company_id <> ? AND is_active = 1 AND location_source = 'device_gps' LIMIT 1")
+  .get(PT) as { id: number } | undefined;
+r = await api(superTok, `/api/monitoring/live?companyId=semua`);
+cek("peta live semua PT bisa dibuka Super Admin", r.status === 200, `status=${r.status}`);
+const satuPt = await api(superTok, `/api/monitoring/live?companyId=${PT}`);
+cek("peta live semua PT memuat >= site satu PT",
+  (r.body?.sites ?? []).length >= (satuPt.body?.sites ?? []).length,
+  `${(r.body?.sites ?? []).length} vs ${(satuPt.body?.sites ?? []).length}`);
+if (situsPtLain) {
+  cek("peta live semua PT memuat site PT lain",
+    (r.body?.sites ?? []).some((s: any) => s.id === situsPtLain.id));
+}
+r = await api(guardTok, `/api/monitoring/live?companyId=semua`);
+cek("peran lain tetap terkunci ke PT sendiri di peta live",
+  r.status === 403 || (r.body?.sites ?? []).every((s: any) => s.company_id === PT),
+  `status=${r.status}`);
+cek("pilihan 'Semua PT' di peta hanya untuk Super Admin",
+  /superAdmin \? \[\{ value: "semua", label: t\("peta\.semuaPt"\) \}\]/.test(readFileSync(join("src", "pages", "dashboard", "android-map-home.tsx"), "utf8")));
+
 console.log("--- Modul 5: tanpa sesi ditolak ---");
 r = await api("token-palsu", `/api/personel/harian?companyId=${PT}`);
 cek("daftar harian butuh sesi", r.status === 401, `status=${r.status}`);

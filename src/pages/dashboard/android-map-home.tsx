@@ -189,6 +189,16 @@ export default function AndroidMapHomePage() {
   const [saringSitePersonel, setSaringSitePersonel] = useState("semua");
   const [sosDialogOpen, setSosDialogOpen] = useState(false);
   const [picker, setPicker] = useState<"site" | "company" | null>(null);
+  /**
+   * Khusus super admin: peta menampilkan SEMUA PT sekaligus (bawaan), atau
+   * satu PT bila dipilih. Disimpan lokal di halaman ini supaya pilihan PT
+   * global (dipakai menu lain seperti Tambah Banyak) tidak berubah jadi "semua".
+   */
+  const superAdmin = user?.role === "super_admin";
+  const [petaSemuaPt, setPetaSemuaPt] = useState(superAdmin);
+  const semuaPt = superAdmin && petaSemuaPt;
+  /** Nilai companyId untuk API peta: "semua" atau id PT terpilih. */
+  const ptKueri = semuaPt ? "semua" : selectedCompanyId ? String(selectedCompanyId) : "";
 
   // Sembunyikan menu bawah selama dialog SOS terbuka.
   useEffect(() => {
@@ -245,8 +255,8 @@ export default function AndroidMapHomePage() {
   const framedRef = useRef("");
 
   const visibleSites = useMemo(
-    () => sites.filter((s) => !selectedCompanyId || s.company_id === selectedCompanyId),
-    [sites, selectedCompanyId],
+    () => sites.filter((s) => semuaPt || !selectedCompanyId || s.company_id === selectedCompanyId),
+    [sites, selectedCompanyId, semuaPt],
   );
 
   useEffect(() => {
@@ -255,10 +265,10 @@ export default function AndroidMapHomePage() {
   }, []);
 
   const liveQuery = useQuery({
-    queryKey: ["android-map-home-live", selectedCompanyId, selectedSiteId],
+    queryKey: ["android-map-home-live", ptKueri, selectedSiteId],
     queryFn: () => {
       const params = new URLSearchParams();
-      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (ptKueri) params.set("companyId", ptKueri);
       if (selectedSiteId) params.set("siteId", String(selectedSiteId));
       return apiFetch<MonitoringResponse>(`/api/monitoring/live?${params.toString()}`);
     },
@@ -266,7 +276,7 @@ export default function AndroidMapHomePage() {
   });
 
   const overviewQuery = useQuery({
-    queryKey: ["android-map-home-overview", selectedCompanyId, selectedSiteId],
+    queryKey: ["android-map-home-overview", ptKueri, selectedSiteId],
     queryFn: () => {
       const params = new URLSearchParams();
       if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
@@ -285,10 +295,10 @@ export default function AndroidMapHomePage() {
    * sama dengan jumlah baris yang terbuka di sheet.
    */
   const personelQuery = useQuery({
-    queryKey: ["android-map-personel-harian", selectedCompanyId, selectedSiteId],
+    queryKey: ["android-map-personel-harian", ptKueri, selectedSiteId],
     queryFn: () => {
       const params = new URLSearchParams();
-      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (ptKueri) params.set("companyId", ptKueri);
       if (selectedSiteId) params.set("siteId", String(selectedSiteId));
       return apiFetch<ResponsPersonelHarian>(`/api/personel/harian?${params.toString()}`);
     },
@@ -497,10 +507,11 @@ export default function AndroidMapHomePage() {
   const firstName = user?.full_name?.trim().split(/\s+/)[0] || t("peta.petugas");
   const selectedSiteName =
     visibleSites.find((s) => s.id === selectedSiteId)?.name ?? t("peta.semuaSite");
-  const selectedCompanyName =
-    companies.find((c) => c.id === selectedCompanyId)?.name ??
-    companies[0]?.name ??
-    t("peta.perusahaan");
+  const selectedCompanyName = semuaPt
+    ? t("peta.semuaPt")
+    : companies.find((c) => c.id === selectedCompanyId)?.name ??
+      companies[0]?.name ??
+      t("peta.perusahaan");
 
   const focusMe = async () => {
     if (!mapRef.current) return;
@@ -526,7 +537,6 @@ export default function AndroidMapHomePage() {
         companyId={selectedCompanyId}
         siteId={selectedSiteId || liveQuery.data?.sites[0]?.id || 1}
         hideTrigger
-        immediate
         open={sosDialogOpen}
         onOpenChange={setSosDialogOpen}
         onTriggered={() => { void liveQuery.refetch(); void overviewQuery.refetch(); }}
@@ -577,7 +587,13 @@ export default function AndroidMapHomePage() {
         selected={selectedSiteId ? String(selectedSiteId) : ""}
         options={[
           { value: "", label: t("peta.semuaSite") },
-          ...visibleSites.map((site) => ({ value: String(site.id), label: site.name })),
+          ...visibleSites.map((site) => ({
+            value: String(site.id),
+            // Mode semua PT: nama site bisa kembar antar-PT, jadi sertakan PT-nya.
+            label: semuaPt
+              ? `${site.name} · ${companies.find((c) => c.id === site.company_id)?.name ?? "-"}`
+              : site.name,
+          })),
         ]}
         onSelect={(value) => setSelectedSiteId(value ? Number(value) : null)}
         onClose={() => setPicker(null)}
@@ -585,10 +601,20 @@ export default function AndroidMapHomePage() {
       <PickerSheet
         open={picker === "company"}
         title={t("peta.pilihPerusahaan")}
-        selected={selectedCompanyId ? String(selectedCompanyId) : ""}
-        options={companies.map((c) => ({ value: String(c.id), label: c.name }))}
+        selected={semuaPt ? "semua" : selectedCompanyId ? String(selectedCompanyId) : ""}
+        options={[
+          ...(superAdmin ? [{ value: "semua", label: t("peta.semuaPt") }] : []),
+          ...companies.map((c) => ({ value: String(c.id), label: c.name })),
+        ]}
         onSelect={(value) => {
-          if (Number(value) === selectedCompanyId) return;
+          if (value === "semua") {
+            if (semuaPt) return;
+            setPetaSemuaPt(true);
+            setSelectedSiteId(null);
+            return;
+          }
+          if (!semuaPt && Number(value) === selectedCompanyId) return;
+          setPetaSemuaPt(false);
           setSelectedCompanyId(Number(value));
           setSelectedSiteId(null);
         }}

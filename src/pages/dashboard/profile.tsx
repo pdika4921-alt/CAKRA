@@ -44,6 +44,8 @@ export default function ProfilePage() {
   const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
   const [securityOpen, setSecurityOpen] = useState(false);
   const [newPassword, setNewPassword] = useState("");
+  // Sandi lama wajib untuk ganti sandi dari Profil (server memintanya).
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPin, setNewPin] = useState("");
   const [biometricReady, setBiometricReady] = useState(() => {
     try {
@@ -151,10 +153,11 @@ export default function ProfilePage() {
     try {
       if (!newPassword && !newPin) throw new Error(t("profil.isiSandiAtauPin"));
       if (newPassword) {
+        if (!currentPassword) throw new Error(t("profil.isiSandiLama"));
         if (newPassword.length < 8) throw new Error(t("profil.sandiMin8"));
         await apiFetch("/api/auth/change-password", {
           method: "POST",
-          body: JSON.stringify({ newPassword }),
+          body: JSON.stringify({ currentPassword, newPassword }),
         });
       }
       if (newPin) {
@@ -164,6 +167,7 @@ export default function ProfilePage() {
           body: JSON.stringify({ pin: newPin }),
         });
       }
+      setCurrentPassword("");
       setNewPassword("");
       setNewPin("");
       setSecurityOpen(false);
@@ -276,6 +280,16 @@ export default function ProfilePage() {
             </button>
             {securityOpen ? (
               <div className="pf-security">
+                <label>
+                  <span>{t("profil.sandiLama")}</span>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder={t("profil.sandiLamaPh")}
+                    value={currentPassword}
+                    onChange={(event) => setCurrentPassword(event.target.value)}
+                  />
+                </label>
                 <label>
                   <span>{t("profil.sandiBaru")}</span>
                   <input

@@ -5,6 +5,7 @@ import { ArrowLeft, Building2, Calendar, Calculator, Download, Eye, FileSpreadsh
 import { AndroidPageHeader } from "@/components/dashboard/android-compact";
 import PayrollRingkasan, { type KomposisiKomponen, type TrenPeriode } from "@/components/dashboard/payroll-ringkasan";
 import TieredSettingsPanel from "@/components/settings/tiered-settings-panel";
+import PayrollMasterPanel from "@/components/dashboard/payroll-master";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -501,6 +502,9 @@ export default function PayrollV2Page() {
                   <TieredSettingsPanel onlyGroups={["Payroll"]} />
                 </CardContent>
               </Card>
+            )}
+            {(can("payroll.manage") || can("payroll.view_all")) && (
+              <PayrollMasterPanel companyId={selectedCompanyId} bolehUbah={can("payroll.manage")} />
             )}
           </div>
         ) : IS_ANDROID_BUILD ? (
