@@ -3,13 +3,13 @@ import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { ShiftPatternPlanner, type BulkResult } from "@/components/shifts/shift-pattern-planner";
 import { ImportJadwal } from "@/components/shifts/import-jadwal";
 import { PemilihJadwal } from "@/components/shifts/pemilih-jadwal";
-import { AturanTukarShift, DialogTukarShift } from "@/components/shifts/tukar-shift";
 import { jakartaDateIso } from "@/lib/format";
 import { addDaysIso, mondayOf } from "@/lib/shift-patterns";
-import { HARI_SINGKAT, hariKe, labelPeriodeSingkat } from "@/lib/tanggal-id";
+import { HARI_SINGKAT, hariKe, labelPeriodeSingkat, labelTanggalDenganHari } from "@/lib/tanggal-id";
+import "@/jadwal-roster.css";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, CalendarRange, Check, ChevronLeft, ChevronRight, FileSpreadsheet, Plus, X } from "lucide-react";
+import { CalendarRange, Check, ChevronLeft, ChevronRight, FileSpreadsheet, Plus, X } from "lucide-react";
 import {
   AndroidActions,
   type AndroidActionItem,
@@ -109,7 +109,6 @@ export default function ShiftsPage() {
   const [rosterDate, setRosterDate] = useState("2026-11-27");
   const [rosterErr, setRosterErr] = useState<string | null>(null);
 
-  const [swapOpen, setSwapOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => jakartaDateIso());
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [plannerResult, setPlannerResult] = useState<string | null>(null);
@@ -149,37 +148,6 @@ export default function ShiftsPage() {
       qc.invalidateQueries({ queryKey: ["shifts"] });
     },
     onError: (err) => setRosterErr(err instanceof Error ? err.message : t("shift.konflikJadwal")),
-  });
-
-  const [swapErr, setSwapErr] = useState<string | null>(null);
-  const createSwapMutation = useMutation({
-    mutationFn: (v: { rosterId: number; targetUserId: number; reason: string }) =>
-      apiFetch("/api/shifts/swaps", {
-        method: "POST",
-        body: JSON.stringify({ ...v, companyId: selectedCompanyId ?? undefined }),
-      }),
-    onSuccess: () => {
-      setSwapOpen(false);
-      setSwapErr(null);
-      setPlannerResult(t("shift.tukar.terkirim"));
-      qc.invalidateQueries({ queryKey: ["shifts"] });
-      qc.invalidateQueries({ queryKey: ["shift-saya"] });
-    },
-    onError: (err) => setSwapErr(err instanceof Error ? err.message : String(err)),
-  });
-
-  const approveSwapMutation = useMutation({
-    mutationFn: (vars: { id: number; status: "approved" | "rejected" }) =>
-      apiFetch(`/api/shifts/swaps/${vars.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: vars.status }),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["shifts"] });
-      qc.invalidateQueries({ queryKey: ["shift-saya"] });
-      qc.invalidateQueries({ queryKey: ["shift-pilihan"] });
-    },
-    onError: (err) => setPlannerResult(err instanceof Error ? err.message : String(err)),
   });
 
   const canManage = Boolean(user && can("shifts.manage"));
@@ -242,40 +210,8 @@ export default function ShiftsPage() {
     />
   ) : null;
 
-  const bukaTukar = () => {
-    setSwapErr(null);
-    setSwapOpen(true);
-  };
-  const minHariTukar = data?.aturanTukar?.minHari ?? 1;
-  const dialogTukar = (
-    <DialogTukarShift
-      key={`tukar-${swapOpen}`}
-      open={swapOpen}
-      onClose={() => setSwapOpen(false)}
-      rosters={data?.rosters ?? []}
-      personnel={data?.personnel ?? []}
-      userId={user?.id}
-      bolehKelola={canManage}
-      minHari={minHariTukar}
-      hariIni={data?.aturanTukar?.hariIni ?? jakartaDateIso()}
-      onAjukan={(v) => createSwapMutation.mutate(v)}
-      sedangKirim={createSwapMutation.isPending}
-      galat={swapErr}
-    />
-  );
-  const bagianAturanTukar = (
-    <AturanTukarShift
-      swaps={data?.swaps ?? []}
-      minHari={minHariTukar}
-      bolehSetujui={can("shifts.approve")}
-      onPutuskan={(id, status) => approveSwapMutation.mutate({ id, status })}
-      onAjukan={bukaTukar}
-      bolehAjukan={can("shifts.swap")}
-    />
-  );
-
   const androidHeaderActions: AndroidActionItem[] =
-    can("shifts.swap")
+    canManage
       ? [
           ...(canManage
             ? [
@@ -289,20 +225,12 @@ export default function ShiftsPage() {
                 },
               ]
             : []),
-          {
-            id: "request-swap",
-            label: t("shift.tukar"),
-            ariaLabel: t("shift.tukarShift"),
-            icon: <ArrowLeftRight className="h-4 w-4" />,
-            tone: "secondary",
-            onClick: bukaTukar,
-          },
         ]
       : [];
 
   if (IS_ANDROID_BUILD) {
     const rosters = rosterTampil;
-    const swaps = data?.swaps || [];
+
     const shifts = data?.shifts || [];
     // Modul 5: nama hari dari tanggal-id.ts, bukan salinan array di berkas ini.
     const weekStart = mondayOf(selectedDate);
@@ -317,6 +245,10 @@ export default function ShiftsPage() {
       return { iso, name, num: Number(iso.slice(8)) };
     });
     const dayRosters = rosters.filter((r) => r.roster_date === selectedDate);
+    const jumlahPerHari = new Map<string, number>();
+    for (const r of rosters) jumlahPerHari.set(r.roster_date, (jumlahPerHari.get(r.roster_date) ?? 0) + 1);
+    const hariIni = jakartaDateIso();
+    const namaSiteTerpilih = sitePt.find((s) => s.id === siteTerpilih)?.name;
     const shiftClass = (code: string) => {
       const c = (code || "").toUpperCase();
       if (c.includes("PAGI") || c === "P12") return "amber";
@@ -342,82 +274,101 @@ export default function ShiftsPage() {
           </p>
         ) : null}
 
-        <div className="lp-shift-actions">
-          {canManage ? (
-            <button type="button" className="lp-shift-btn-outline" onClick={() => setRosterOpen(true)}>
-              <Plus aria-hidden="true" /> {t("shift.rosterSatuan")}
-            </button>
-          ) : <span />}
-          {can("shifts.swap") ? (
-            <button type="button" className="lp-shift-btn-outline" onClick={bukaTukar}>
-              <ArrowLeftRight aria-hidden="true" /> {t("shift.tukarShiftJudul")}
-            </button>
-          ) : null}
-        </div>
-
-        <div className="lp-shift-weeknav">
-          <button type="button" aria-label={t("shift.mingguSebelumnya")} onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}>
-            <ChevronLeft aria-hidden="true" />
-          </button>
-          {/*
-            Modul 5: label minggu memakai labelPeriodeSingkat supaya minggu yang
-            melintasi dua bulan tertulis benar ("30 Nov – 6 Des 2026"). Bentuk
-            lama "30–6 · November 2026" menyebut bulan yang salah untuk enam
-            dari tujuh harinya.
-          */}
-          <span>
-            {locale === "id-ID"
-              ? labelPeriodeSingkat(week[0].iso, week[6].iso)
-              : labelMingguIntl(week[0].iso, week[6].iso, locale)}
-          </span>
-          <button type="button" aria-label={t("shift.mingguBerikutnya")} onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}>
-            <ChevronRight aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="lp-shift-calendar">
-          {week.map((d) => (
-            <button
-              key={d.iso}
-              type="button"
-              className={"lp-shift-day" + (selectedDate === d.iso ? " is-active" : "")}
-              onClick={() => setSelectedDate(d.iso)}
-            >
-              <span className="lp-shift-day-name">{d.name}</span>
-              <span className="lp-shift-day-num">{d.num}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="lp-shift-legend">
-          {shifts.map((sh) => (
-            <div key={sh.id} className={"lp-shift-legend-pill is-" + shiftClass(sh.code)}>
-              <span>{sh.code} · {sh.start_time}–{sh.end_time}</span>
+        {/*
+          Satu kartu roster per site: navigasi minggu, kalender, keterangan shift
+          dan daftar petugas di tanggal terpilih. Tukar shift tidak lagi di sini;
+          karyawan mengajukannya dari halaman Absen.
+        */}
+        <section className="lp-jr-kartu">
+          <div className="lp-jr-kepala">
+            <div className="lp-jr-kepala-teks">
+              <strong>
+                {namaSiteTerpilih ? t("shift.pilih.rosterSite", { site: namaSiteTerpilih }) : t("shift.judulAndroid")}
+              </strong>
+              {namaPtAktif ? <span>{namaPtAktif}</span> : null}
             </div>
-          ))}
-        </div>
+            {canManage ? (
+              <button type="button" className="lp-jr-tambah" onClick={() => setRosterOpen(true)} aria-label={t("shift.tambahRosterAria")}>
+                <Plus aria-hidden="true" /> {t("shift.rosterPlus")}
+              </button>
+            ) : null}
+          </div>
 
-        <div className="lp-shift-roster">
-          <p className="lp-shift-section-title">{t("shift.rosterAktif", { tanggal: selectedDate })}</p>
-          {dayRosters.length ? (
-            <div className="lp-shift-list">
-              {dayRosters.map((r) => (
-                <div key={r.id} className="lp-shift-roster-card">
-                  <div className="lp-shift-roster-info">
-                    <span className="lp-shift-roster-name">{r.full_name}</span>
-                    <span className="lp-shift-roster-meta">{r.site_name}</span>
-                  </div>
-                  <span className={"lp-shift-badge is-" + shiftClass(r.shift_code)}>{r.shift_name}</span>
+          <div className="lp-shift-weeknav lp-jr-minggu">
+            <button type="button" aria-label={t("shift.mingguSebelumnya")} onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}>
+              <ChevronLeft aria-hidden="true" />
+            </button>
+            {/* Modul 5: labelPeriodeSingkat agar minggu lintas bulan tertulis benar. */}
+            <span>
+              {locale === "id-ID"
+                ? labelPeriodeSingkat(week[0].iso, week[6].iso)
+                : labelMingguIntl(week[0].iso, week[6].iso, locale)}
+            </span>
+            <button type="button" aria-label={t("shift.mingguBerikutnya")} onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}>
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="lp-shift-calendar lp-jr-kalender">
+            {week.map((d) => {
+              const jumlah = jumlahPerHari.get(d.iso) ?? 0;
+              return (
+                <button
+                  key={d.iso}
+                  type="button"
+                  className={
+                    "lp-shift-day lp-jr-hari" +
+                    (selectedDate === d.iso ? " is-active" : "") +
+                    (d.iso === hariIni ? " is-today" : "")
+                  }
+                  aria-pressed={selectedDate === d.iso}
+                  onClick={() => setSelectedDate(d.iso)}
+                >
+                  <span className="lp-shift-day-name">{d.name}</span>
+                  <span className="lp-shift-day-num">{d.num}</span>
+                  <span className={"lp-jr-titik" + (jumlah ? " is-ada" : "")} aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+
+          {shifts.length ? (
+            <div className="lp-shift-legend lp-jr-legend">
+              {shifts.map((sh) => (
+                <div key={sh.id} className={"lp-shift-legend-pill is-" + shiftClass(sh.code)}>
+                  <span>{sh.code} · {sh.start_time}–{sh.end_time}</span>
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="lp-shift-empty">
-              <p>{t("shift.belumAdaRosterTanggal")}</p>
-              {canManage ? <button type="button" className="lp-shift-btn-outline" onClick={() => setRosterOpen(true)}>{t("shift.tambahRosterTanggal")}</button> : null}
-            </div>
-          )}
-        </div>
+          ) : null}
+
+          <div className="lp-jr-daftar">
+            <p className="lp-jr-tanggal">
+              {locale === "id-ID"
+                ? labelTanggalDenganHari(selectedDate, true)
+                : new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${selectedDate}T00:00:00Z`))}
+              <span className="lp-jr-jumlah">{dayRosters.length}</span>
+            </p>
+            {dayRosters.length ? (
+              <div className="lp-shift-list">
+                {dayRosters.map((r) => (
+                  <div key={r.id} className="lp-shift-roster-card">
+                    <div className="lp-shift-roster-info">
+                      <span className="lp-shift-roster-name">{r.full_name}</span>
+                      <span className="lp-shift-roster-meta">{r.site_name}</span>
+                    </div>
+                    <span className={"lp-shift-badge is-" + shiftClass(r.shift_code)}>{r.shift_name}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="lp-shift-empty lp-jr-kosong">
+                <p>{t("shift.belumAdaRosterTanggal")}</p>
+                {canManage ? <button type="button" className="lp-shift-btn-outline" onClick={() => setRosterOpen(true)}>{t("shift.tambahRosterTanggal")}</button> : null}
+              </div>
+            )}
+          </div>
+        </section>
 
         <Dialog open={rosterOpen} onOpenChange={setRosterOpen} title={t("shift.buatRoster")} description={t("shift.cegahGanda")}>
           <div className="space-y-3 text-sm">
@@ -432,8 +383,6 @@ export default function ShiftsPage() {
           </div>
         </Dialog>
 
-        {dialogTukar}
-
         <ShiftPatternPlanner
           open={plannerOpen}
           onClose={() => setPlannerOpen(false)}
@@ -445,9 +394,6 @@ export default function ShiftsPage() {
           companyId={ptAktif}
         />
         {dialogImport}
-
-        {/* Paling bawah: aturan tukar shift (H-1) + siapa ⇄ siapa. */}
-        {bagianAturanTukar}
 
         <p className="lp-tactical-footer">Cakra Guard™</p>
       </div>
@@ -473,12 +419,8 @@ export default function ShiftsPage() {
             </p>
           </div>
 
-          {can("shifts.swap") && (
+          {canManage && (
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={bukaTukar}>
-                <ArrowLeftRight className="h-4 w-4" />
-                <span>{t("shift.ajukanTukarShift")}</span>
-              </Button>
               {canManage && (
                 <Button size="sm" variant="outline" onClick={() => setRosterOpen(true)}>
                   <Plus className="h-4 w-4" />
@@ -676,8 +618,6 @@ export default function ShiftsPage() {
         </div>
       </Dialog>
 
-      {/* Swap Dialog */}
-      {dialogTukar}
 
       {plannerResult ? (
         <p className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-3 text-sm" role="status">
@@ -695,7 +635,6 @@ export default function ShiftsPage() {
         companyId={ptAktif}
       />
       {dialogImport}
-      {bagianAturanTukar}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellRing, Check, Clock, Database, Download, Headset, MapPin, Pencil, Play, Plus, RefreshCw, ScanFace, ScrollText, Settings as SettingsIcon, ShieldCheck, Siren, SlidersHorizontal, Smartphone, Trash2, UserCheck, Users, Wrench, X } from "lucide-react";
+import { BellRing, Check, Clock, Database, Download, Headset, MapPin, Pencil, Play, Plus, RefreshCw, ScanFace, ScrollText, Settings as SettingsIcon, ShieldCheck, Siren, SlidersHorizontal, Smartphone, Trash2, Type, UserCheck, Users, Wrench, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -27,6 +27,7 @@ import {
 } from "@/lib/device-location";
 import { formatTimestampTz, ROLE_LABELS } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import RbacSettingsPanel from "@/pages/dashboard/rbac-settings";
 import PanelMasterShift from "@/components/settings/panel-master-shift";
@@ -132,6 +133,7 @@ export default function SettingsPage() {
     | "tiered"
     | "perbaikan"
     | "pembaruan"
+    | "tampilan"
   >("users");
   const [newUserOpen, setNewUserOpen] = useState(false);
   const [tambahBanyakOpen, setTambahBanyakOpen] = useState(false);
@@ -455,6 +457,7 @@ export default function SettingsPage() {
       ? [{ id: "tiered", label: t("pengaturan.tabAturan"), hint: t("pengaturan.tabAturanHint"), Icon: SlidersHorizontal }]
       : []),
     { id: "perangkat", label: t("pengaturan.tabPerangkat"), hint: t("pengaturan.tabPerangkatHint"), Icon: Smartphone },
+    { id: "tampilan", label: t("pengaturan.ukuranTampilan"), hint: t("pengaturan.ukuranDesk"), Icon: Type },
     ...(canManageCs
       ? [{ id: "cs", label: t("pengaturan.tabCs"), hint: t("pengaturan.tabCsHint"), Icon: Headset }]
       : []),
@@ -466,10 +469,51 @@ export default function SettingsPage() {
   ] as const;
   const activeAndroidTab = androidTabs.find((item) => item.id === tab) ?? androidTabs[0];
 
+  /*
+    APK: Pengaturan tampil sebagai MENU. Setiap bagian (Akun, Pembaruan,
+    Ukuran tampilan, …) dibuka sebagai halaman sendiri lewat ?bagian=…, jadi
+    isinya tidak bercampur dan tombol kembali HP kembali ke menu.
+  */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const bagianParam = searchParams.get("bagian");
+  const bagianAndroid = IS_ANDROID_BUILD
+    ? androidTabs.find((item) => item.id === bagianParam) ?? null
+    : null;
+  const tabTampil: typeof tab | null = IS_ANDROID_BUILD ? ((bagianAndroid?.id as typeof tab | undefined) ?? null) : tab;
+  useEffect(() => {
+    if (bagianAndroid && bagianAndroid.id !== tab) setTab(bagianAndroid.id as typeof tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bagianAndroid?.id]);
+  const bukaBagian = (id: string) => {
+    setTab(id as typeof tab);
+    const berikut = new URLSearchParams(searchParams);
+    berikut.set("bagian", id);
+    setSearchParams(berikut);
+    window.scrollTo({ top: 0 });
+  };
+  const tutupBagian = () => {
+    if (window.history.length > 1) navigate(-1);
+    else {
+      const berikut = new URLSearchParams(searchParams);
+      berikut.delete("bagian");
+      setSearchParams(berikut, { replace: true });
+    }
+  };
+
   return (
     <div className={IS_ANDROID_BUILD ? "lp-settings-page space-y-4" : "space-y-6"}>
       {IS_ANDROID_BUILD ? (
-        <AndroidTopBar title={t("pengaturan.judul")} subtitle={t("pengaturan.subJudul")} />
+        bagianAndroid ? (
+          <AndroidTopBar
+            title={bagianAndroid.label}
+            subtitle={bagianAndroid.hint}
+            backLabel={t("pengaturan.judul")}
+            onBack={tutupBagian}
+          />
+        ) : (
+          <AndroidTopBar title={t("pengaturan.judul")} subtitle={t("pengaturan.subJudul")} />
+        )
       ) : null}
       {actionError && (
         <div
@@ -480,6 +524,7 @@ export default function SettingsPage() {
         </div>
       )}
       {IS_ANDROID_BUILD ? (
+        bagianAndroid ? null : (
         <>
           <section className="lp-set-hero" aria-label={t("pengaturan.ringkasan")}>
             <span className="lp-set-hero-ring" aria-hidden="true" />
@@ -488,27 +533,26 @@ export default function SettingsPage() {
             </span>
             <div className="lp-set-hero-copy">
               <small>{t("pengaturan.panelAdmin")}</small>
-              <strong>{activeAndroidTab.id === "users" ? t("pengaturan.penggunaPerangkat") : activeAndroidTab.hint}</strong>
+              <strong>{t("pengaturan.pilihBagian")}</strong>
               <span>{user?.full_name || t("pengaturan.administrator")}</span>
             </div>
           </section>
-          <nav className="lp-set-tabs" aria-label={t("pengaturan.bagian")}>
-            {androidTabs.map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                className={`lp-set-tab ${tab === id ? "is-active" : ""}`}
-                aria-pressed={tab === id}
-                onClick={() => setTab(id as typeof tab)}
-              >
+          <nav className="lp-set-menu" aria-label={t("pengaturan.bagian")}>
+            {androidTabs.map(({ id, label, hint, Icon }) => (
+              <button key={id} type="button" className="lp-set-menu-item" onClick={() => bukaBagian(id)}>
                 <span className="lp-set-tab-icon" aria-hidden="true">
                   <Icon />
                 </span>
-                <span>{label}</span>
+                <span className="lp-set-menu-teks">
+                  <strong>{label}</strong>
+                  <small>{hint}</small>
+                </span>
+                <span className="lp-set-menu-panah" aria-hidden="true">›</span>
               </button>
             ))}
           </nav>
         </>
+        )
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -560,7 +604,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {IS_ANDROID_BUILD && (
+      {IS_ANDROID_BUILD && tabTampil === "tampilan" && (
         <AndroidCompactCard
           title={t("pengaturan.ukuranTampilan")}
           description={t("pengaturan.ukuranDesk")}
@@ -603,7 +647,7 @@ export default function SettingsPage() {
         </AndroidCompactCard>
       )}
 
-      {tab === "users" &&
+      {tabTampil === "users" &&
         (IS_ANDROID_BUILD ? (
           <AndroidCompactCard
             title={t("pengaturan.setPengguna")}
@@ -919,7 +963,7 @@ export default function SettingsPage() {
         </Card>
         ))}
 
-      {tab === "sites" && (
+      {tabTampil === "sites" && (
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-4">
             <div>
@@ -987,7 +1031,7 @@ export default function SettingsPage() {
         </Card>
       )}
 
-      {tab === "audit" && (
+      {tabTampil === "audit" && (
         <Card>
           <CardHeader>
             <CardTitle>{copy("pengaturan.setAudit", "pengaturan.setAuditLog")}</CardTitle>
@@ -1017,22 +1061,22 @@ export default function SettingsPage() {
         </Card>
       )}
 
-      {tab === "rbac" && canManageRbac && <RbacSettingsPanel />}
+      {tabTampil === "rbac" && canManageRbac && <RbacSettingsPanel />}
 
       {/* Modul 2 — master shift & jam kerja. */}
-      {tab === "shift" && canViewShift && <PanelMasterShift />}
+      {tabTampil === "shift" && canViewShift && <PanelMasterShift />}
 
-      {tab === "tiered" && canViewSettings && <TieredSettingsPanel excludeGroups={["Payroll"]} />}
+      {tabTampil === "tiered" && canViewSettings && <TieredSettingsPanel excludeGroups={["Payroll"]} />}
 
 
       {/* Modul 1.7 — daftar perangkat per pengguna & Paksa Logout. */}
-      {tab === "perangkat" && <PanelPerangkatSesi />}
-      {tab === "cs" && canManageCs && <PanelCustomerService />}
+      {tabTampil === "perangkat" && <PanelPerangkatSesi />}
+      {tabTampil === "cs" && canManageCs && <PanelCustomerService />}
 
-      {tab === "perbaikan" && isSuperAdmin && <PanelPerbaikan />}
-      {tab === "pembaruan" && isSuperAdmin && <PanelPembaruan />}
+      {tabTampil === "perbaikan" && isSuperAdmin && <PanelPerbaikan />}
+      {tabTampil === "pembaruan" && isSuperAdmin && <PanelPembaruan />}
 
-      {tab === "alarm" && (
+      {tabTampil === "alarm" && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -1226,7 +1270,7 @@ export default function SettingsPage() {
         </Card>
       )}
 
-      {tab === "postgres" && (
+      {tabTampil === "postgres" && (
         <div className="space-y-4">
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">

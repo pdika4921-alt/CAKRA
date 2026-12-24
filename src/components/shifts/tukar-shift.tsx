@@ -1,5 +1,6 @@
 /**
- * Tukar shift: dialog pengajuan + bagian "Aturan & riwayat tukar shift".
+ * Tukar shift: dialog pengajuan. Dibuka dari kartu "Jadwal absen saya" di
+ * halaman Absen; persetujuan dilakukan Danru/Admin di menu Approval.
  *
  * Aturan (ditegakkan SERVER, di sini hanya ditampilkan lebih awal):
  *  - Diajukan paling lambat H-n sebelum tanggal jadwal (setting
@@ -11,7 +12,7 @@
  *    sedang libur.
  */
 import React, { useMemo, useState } from "react";
-import { ArrowLeftRight, Check, X } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
@@ -175,88 +176,5 @@ export function DialogTukarShift({
         </div>
       </div>
     </Dialog>
-  );
-}
-
-const KELAS_STATUS: Record<string, string> = { pending: "is-tunggu", approved: "is-ok", rejected: "is-tolak" };
-
-export function AturanTukarShift({
-  swaps,
-  minHari,
-  bolehSetujui,
-  onPutuskan,
-  onAjukan,
-  bolehAjukan,
-}: {
-  swaps: SwapTukar[];
-  minHari: number;
-  bolehSetujui: boolean;
-  onPutuskan: (id: number, status: "approved" | "rejected") => void;
-  onAjukan: () => void;
-  bolehAjukan: boolean;
-}) {
-  const { t } = useBahasa();
-  const labelStatus = (s: string) =>
-    s === "approved" ? t("shift.statusDisetujui") : s === "rejected" ? t("shift.statusDitolak") : t("shift.statusMenunggu");
-  return (
-    <section className="lp-tukar" aria-labelledby="lp-tukar-judul">
-      <header className="lp-tukar-head">
-        <ArrowLeftRight aria-hidden="true" />
-        <h2 id="lp-tukar-judul">{t("shift.tukar.judulAturan")}</h2>
-      </header>
-      <ol className="lp-tukar-aturan">
-        <li>{minHari > 0 ? t("shift.tukar.aturan1", { n: minHari }) : t("shift.tukar.aturanH0")}</li>
-        <li>{t("shift.tukar.aturan2")}</li>
-        <li>{t("shift.tukar.aturan3")}</li>
-        <li>{t("shift.tukar.aturan4")}</li>
-      </ol>
-      {bolehAjukan ? (
-        <button type="button" className="lp-tukar-ajukan" onClick={onAjukan}>
-          <ArrowLeftRight aria-hidden="true" /> {t("shift.tukar.ajukanBaru")}
-        </button>
-      ) : null}
-
-      <p className="lp-tukar-sub">{t("shift.tukar.riwayat")}</p>
-      {swaps.length === 0 ? (
-        <p className="lp-tukar-kosong">{t("shift.tukar.belumAda")}</p>
-      ) : (
-        <ul className="lp-tukar-list">
-          {swaps.map((sw) => (
-            <li key={sw.id} className={`lp-tukar-item ${KELAS_STATUS[sw.status] ?? ""}`}>
-              <div className="lp-tukar-item-atas">
-                <span className="lp-tukar-tanggal">{sw.roster_date}</span>
-                <span className="lp-tukar-status">{labelStatus(sw.status)}</span>
-              </div>
-              <div className="lp-tukar-pasangan">
-                <div>
-                  <strong>{sw.requester_name}</strong>
-                  <small>{sw.requester_shift || sw.shift_name}</small>
-                </div>
-                <ArrowLeftRight aria-hidden="true" />
-                <div>
-                  <strong>{sw.target_name}</strong>
-                  <small>{sw.target_shift || t("shift.tukar.libur")}</small>
-                </div>
-              </div>
-              {sw.reason ? <p className="lp-tukar-alasan">“{sw.reason}”</p> : null}
-              {sw.site_name ? <p className="lp-tukar-meta">{sw.site_name}</p> : null}
-              {sw.approved_by_name ? (
-                <p className="lp-tukar-meta">{t("shift.tukar.olehNama", { nama: sw.approved_by_name })}</p>
-              ) : null}
-              {bolehSetujui && sw.status === "pending" ? (
-                <div className="lp-tukar-aksi">
-                  <Button size="sm" onClick={() => onPutuskan(sw.id, "approved")}>
-                    <Check className="h-3.5 w-3.5" /> {t("shift.setujui")}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => onPutuskan(sw.id, "rejected")}>
-                    <X className="h-3.5 w-3.5" /> {t("shift.tolak")}
-                  </Button>
-                </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

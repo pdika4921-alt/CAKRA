@@ -1070,11 +1070,8 @@ export default function AttendancePage() {
           {/* Jadwal absen saya: hasil import / jadwal + tukar shift yang disetujui. */}
           <JadwalAbsenSaya
             userId={user?.id}
-            onLihatSemua={
-              can("shifts.view") || can("shifts.swap") || can("shifts.manage")
-                ? () => navigate("/dashboard/shifts")
-                : undefined
-            }
+            bolehTukar={can("shifts.swap")}
+            onLihatSemua={can("shifts.manage") ? () => navigate("/dashboard/shifts") : undefined}
           />
 
           {/* Absen offline yang menunggu dikirim / ditolak server. */}

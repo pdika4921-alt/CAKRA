@@ -5,9 +5,10 @@
  * PDF/Excel, jadwal berpola, dan jadwal manual — termasuk perubahan dari tukar
  * shift yang sudah disetujui. Disimpan di HP agar tetap tampil saat offline.
  */
-import React from "react";
-import { useQuery } from "@tanstack/react-query";
-import { CalendarDays } from "lucide-react";
+import React, { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeftRight, CalendarDays } from "lucide-react";
+import { DialogTukarShift, type RosterTukar } from "@/components/shifts/tukar-shift";
 import { apakahGalatJaringan, apiFetch } from "@/lib/api";
 import { bacaCache, simpanCache } from "@/lib/antrean-offline";
 import { useBahasa } from "@/lib/bahasa";
@@ -61,15 +62,46 @@ export function useJadwalSaya(userId: number | undefined, hari = 14) {
 export default function JadwalAbsenSaya({
   userId,
   onLihatSemua,
+  bolehTukar = false,
 }: {
   userId: number | undefined;
   onLihatSemua?: () => void;
+  /** Izin shifts.swap: karyawan mengajukan tukar shift dari sini. */
+  bolehTukar?: boolean;
 }) {
   const { t } = useBahasa();
+  const qc = useQueryClient();
   const { data, isLoading } = useJadwalSaya(userId);
+  const [tukarBuka, setTukarBuka] = useState(false);
+  const [tukarGalat, setTukarGalat] = useState<string | null>(null);
+  const [tukarPesan, setTukarPesan] = useState<string | null>(null);
+  // Jadwal rekan & daftar personel hanya dimuat saat dialog tukar dibuka.
+  const dataTukar = useQuery({
+    queryKey: ["shifts-tukar", userId],
+    enabled: tukarBuka,
+    queryFn: () =>
+      apiFetch<{
+        rosters: RosterTukar[];
+        personnel: Array<{ id: number; full_name: string }>;
+        aturanTukar?: { minHari: number; hariIni: string };
+      }>("/api/shifts"),
+  });
+  const ajukan = useMutation({
+    mutationFn: (v: { rosterId: number; targetUserId: number; reason: string }) =>
+      apiFetch("/api/shifts/swaps", { method: "POST", body: JSON.stringify(v) }),
+    onSuccess: () => {
+      setTukarBuka(false);
+      setTukarGalat(null);
+      setTukarPesan(t("shift.tukar.terkirim"));
+      qc.invalidateQueries({ queryKey: ["shift-saya"] });
+      qc.invalidateQueries({ queryKey: ["shifts-tukar"] });
+    },
+    onError: (e) => setTukarGalat(e instanceof Error ? e.message : String(e)),
+  });
   const hariIni = data?.hariIni ?? "";
   const daftar = (data?.jadwal ?? []).filter((j) => j.roster_date >= hariIni).slice(0, 7);
-  const tukarMenunggu = (data?.tukar ?? []).filter((s) => s.status === "pending");
+  // Pengajuan menunggu + yang ditolak (agar karyawan tahu hasilnya).
+  const tukarMenunggu = (data?.tukar ?? []).filter((s) => s.status === "pending" || s.status === "rejected");
 
   const besok = (() => {
     if (!hariIni) return "";
@@ -114,10 +146,12 @@ export default function JadwalAbsenSaya({
       {tukarMenunggu.length > 0 ? (
         <ul className="lp-tukar-list" style={{ marginTop: 10 }}>
           {tukarMenunggu.map((s) => (
-            <li key={s.id} className="lp-tukar-item is-tunggu">
+            <li key={s.id} className={`lp-tukar-item ${s.status === "rejected" ? "is-tolak" : "is-tunggu"}`}>
               <div className="lp-tukar-item-atas">
                 <span className="lp-tukar-tanggal">{s.roster_date}</span>
-                <span className="lp-tukar-status">{t("shift.statusMenunggu")}</span>
+                <span className="lp-tukar-status">
+                  {s.status === "rejected" ? t("shift.statusDitolak") : t("shift.statusMenunggu")}
+                </span>
               </div>
               <div className="lp-tukar-pasangan">
                 <div>
@@ -133,6 +167,42 @@ export default function JadwalAbsenSaya({
             </li>
           ))}
         </ul>
+      ) : null}
+      {bolehTukar ? (
+        <div className="lp-jadwal-saya-tukar">
+          <p>{(data?.minHariTukar ?? 1) > 0 ? t("shift.tukar.aturan1", { n: data?.minHariTukar ?? 1 }) : t("shift.tukar.aturanH0")}</p>
+          <button
+            type="button"
+            className="lp-tukar-ajukan"
+            onClick={() => {
+              setTukarGalat(null);
+              setTukarPesan(null);
+              setTukarBuka(true);
+            }}
+          >
+            <ArrowLeftRight aria-hidden="true" /> {t("shift.tukar.ajukanBaru")}
+          </button>
+          {tukarPesan ? (
+            <p className="lp-jadwal-saya-ok" role="status">
+              {tukarPesan}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {bolehTukar && tukarBuka ? (
+        <DialogTukarShift
+          open={tukarBuka}
+          onClose={() => setTukarBuka(false)}
+          rosters={dataTukar.data?.rosters ?? []}
+          personnel={dataTukar.data?.personnel ?? []}
+          userId={userId}
+          bolehKelola={false}
+          minHari={dataTukar.data?.aturanTukar?.minHari ?? data?.minHariTukar ?? 1}
+          hariIni={dataTukar.data?.aturanTukar?.hariIni ?? hariIni}
+          onAjukan={(v) => ajukan.mutate(v)}
+          sedangKirim={ajukan.isPending || dataTukar.isLoading}
+          galat={tukarGalat ?? (dataTukar.error instanceof Error ? dataTukar.error.message : null)}
+        />
       ) : null}
       {onLihatSemua ? (
         <button type="button" className="lp-jadwal-saya-link" onClick={onLihatSemua}>

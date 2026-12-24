@@ -1,0 +1,134 @@
+/* Jadwal & Roster (APK): satu kartu roster per site. */
+.lp-jr-kartu {
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+  border: 1px solid var(--lp-line, #e3e6ec);
+  color: var(--lp-ink, #1b2230);
+}
+.lp-jr-kepala {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.lp-jr-kepala-teks {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lp-jr-kepala-teks strong {
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-jr-kepala-teks span {
+  font-size: 12px;
+  color: var(--lp-ink-soft, #4a5466);
+}
+.lp-jr-tambah {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--pf-matte-2, var(--lp-primary, #c8102e));
+}
+.lp-jr-tambah svg {
+  width: 16px;
+  height: 16px;
+}
+.lp-jr-minggu {
+  margin: 0 0 8px;
+}
+.lp-jr-kalender {
+  margin: 0;
+}
+.lp-jr-hari {
+  position: relative;
+}
+.lp-jr-titik {
+  display: block;
+  width: 5px;
+  height: 5px;
+  margin: 3px auto 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.lp-jr-titik.is-ada {
+  background: var(--pf-matte-2, var(--lp-primary, #c8102e));
+}
+.lp-jr-hari.is-today .lp-shift-day-num {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/*
+  apk-kaca.css memaksa latar kaca terang ke .lp-shift-day, termasuk yang aktif,
+  sehingga teks putih tanggal terpilih nyaris tak terbaca. Kembalikan latar
+  gelap khusus tanggal aktif.
+*/
+html.is-apk body .lp-shift-day.is-active,
+.lp-shift-day.is-active {
+  background: var(--pf-matte-2, #7a1020) !important;
+  background-color: var(--pf-matte-2, #7a1020) !important;
+  border-color: var(--map-maroon-deep, #5a0a16) !important;
+  color: #fff !important;
+}
+html.is-apk body .lp-shift-day.is-active .lp-shift-day-name,
+html.is-apk body .lp-shift-day.is-active .lp-shift-day-num,
+.lp-shift-day.is-active .lp-shift-day-name,
+.lp-shift-day.is-active .lp-shift-day-num {
+  color: #fff !important;
+}
+.lp-shift-day.is-active .lp-jr-titik.is-ada {
+  background: #fff;
+}
+.lp-jr-legend {
+  margin: 10px 0 0;
+}
+.lp-jr-daftar {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lp-line, #e3e6ec);
+}
+.lp-jr-tanggal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.lp-jr-jumlah {
+  min-width: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  text-align: center;
+  background: var(--lp-line, #e3e6ec);
+  color: var(--lp-ink, #1b2230);
+}
+.lp-jr-kosong {
+  margin: 0;
+}
+/* Tujuh hari harus muat penuh di lebar kartu (tanpa geser samping). */
+.lp-jr-kalender {
+  display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+  overflow: visible !important;
+}
+.lp-jr-kalender .lp-jr-hari {
+  min-width: 0 !important;
+  width: auto !important;
+  padding: 6px 0 !important;
+}

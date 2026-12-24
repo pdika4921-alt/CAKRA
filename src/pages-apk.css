@@ -907,3 +907,52 @@
 .lp-trial-panel button.lp-trial-back:active{background:#f7e9e9;}
 .lp-trial-panel button.lp-trial-back:focus-visible{outline:2px solid #8b0f0f;outline-offset:2px;}
 .lp-trial-panel button{min-height:44px;}
+
+/* Menu Pengaturan APK: setiap bagian dibuka sebagai halaman sendiri. */
+.lp-set-menu {
+  display: grid;
+  gap: 8px;
+}
+.lp-set-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--pf-card-line);
+  background: #fff;
+  color: var(--pf-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(61, 9, 9, 0.05);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease;
+}
+.lp-set-menu-item:active {
+  transform: scale(0.98);
+}
+.lp-set-menu-teks {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.lp-set-menu-teks strong {
+  font-size: 14px;
+  font-weight: 700;
+}
+.lp-set-menu-teks small {
+  font-size: 12px;
+  color: var(--pf-ink-soft, #6b5a5a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-set-menu-panah {
+  flex: none;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--map-maroon);
+}

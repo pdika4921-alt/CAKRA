@@ -223,3 +223,22 @@
   .lp-tukar-aturan-singkat { background: #3a2c08; color: #ffd98a; }
   .lp-tukar-galat { background: #3a1210; color: #ffb4ab; }
 }
+.lp-jadwal-saya-tukar {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--lp-line, #e3e6ec);
+}
+.lp-jadwal-saya-tukar > p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--lp-ink-soft, #4a5466);
+}
+.lp-jadwal-saya-tukar .lp-tukar-ajukan {
+  margin-top: 8px;
+}
+.lp-jadwal-saya-ok {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: #17703d;
+}

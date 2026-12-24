@@ -1,0 +1,133 @@
+/* Pengaturan → Pembaruan (Super Admin): versi ringkas. */
+.lp-pbr {
+  display: grid;
+  gap: 12px;
+}
+.lp-pbr-kartu {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+  border: 1px solid var(--lp-line, #e3e6ec);
+  color: var(--lp-ink, #1b2230);
+}
+.lp-pbr-baris {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lp-pbr-baris > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--lp-primary, #c8102e);
+}
+.lp-pbr-baris > div {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.lp-pbr-baris strong {
+  font-size: 14px;
+}
+.lp-pbr-baris small {
+  font-size: 12px;
+  color: var(--lp-ink-soft, #4a5466);
+  overflow-wrap: anywhere;
+}
+.lp-pbr-tanda {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--lp-ink, #1b2230) 8%, transparent);
+}
+.lp-pbr-tanda.is-ok {
+  color: #fff;
+  background: #1f9d55;
+}
+.lp-pbr-tarik {
+  flex: none;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--lp-line, #e3e6ec);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lp-ink-soft, #4a5466);
+}
+.lp-pbr-judul {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.lp-pbr-judul svg {
+  width: 17px;
+  height: 17px;
+}
+.lp-pbr-pilih {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 2px dashed var(--lp-line, #cfd4dc);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.lp-pbr-pilih svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--lp-primary, #c8102e);
+}
+.lp-pbr-pilih input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.lp-pbr-info {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--lp-ink-soft, #4a5466);
+}
+.lp-pbr-catatan {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--lp-line, #e3e6ec);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+}
+.lp-pbr-cek {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.lp-pbr-pesan {
+  margin: 0;
+  font-size: 12.5px;
+}
+.lp-pbr-pesan.is-ok { color: #17703d; }
+.lp-pbr-pesan.is-err { color: #a3261b; }

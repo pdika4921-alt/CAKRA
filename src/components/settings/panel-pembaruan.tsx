@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useBahasa } from "@/lib/bahasa";
+import "@/pembaruan-panel.css";
 import { formatUkuran } from "@/lib/pembaruan";
 
 interface StatusPembaruan {
@@ -101,114 +102,102 @@ export default function PanelPembaruan() {
 
   const web = status.data?.web;
   const apk = status.data?.apk;
-  const kotak = "space-y-3 rounded-xl border border-[var(--lp-line)] bg-[var(--lp-surface)] p-4";
+  // Versi terbaca dari nama berkas hasil `npm run apk:release` → kolom versi
+  // hanya muncul bila nama berkas tidak memuat versi.
+  const versiTerbaca = Boolean(berkas && vc && vn && /v[0-9].*-vc\d+\.apk$/i.test(berkas.name));
 
   return (
-    <div className="space-y-4">
-      <section className={kotak}>
-        <div className="flex items-start gap-2">
-          <Download className="mt-0.5 h-4 w-4 text-[var(--lp-ink-soft)]" aria-hidden="true" />
+    <div className="lp-pbr">
+      {/* Status singkat */}
+      <section className="lp-pbr-kartu">
+        <div className="lp-pbr-baris">
+          <Globe aria-hidden="true" />
           <div>
-            <h3 className="text-sm font-semibold text-[var(--lp-ink)]">{t("pembaruan.adm.judul")}</h3>
-            <p className="text-xs text-[var(--lp-ink-soft)]">{t("pembaruan.adm.desk")}</p>
+            <strong>{t("pembaruan.adm.webSingkat")}</strong>
+            <small>
+              {web
+                ? t("pembaruan.adm.webSingkatInfo", { versi: web.versi, dibuat: waktu(web.dibuat, locale) })
+                : t("pembaruan.adm.webKosong")}
+            </small>
           </div>
+          <span className={`lp-pbr-tanda ${web ? "is-ok" : ""}`}>{web ? "✓" : "–"}</span>
+        </div>
+        <div className="lp-pbr-baris">
+          <Smartphone aria-hidden="true" />
+          <div>
+            <strong>{t("pembaruan.adm.apkSingkat")}</strong>
+            <small>
+              {apk
+                ? `${apk.versionName} (vc${apk.versionCode}) · ${formatUkuran(apk.ukuran)} · ${waktu(apk.diunggah, locale)}${
+                    apk.wajib ? ` · ${t("pembaruan.adm.wajibSingkat")}` : ""
+                  }`
+                : t("pembaruan.adm.apkKosong")}
+            </small>
+          </div>
+          {apk ? (
+            <button type="button" className="lp-pbr-tarik" disabled={tarik.isPending} onClick={() => tarik.mutate()}>
+              {t("pembaruan.adm.tarik")}
+            </button>
+          ) : null}
         </div>
         {status.isError ? (
-          <p role="alert" className="text-xs text-red-700">{(status.error as Error)?.message}</p>
+          <p role="alert" className="lp-pbr-pesan is-err">{(status.error as Error)?.message}</p>
         ) : null}
-
-        <div className="rounded-lg border border-[var(--lp-line)] p-3">
-          <p className="flex items-center gap-2 text-sm font-medium text-[var(--lp-ink)]">
-            <Globe className="h-4 w-4" aria-hidden="true" /> {t("pembaruan.adm.web")}
-          </p>
-          <p className="mt-1 text-xs text-[var(--lp-ink-soft)]">
-            {web
-              ? t("pembaruan.adm.webInfo", {
-                  versi: web.versi,
-                  dibuat: waktu(web.dibuat, locale),
-                  jumlah: web.jumlahBerkas,
-                  ukuran: formatUkuran(web.total),
-                  min: web.minNative,
-                })
-              : t("pembaruan.adm.webKosong")}
-          </p>
-        </div>
-
-        <div className="rounded-lg border border-[var(--lp-line)] p-3">
-          <p className="flex items-center gap-2 text-sm font-medium text-[var(--lp-ink)]">
-            <Smartphone className="h-4 w-4" aria-hidden="true" /> {t("pembaruan.adm.apk")}
-          </p>
-          {apk ? (
-            <>
-              <p className="mt-1 text-xs text-[var(--lp-ink-soft)]">
-                {t("pembaruan.adm.apkInfo", {
-                  versi: apk.versionName,
-                  vc: apk.versionCode,
-                  ukuran: formatUkuran(apk.ukuran),
-                  waktu: waktu(apk.diunggah, locale),
-                  oleh: apk.oleh || "-",
-                })}
-                {apk.wajib ? ` · ${t("pembaruan.adm.wajib")}` : ""}
-              </p>
-              {apk.catatan ? <p className="mt-1 whitespace-pre-line text-xs text-[var(--lp-ink)]">{apk.catatan}</p> : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                disabled={tarik.isPending}
-                onClick={() => tarik.mutate()}
-              >
-                {t("pembaruan.adm.tarik")}
-              </Button>
-            </>
-          ) : (
-            <p className="mt-1 text-xs text-[var(--lp-ink-soft)]">{t("pembaruan.adm.apkKosong")}</p>
-          )}
-        </div>
       </section>
 
-      <section className={kotak}>
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--lp-ink)]">
-          <Upload className="h-4 w-4" aria-hidden="true" /> {t("pembaruan.adm.unggahJudul")}
+      {/* Kirim APK baru */}
+      <section className="lp-pbr-kartu">
+        <h3 className="lp-pbr-judul">
+          <Upload aria-hidden="true" /> {t("pembaruan.adm.kirimJudul")}
         </h3>
-        <label className="block text-xs text-[var(--lp-ink-soft)]">
-          {t("pembaruan.adm.berkas")}
+        <label className="lp-pbr-pilih">
+          <Download aria-hidden="true" />
+          <span>{berkas ? berkas.name : t("pembaruan.adm.pilihBerkas")}</span>
           <input
             type="file"
             accept=".apk,application/vnd.android.package-archive"
-            className="mt-1 block w-full text-sm"
             onChange={(e) => pilihBerkas(e.target.files?.[0] ?? null)}
           />
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="text-xs text-[var(--lp-ink-soft)]">
-            {t("pembaruan.adm.vc")}
-            <Input className="mt-1 h-9 text-sm" inputMode="numeric" value={vc} onChange={(e) => setVc(e.target.value.replace(/\D/g, ""))} placeholder="50" />
-          </label>
-          <label className="text-xs text-[var(--lp-ink-soft)]">
-            {t("pembaruan.adm.vn")}
-            <Input className="mt-1 h-9 text-sm" value={vn} onChange={(e) => setVn(e.target.value)} placeholder="1.4.0" />
-          </label>
-        </div>
-        <label className="block text-xs text-[var(--lp-ink-soft)]">
-          {t("pembaruan.adm.catatan")}
-          <textarea
-            className="mt-1 block min-h-[72px] w-full rounded-md border border-[var(--lp-line)] bg-transparent p-2 text-sm text-[var(--lp-ink)]"
-            value={catatan}
-            maxLength={1000}
-            onChange={(e) => setCatatan(e.target.value)}
-          />
-        </label>
-        <label className="flex items-center gap-2 text-sm text-[var(--lp-ink)]">
-          <input type="checkbox" checked={wajib} onChange={(e) => setWajib(e.target.checked)} />
-          {t("pembaruan.adm.wajib")}
-        </label>
-        <Button type="button" disabled={persen != null} onClick={() => void unggah()}>
-          {persen != null ? t("pembaruan.adm.mengunggah", { persen }) : t("pembaruan.adm.unggah")}
-        </Button>
+        {berkas && versiTerbaca ? (
+          <p className="lp-pbr-info">
+            {t("pembaruan.adm.versiTerbaca", { versi: vn, vc, ukuran: formatUkuran(berkas.size) })}
+          </p>
+        ) : null}
+        {berkas && !versiTerbaca ? (
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs text-[var(--lp-ink-soft)]">
+              {t("pembaruan.adm.vc")}
+              <Input className="mt-1 h-9 text-sm" inputMode="numeric" value={vc} onChange={(e) => setVc(e.target.value.replace(/\D/g, ""))} placeholder="51" />
+            </label>
+            <label className="text-xs text-[var(--lp-ink-soft)]">
+              {t("pembaruan.adm.vn")}
+              <Input className="mt-1 h-9 text-sm" value={vn} onChange={(e) => setVn(e.target.value)} placeholder="1.4.1" />
+            </label>
+          </div>
+        ) : null}
+        {berkas ? (
+          <>
+            <textarea
+              className="lp-pbr-catatan"
+              value={catatan}
+              maxLength={1000}
+              placeholder={t("pembaruan.adm.catatanPh")}
+              onChange={(e) => setCatatan(e.target.value)}
+            />
+            <label className="lp-pbr-cek">
+              <input type="checkbox" checked={wajib} onChange={(e) => setWajib(e.target.checked)} />
+              {t("pembaruan.adm.wajib")}
+            </label>
+            <Button type="button" className="w-full" disabled={persen != null} onClick={() => void unggah()}>
+              {persen != null ? t("pembaruan.adm.mengunggah", { persen }) : t("pembaruan.adm.kirim")}
+            </Button>
+          </>
+        ) : (
+          <p className="lp-pbr-info">{t("pembaruan.adm.kirimDesk")}</p>
+        )}
         {pesan ? (
-          <p role={pesan.tone === "err" ? "alert" : "status"} className={`text-xs ${pesan.tone === "err" ? "text-red-700" : "text-green-700"}`}>
+          <p role={pesan.tone === "err" ? "alert" : "status"} className={`lp-pbr-pesan ${pesan.tone === "err" ? "is-err" : "is-ok"}`}>
             {pesan.text}
           </p>
         ) : null}
