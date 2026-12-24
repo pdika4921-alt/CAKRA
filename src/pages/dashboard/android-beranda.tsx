@@ -61,7 +61,7 @@ interface BerandaMenuItem {
   accent?: "sos";
 }
 
-const ALL_ROLES = ["super_admin", "owner", "company_admin", "supervisor", "guard", "client"];
+const ALL_ROLES = ["super_admin", "owner", "company_admin", "supervisor", "guard", "client", "pemantau"];
 
 /** Izin yang membuka tiap kartu menu di Beranda (salah satu cukup). */
 const MENU_PERMISSIONS: Record<string, string[]> = {
@@ -148,7 +148,7 @@ export default function AndroidBerandaPage() {
       hint: t("menu.shiftSub"),
       Icon: CalendarClock,
       image: "/gambar/ICONMENU/menu_jadwal_shift.png",
-      roles: ["super_admin", "owner", "company_admin", "supervisor", "client"],
+      roles: ["super_admin", "owner", "company_admin", "supervisor", "client", "pemantau"],
     },
     {
       to: "/dashboard/payroll",
@@ -204,7 +204,7 @@ export default function AndroidBerandaPage() {
       hint: t("menu.kendaliSub"),
       Icon: Footprints,
       image: "/gambar/ICONMENU/menu_kendali_patroli.png",
-      roles: ["super_admin", "owner", "company_admin", "supervisor"],
+      roles: ["super_admin", "owner", "company_admin", "supervisor", "pemantau"],
     },
     {
       to: "/dashboard/patrols?barcode=1",

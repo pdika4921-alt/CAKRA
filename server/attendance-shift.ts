@@ -98,6 +98,11 @@ export interface ShiftTersedia {
   terjadwal: boolean;
   bolehDipilih: boolean;
   alasan: string | null;
+  /**
+   * Info jam bila absen di luar jendela biasa (mis. "Lebih awal 75 menit dari
+   * jam shift"). Hanya keterangan: absen TIDAK dikunci karena jam.
+   */
+  catatanJam: string | null;
   menitKeMulai: number;
   /** Kelebihan di atas toleransi; penentu status hadir/terlambat. */
   akanTerlambatMenit: number;
@@ -124,6 +129,14 @@ export const KODE_PILIH_BERPOLA = new Map<string, string>([
  * karyawan. Shift buatan admin sendiri (kode lain) tetap tampil.
  */
 export const KODE_TIDAK_DITAWARKAN_BERPOLA = new Set(["PAGI", "REG", "PREG"]);
+
+/** Akun yang boleh absen di lokasi mana saja dan memilih shift apa saja. */
+export function akunAbsenBebas(db: Database.Database, userId: number): boolean {
+  const row = db.prepare(`SELECT absen_bebas FROM users WHERE id = ?`).get(userId) as
+    | { absen_bebas?: number | null }
+    | undefined;
+  return Number(row?.absen_bebas) === 1;
+}
 
 export function registerAttendanceShift(deps: {
   app: express.Express;
@@ -153,6 +166,8 @@ export function registerAttendanceShift(deps: {
     zona: string;
     /** Waktu absen sebenarnya (absen offline yang baru terkirim). Bawaan: sekarang. */
     saat?: Date;
+    /** Akun "absen bebas": semua shift boleh dipilih, termasuk yang tidak terjadwal. */
+    bebas?: boolean;
   }): {
     mode: string;
     tanggal: string;
@@ -213,14 +228,19 @@ export function registerAttendanceShift(deps: {
       const selisih = selisihKeMulaiShift(menitSekarang, menitMulai, jam.melewatiTengahMalam);
       const terjadwal = terjadwalIds.has(shift.id);
 
+      /* Jam TIDAK lagi mengunci absen (permintaan semua PT): petugas yang
+         datang lebih awal / lewat dari jendela buka-tutup tetap bisa absen.
+         Jendela hanya dipakai sebagai keterangan jam di layar; status
+         hadir/terlambat tetap dihitung dari jam mulai shift. */
       let alasan: string | null = null;
-      if (mode === "TERJADWAL" && !terjadwal) {
+      if (mode === "TERJADWAL" && !terjadwal && !params.bebas) {
         alasan = "Tidak ada di jadwal Anda hari ini.";
-      } else if (selisih < -aturan.bukaSebelumMenit) {
-        const menitLagi = Math.abs(selisih) - aturan.bukaSebelumMenit;
-        alasan = `Absen dibuka ${aturan.bukaSebelumMenit} menit sebelum shift (${menitLagi} menit lagi).`;
+      }
+      let catatanJam: string | null = null;
+      if (selisih < -aturan.bukaSebelumMenit) {
+        catatanJam = `Lebih awal ${Math.abs(selisih)} menit dari jam shift.`;
       } else if (selisih > aturan.tutupSetelahMenit) {
-        alasan = `Absen sudah ditutup ${aturan.tutupSetelahMenit} menit setelah shift mulai.`;
+        catatanJam = `Lewat ${selisih} menit dari jam mulai shift.`;
       }
 
       return {
@@ -235,6 +255,7 @@ export function registerAttendanceShift(deps: {
         terjadwal,
         bolehDipilih: alasan === null,
         alasan,
+        catatanJam,
         menitKeMulai: selisih,
         /* Dua angka yang BERBEDA dan sengaja dipisah:
            - `akanTerlambatMenit`: kelebihan di atas toleransi. Dipakai untuk
@@ -275,6 +296,7 @@ export function registerAttendanceShift(deps: {
     zona: string;
     shiftId: unknown;
     saat?: Date;
+    bebas?: boolean;
   }):
     | {
         ok: true;
@@ -295,7 +317,7 @@ export function registerAttendanceShift(deps: {
       }
     | { ok: false; status: number; pesan: string; kode: string } {
     const { companyId, siteId, userId, zona } = params;
-    const daftar = shiftUntukAbsen({ companyId, siteId, userId, zona, saat: params.saat });
+    const daftar = shiftUntukAbsen({ companyId, siteId, userId, zona, saat: params.saat, bebas: params.bebas });
 
     let shiftId = Number(params.shiftId);
     let sumber: "dipilih" | "jadwal" = "dipilih";
@@ -382,7 +404,10 @@ export function registerAttendanceShift(deps: {
       if (req.user!.role === "client") {
         return res.status(403).json({ error: "Klien tidak melakukan absensi." });
       }
-      const companyId = resolveCompanyScope(req);
+      // Absen selalu dicatat di PT akun sendiri. Pemantau boleh MEMBACA PT
+      // lain, tetapi daftar shift absennya tetap dari PT-nya sendiri supaya
+      // sama dengan PT yang dipakai saat absen masuk disimpan.
+      const companyId = req.user!.role === "pemantau" ? req.user!.company_id : resolveCompanyScope(req);
       const siteId = Number(req.query.siteId) || req.user!.site_id || 0;
       if (!siteId) {
         return res
@@ -402,6 +427,7 @@ export function registerAttendanceShift(deps: {
         siteId,
         userId: req.user!.id,
         zona,
+        bebas: akunAbsenBebas(db, req.user!.id),
       });
 
       res.json({
@@ -415,6 +441,7 @@ export function registerAttendanceShift(deps: {
           hour12: false,
         }).format(new Date()),
         ...hasil,
+        absenBebas: akunAbsenBebas(db, req.user!.id),
         wajibPilih: true,
       });
     },

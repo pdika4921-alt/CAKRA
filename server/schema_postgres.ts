@@ -52,7 +52,7 @@ CREATE TABLE users (
   email VARCHAR(160) UNIQUE NOT NULL,
   phone VARCHAR(32),
   password_hash TEXT,
-  role VARCHAR(32) NOT NULL CHECK (role IN ('super_admin', 'owner', 'company_admin', 'supervisor', 'guard', 'client')),
+  role VARCHAR(32) NOT NULL CHECK (role IN ('super_admin', 'owner', 'company_admin', 'supervisor', 'guard', 'client', 'pemantau')),
   ptkp_status VARCHAR(10) NOT NULL DEFAULT 'TK/0',
   base_salary NUMERIC(14,2) NOT NULL DEFAULT 0,
   fixed_allowance NUMERIC(14,2) NOT NULL DEFAULT 0,
@@ -60,6 +60,7 @@ CREATE TABLE users (
   face_embedding_encrypted BYTEA,
   -- Compatibility JSON text for the current face matching route during migration.
   face_embedding TEXT,
+  absen_bebas INTEGER NOT NULL DEFAULT 0,
   pin_hash TEXT,
   approval_status VARCHAR(24) NOT NULL DEFAULT 'approved' CHECK (approval_status IN ('pending', 'approved', 'rejected')),
   is_active BOOLEAN NOT NULL DEFAULT TRUE,

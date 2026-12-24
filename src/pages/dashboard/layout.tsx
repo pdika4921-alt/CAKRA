@@ -16,6 +16,7 @@ import { MorphLoader } from "@/components/ui/morph-loader";
 import { Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { lintasPt } from "@/lib/rbac";
 import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS, canSeeNavItem } from "@/lib/dashboard-nav";
 import { SubscriptionBanner, SubscriptionLockScreen } from "@/components/subscription/subscription-gate";
 import { BILLING_ROLES, SUBSCRIPTION_PATH } from "@/lib/subscription";
@@ -140,7 +141,7 @@ export default function DashboardLayout() {
   const isSosMapPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/monitoring";
   // Langganan habis (lewat masa tenggang): seluruh konten diganti layar kunci,
   // kecuali halaman langganan untuk Owner/Admin perusahaan.
-  const subscriptionLocked = Boolean(subscription?.locked) && user?.role !== "super_admin";
+  const subscriptionLocked = Boolean(subscription?.locked) && !lintasPt(user?.role);
   const canBillSubscription = Boolean(user && BILLING_ROLES.includes(user.role));
   const isChatPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/chat";
   const isAttendancePage = IS_ANDROID_BUILD && location.pathname === "/dashboard/attendance";

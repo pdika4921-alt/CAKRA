@@ -27,6 +27,8 @@ export interface ShiftPilihan {
   terjadwal: boolean;
   bolehDipilih: boolean;
   alasan: string | null;
+  /** Keterangan jam bila di luar jendela biasa; absen tetap bisa. */
+  catatanJam?: string | null;
   menitKeMulai: number;
   /** Kelebihan di atas toleransi; menentukan apakah akan tercatat terlambat. */
   akanTerlambatMenit: number;
@@ -43,6 +45,8 @@ interface ShiftPilihanResponse {
   tanggal: string;
   items: ShiftPilihan[];
   wajibPilih: boolean;
+  /** Akun boleh absen di lokasi mana saja & memilih shift apa saja. */
+  absenBebas?: boolean;
   /** True bila daftar berasal dari data terakhir di HP (server tak terjangkau). */
   offline?: boolean;
 }
@@ -201,6 +205,10 @@ export default function PilihShift({
         </p>
       )}
 
+      {data?.absenBebas ? (
+        <p className="lp-pilihshift-bebas">{t("shift.absenBebasInfo")}</p>
+      ) : null}
+
       <ul className="lp-pilihshift-list">
         {items.map((item) => {
           const dipilih = terpilih === item.id;
@@ -250,6 +258,9 @@ export default function PilihShift({
                         toleransi: item.toleransiTerlambatMenit,
                       })}
                     </small>
+                  )}
+                  {item.bolehDipilih && item.akanTerlambatMenit === 0 && item.catatanJam && (
+                    <small className="lp-pilihshift-catatan">{item.catatanJam}</small>
                   )}
                   {!item.bolehDipilih && item.alasan && (
                     <small className="lp-pilihshift-alasan">{item.alasan}</small>

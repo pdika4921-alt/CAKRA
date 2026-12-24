@@ -21,6 +21,7 @@ import {
 import { InfoChip, PickerSheet, PillBadge } from "@/components/map/map-ui";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { lintasPt } from "@/lib/rbac";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { SosHoldButton } from "@/components/sos/SosHoldButton";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
@@ -194,7 +195,7 @@ export default function AndroidMapHomePage() {
    * satu PT bila dipilih. Disimpan lokal di halaman ini supaya pilihan PT
    * global (dipakai menu lain seperti Tambah Banyak) tidak berubah jadi "semua".
    */
-  const superAdmin = user?.role === "super_admin";
+  const superAdmin = lintasPt(user?.role);
   const [petaSemuaPt, setPetaSemuaPt] = useState(superAdmin);
   const semuaPt = superAdmin && petaSemuaPt;
   /** Nilai companyId untuk API peta: "semua" atau id PT terpilih. */

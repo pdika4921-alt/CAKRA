@@ -68,6 +68,7 @@ interface AdminUser {
   device_model?: string;
   device_fingerprint?: string;
   face_enrolled?: number;
+  absen_bebas?: number;
 }
 
 interface EditUserForm {
@@ -83,6 +84,8 @@ interface EditUserForm {
   approvalStatus: "approved" | "pending" | "rejected";
   isActive: boolean;
   password: string;
+  /** Hanya dikirim oleh Super Admin. */
+  absenBebas?: boolean;
 }
 
 interface AdminOverviewResponse {
@@ -211,6 +214,7 @@ export default function SettingsPage() {
       approvalStatus: u.approval_status || "approved",
       isActive: u.is_active !== 0,
       password: "",
+      absenBebas: u.absen_bebas === 1,
     });
   };
 
@@ -369,6 +373,7 @@ export default function SettingsPage() {
           approvalStatus: form.approvalStatus,
           isActive: form.isActive,
           ...(form.password ? { password: form.password } : {}),
+          ...(isSuperAdmin && form.absenBebas !== undefined ? { absenBebas: form.absenBebas } : {}),
         }),
       }),
     onSuccess: () => {
@@ -443,7 +448,7 @@ export default function SettingsPage() {
     Boolean(
       isAdmin &&
         target.role !== "super_admin" &&
-        (target.role !== "owner" || user?.role === "super_admin"),
+        ((target.role !== "owner" && target.role !== "pemantau") || user?.role === "super_admin"),
     );
   const copy = (short: KunciTeks, long: KunciTeks) => t(IS_ANDROID_BUILD ? short : long);
 
@@ -1374,6 +1379,7 @@ export default function SettingsPage() {
                 <option value="company_admin">{roleLabelFor("company_admin")}</option>
                 {isSuperAdmin ? <option value="owner">{roleLabelFor("owner")}</option> : null}
                 <option value="client">{roleLabelFor("client")}</option>
+                {isSuperAdmin ? <option value="pemantau">{roleLabelFor("pemantau")}</option> : null}
               </Select>
             </div>
             <div>
@@ -1467,6 +1473,7 @@ export default function SettingsPage() {
                   <option value="company_admin">{roleLabelFor("company_admin")}</option>
                   {isSuperAdmin ? <option value="owner">{roleLabelFor("owner")}</option> : null}
                   <option value="client">{roleLabelFor("client")}</option>
+                  {isSuperAdmin ? <option value="pemantau">{roleLabelFor("pemantau")}</option> : null}
                 </Select>
               </div>
             </div>
@@ -1530,6 +1537,20 @@ export default function SettingsPage() {
               />
               <span className="font-medium">{t("pengaturan.akunAktif")}</span>
             </label>
+            {isSuperAdmin ? (
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-3.5 w-3.5 accent-[var(--lp-navy)]"
+                  checked={Boolean(editingUser.absenBebas)}
+                  onChange={(e) => setEditField("absenBebas", e.target.checked)}
+                />
+                <span>
+                  <span className="block font-medium">{t("pengaturan.absenBebas")}</span>
+                  <small className="block text-[var(--lp-muted,#64748b)]">{t("pengaturan.absenBebasInfo")}</small>
+                </span>
+              </label>
+            ) : null}
             <div>
               <label className="mb-1 block font-medium">
                 {copy("pengaturan.setSandiBaru", "pengaturan.setSandiBaruPanjang")}

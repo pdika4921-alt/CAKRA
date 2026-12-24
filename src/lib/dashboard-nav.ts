@@ -23,6 +23,7 @@ export const ALL_ROLES = [
   "supervisor",
   "guard",
   "client",
+  "pemantau",
 ];
 
 /** Flag sesi APK: ringkasan Dashboard dibuka setelah kartu Dashboard diketuk. */
@@ -128,7 +129,7 @@ export const NAV_ITEMS: DashboardNavItem[] = [
     androidLabel: "Jadwal shift",
     icon: CalendarClock,
     permissions: ["shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"],
-    roles: ["super_admin", "owner", "company_admin", "supervisor", "client"],
+    roles: ["super_admin", "owner", "company_admin", "supervisor", "client", "pemantau"],
   },
   {
     to: "/dashboard/payroll",

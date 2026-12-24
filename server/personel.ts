@@ -109,7 +109,7 @@ export function registerPersonel({
     requirePermission("monitoring.view"),
     (req: AuthenticatedRequest, res) => {
       // Super admin boleh melihat personel SEMUA PT di peta (companyId=semua).
-      const semuaPt = req.user!.role === "super_admin" && req.query.companyId === "semua";
+      const semuaPt = (req.user!.role === "super_admin" || req.user!.role === "pemantau") && req.query.companyId === "semua";
       const companyId = semuaPt ? null : resolveCompanyScope(req);
       const siteId = req.query.siteId ? Number(req.query.siteId) : null;
       const tanggal = tanggalDiminta(req.query.tanggal);
@@ -211,7 +211,7 @@ export function registerPersonel({
     (req: AuthenticatedRequest, res) => {
       // Super admin boleh melihat personel SEMUA PT sekaligus (companyId=semua).
       // Peran lain tetap terkunci ke PT-nya sendiri lewat resolveCompanyScope.
-      const semuaPt = req.user!.role === "super_admin" && req.query.companyId === "semua";
+      const semuaPt = (req.user!.role === "super_admin" || req.user!.role === "pemantau") && req.query.companyId === "semua";
       const companyId = semuaPt ? null : resolveCompanyScope(req);
       const siteId = req.query.siteId ? Number(req.query.siteId) : null;
       // Nomor telepon & email adalah data pribadi: hanya untuk pengelola

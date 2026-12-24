@@ -3,6 +3,8 @@
  *
  * Aturan utama:
  * - `super_admin` adalah peran platform (lintas perusahaan).
+ * - `pemantau` memantau SEMUA PT & area, tetapi hanya melihat (tanpa izin
+ *   mengubah apa pun). Hanya Super Admin yang dapat mengangkatnya.
  * - `owner` adalah pemilik perusahaan: akses penuh, tetapi hanya pada PT miliknya.
  * - `company_admin` mengontrol operasional perusahaan tanpa hak approval.
  * - `supervisor` (Kepala Regu) dan `guard` (Petugas) dibatasi pada data sendiri
@@ -20,6 +22,7 @@ export const ROLE_KEYS = [
   "supervisor",
   "guard",
   "client",
+  "pemantau",
 ] as const;
 
 export type RoleKey = (typeof ROLE_KEYS)[number];
@@ -32,6 +35,7 @@ export const DEFAULT_ROLE_LABELS: Record<RoleKey, string> = {
   supervisor: "Kepala Regu",
   guard: "Petugas",
   client: "Klien (Read-Only)",
+  pemantau: "Pemantau (Semua PT)",
 };
 
 export const PERMISSION_GROUPS = [
@@ -175,6 +179,33 @@ function allPermissions(value: boolean): PermissionMap {
   return map;
 }
 
+/**
+ * Izin yang BOLEH dimiliki Pemantau. Semuanya hanya melihat; izin lain selalu
+ * dimatikan, juga bila template peran diubah lewat halaman RBAC.
+ */
+export const IZIN_PEMANTAU = [
+  "dashboard.view",
+  "monitoring.view",
+  "attendance.self",
+  "attendance.view_all",
+  "patrols.view_all",
+  "incidents.view_all",
+  "shifts.view",
+  "reports.view",
+  "cs.use",
+] as const;
+
+function permissionsOnly(enabled: readonly string[]): PermissionMap {
+  const map = allPermissions(false);
+  for (const key of enabled) if (key in map) map[key] = true;
+  return map;
+}
+
+/** Peran yang boleh melihat data lintas PT (memilih PT mana pun). */
+export function lintasPt(role: string | null | undefined): boolean {
+  return role === "super_admin" || role === "pemantau";
+}
+
 /** Salin default lalu terapkan pengecualian. */
 function permissionsWith(disabled: string[] = []): PermissionMap {
   const map = allPermissions(true);
@@ -282,6 +313,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleKey, PermissionMap> = {
     "rbac.manage",
     "alarm.manage",
   ]),
+
+  // Pemantau: lihat saja, semua PT & area.
+  pemantau: permissionsOnly(IZIN_PEMANTAU),
 };
 
 export function isRoleKey(value: string): value is RoleKey {
@@ -311,6 +345,12 @@ export function normalizePermissionMap(
   // Super Admin tidak boleh kehilangan akses pengaturan RBAC agar tidak
   // terkunci dari halaman konfigurasi.
   if (role === "super_admin") result["rbac.manage"] = true;
+  // Pemantau tidak pernah boleh punya izin mengubah, apa pun isi override-nya.
+  if (role === "pemantau") {
+    for (const key of Object.keys(result)) {
+      if (!(IZIN_PEMANTAU as readonly string[]).includes(key)) result[key] = false;
+    }
+  }
   return result;
 }
 

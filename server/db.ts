@@ -667,7 +667,7 @@ function ensureOwnerRoleSupport() {
         email TEXT UNIQUE NOT NULL,
         phone TEXT,
         password_hash TEXT,
-        role TEXT NOT NULL CHECK(role IN ('super_admin','owner','company_admin','supervisor','guard','client')),
+        role TEXT NOT NULL CHECK(role IN ('super_admin','owner','company_admin','supervisor','guard','client','pemantau')),
         ptkp_status TEXT NOT NULL DEFAULT 'TK/0',
         base_salary INTEGER NOT NULL DEFAULT 5200000,
         fixed_allowance INTEGER NOT NULL DEFAULT 750000,
@@ -684,6 +684,50 @@ function ensureOwnerRoleSupport() {
       `INSERT INTO users (${columnList}) SELECT ${columnList} FROM users_legacy_role_migration`,
     );
     db.exec("DROP TABLE users_legacy_role_migration");
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    db.pragma("legacy_alter_table = OFF");
+    db.pragma(`foreign_keys = ${foreignKeys ? "ON" : "OFF"}`);
+  }
+}
+
+/**
+ * Peran `pemantau` (memantau semua PT, hanya melihat) ditambahkan ke CHECK
+ * kolom role. SQLite tidak bisa mengubah CHECK, jadi tabel users dibangun
+ * ulang dari definisinya SENDIRI (semua kolom yang ada tetap dipakai), lalu
+ * indeks/trigger dibuat lagi. Berjalan sekali; berikutnya langsung keluar.
+ */
+function ensurePemantauRoleSupport() {
+  const schema = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get() as { sql?: string } | undefined;
+  if (!schema?.sql || schema.sql.includes("'pemantau'")) return;
+  const sqlBaru = schema.sql.replace(/'client'\s*\)\s*\)/, "'client','pemantau'))");
+  if (sqlBaru === schema.sql) {
+    console.warn("[db] Definisi kolom role users tidak dikenali; peran pemantau belum ditambahkan.");
+    return;
+  }
+  const columns = (db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>).map((c) => c.name);
+  const columnList = columns.join(", ");
+  const pelengkap = (
+    db
+      .prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'users' AND type IN ('index','trigger') AND sql IS NOT NULL")
+      .all() as Array<{ sql: string }>
+  ).map((r) => r.sql);
+  const foreignKeys = db.pragma("foreign_keys", { simple: true }) as number;
+
+  db.pragma("foreign_keys = OFF");
+  db.pragma("legacy_alter_table = ON");
+  db.exec("BEGIN");
+  try {
+    db.exec("ALTER TABLE users RENAME TO users_legacy_pemantau_migration");
+    db.exec(sqlBaru);
+    db.exec(`INSERT INTO users (${columnList}) SELECT ${columnList} FROM users_legacy_pemantau_migration`);
+    db.exec("DROP TABLE users_legacy_pemantau_migration");
+    for (const sql of pelengkap) db.exec(sql);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -730,7 +774,7 @@ export function initDatabase() {
       email TEXT UNIQUE NOT NULL,
       phone TEXT,
       password_hash TEXT,
-      role TEXT NOT NULL CHECK(role IN ('super_admin','owner','company_admin','supervisor','guard','client')),
+      role TEXT NOT NULL CHECK(role IN ('super_admin','owner','company_admin','supervisor','guard','client','pemantau')),
       ptkp_status TEXT NOT NULL DEFAULT 'TK/0',
       base_salary INTEGER NOT NULL DEFAULT 5200000,
       fixed_allowance INTEGER NOT NULL DEFAULT 750000,
@@ -1044,6 +1088,9 @@ export function initDatabase() {
   ensureColumn("users", "face_embedding", "TEXT");
   ensureColumn("users", "pin_hash", "TEXT");
   ensureOwnerRoleSupport();
+  ensurePemantauRoleSupport();
+  // Akun "absen bebas": absen di lokasi mana saja & kapan saja (diatur Super Admin).
+  ensureColumn("users", "absen_bebas", "INTEGER NOT NULL DEFAULT 0");
   ensureDurableSessionSchema();
   ensureShiftMasterSchema();
   // Harus SETELAH ensureShiftMasterSchema: backfill-nya membaca shift_versions.

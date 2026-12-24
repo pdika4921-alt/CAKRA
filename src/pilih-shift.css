@@ -184,6 +184,27 @@
   color: var(--lp-alert-ink, #a51414) !important;
 }
 
+.lp-pilihshift-catatan {
+  margin-top: 5px !important;
+  font-weight: 600;
+  color: var(--lp-muted, #64748b) !important;
+}
+
+.lp-pilihshift-bebas {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #075e3b;
+  background: #e3f6ec;
+}
+
+.dark .lp-pilihshift-bebas {
+  color: #9be3bf;
+  background: rgba(34, 160, 100, 0.18);
+}
+
 .dark .lp-pilihshift,
 .dark .lp-pilihshift-item,
 .dark .lp-pilihshift-item-ikon {

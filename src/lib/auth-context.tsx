@@ -23,7 +23,7 @@ export interface CurrentUser {
   nik: string;
   full_name: string;
   email: string;
-  role: "super_admin" | "owner" | "company_admin" | "supervisor" | "guard" | "client";
+  role: "super_admin" | "owner" | "company_admin" | "supervisor" | "guard" | "client" | "pemantau";
   role_label?: string;
   role_display_name?: string;
   permissions?: Record<string, boolean>;

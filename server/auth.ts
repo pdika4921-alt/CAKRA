@@ -61,7 +61,8 @@ export type UserRole =
   | "company_admin"
   | "supervisor"
   | "guard"
-  | "client";
+  | "client"
+  | "pemantau";
 
 export interface AuthUser {
   id: number;

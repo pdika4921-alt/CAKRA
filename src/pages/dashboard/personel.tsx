@@ -21,6 +21,7 @@ import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { KartuPersonel, type StatusPersonel } from "@/components/personel/kartu-personel";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { lintasPt } from "@/lib/rbac";
 import { ROLE_LABELS } from "@/lib/format";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { localeAktif, useBahasa, type KunciTeks } from "@/lib/bahasa";
@@ -82,7 +83,7 @@ export default function PersonelTerdaftarPage() {
   const navigate = useNavigate();
   const { t } = useBahasa();
   const { user, companies, sites, selectedCompanyId, selectedSiteId } = useAuth();
-  const superAdmin = user?.role === "super_admin";
+  const superAdmin = lintasPt(user?.role);
   const [cari, setCari] = useState("");
   const [saring, setSaring] = useState<SaringStatus>("semua");
   const [saringSite, setSaringSite] = useState<string>("semua");

@@ -105,7 +105,7 @@ export function exportRowsToCsv(
 export const ROLE_LABELS: Record<string, string> = Object.defineProperties(
   {} as Record<string, string>,
   Object.fromEntries(
-    (["super_admin", "owner", "company_admin", "supervisor", "guard", "client"] as const).map((r) => [
+    (["super_admin", "owner", "company_admin", "supervisor", "guard", "client", "pemantau"] as const).map((r) => [
       r,
       { enumerable: true, get: () => t(`umum.peran.${r}` as KunciTeks) },
     ]),

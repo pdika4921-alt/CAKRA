@@ -35,7 +35,7 @@ import {
   melewatiTengahMalam,
   registerShiftMaster,
 } from "./shifts-master.ts";
-import { KODE_PILIH_BERPOLA, registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
+import { KODE_PILIH_BERPOLA, akunAbsenBebas, registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
 import { registerCustomerService } from "./cs-service.ts";
 import { registerPersonel } from "./personel.ts";
 import { registerPerbaikan } from "./perbaikan.ts";
@@ -55,6 +55,7 @@ import {
   PERMISSION_CATALOG,
   ROLE_KEYS,
   isRoleKey,
+  lintasPt,
   normalizePermissionMap,
   type PermissionMap,
   type RoleKey,
@@ -429,7 +430,9 @@ function cekIkatanPerangkat(opts: {
 
 function resolveCompanyScope(req: AuthenticatedRequest): number {
   const user = req.user!;
-  if (user.role === "super_admin") {
+  // Pemantau boleh memilih PT lain HANYA untuk membaca (GET). Permintaan yang
+  // mengubah data selalu terkunci ke PT akunnya sendiri.
+  if (user.role === "super_admin" || (user.role === "pemantau" && req.method === "GET")) {
     const q = Number(req.query.companyId || req.body?.companyId);
     if (Number.isInteger(q) && q > 0) return q;
   }
@@ -585,6 +588,8 @@ function getEffectiveRoleSettings(companyId: number): EffectiveRoleSetting[] {
 function getEffectivePermissions(companyId: number, role: string): PermissionMap {
   if (!isRoleKey(role)) return {};
   if (role === "super_admin") return { ...DEFAULT_ROLE_PERMISSIONS.super_admin };
+  // Pemantau lintas PT: izinnya dari template global, bukan per PT.
+  if (role === "pemantau") companyId = 0;
   const setting = getEffectiveRoleSettings(companyId).find((item) => item.role === role);
   const izin = { ...(setting?.permissions ?? DEFAULT_ROLE_PERMISSIONS[role]) };
   // Modul yang dimatikan Super Admin untuk PT ini: semua izinnya dicabut,
@@ -603,7 +608,7 @@ function getRoleDisplayName(companyId: number, role: string): string {
 
 /** Perusahaan yang dipakai untuk mencari izin: Super Admin memakai template global. */
 function permissionCompanyId(req: AuthenticatedRequest): number {
-  if (req.user!.role === "super_admin") return 0;
+  if (lintasPt(req.user!.role)) return 0;
   return req.user!.company_id;
 }
 
@@ -746,7 +751,7 @@ async function startServer() {
     for (const client of wsClients) {
       if (
         client.ws.readyState === WebSocket.OPEN &&
-        (client.companyId === companyId || client.role === "super_admin")
+        (client.companyId === companyId || lintasPt(client.role))
       ) {
         client.ws.send(message);
       }
@@ -1519,14 +1524,14 @@ async function startServer() {
   app.get("/api/auth/me", requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.user!;
     const companies =
-      user.role === "super_admin"
+      lintasPt(user.role)
         ? db.prepare(`SELECT id, code, name, sos_escalation_minutes FROM companies`).all()
         : db
             .prepare(`SELECT id, code, name, sos_escalation_minutes FROM companies WHERE id = ?`)
             .all(user.company_id);
 
     const sites =
-      user.role === "super_admin"
+      lintasPt(user.role)
         ? db.prepare(`SELECT * FROM sites WHERE is_active = 1`).all()
         : user.site_id && (user.role === "client" || user.role === "guard")
           ? db
@@ -1549,21 +1554,21 @@ async function startServer() {
         face_enrolled: punyaWajahTerdaftar(ekstra?.face_embedding),
         must_change_password: Boolean(ekstra?.must_change_password),
         permissions: getEffectivePermissions(
-          user.role === "super_admin" ? 0 : user.company_id,
+          lintasPt(user.role) ? 0 : user.company_id,
           user.role,
         ),
         role_label: getRoleDisplayName(
-          user.role === "super_admin" ? 0 : user.company_id,
+          lintasPt(user.role) ? 0 : user.company_id,
           user.role,
         ),
         role_display_name: getRoleDisplayName(
-          user.role === "super_admin" ? 0 : user.company_id,
+          lintasPt(user.role) ? 0 : user.company_id,
           user.role,
         ),
       },
       companies,
       sites,
-      subscription: user.role === "super_admin" ? null : getSubscriptionState(user.company_id),
+      subscription: lintasPt(user.role) ? null : getSubscriptionState(user.company_id),
     });
   });
 
@@ -2153,7 +2158,7 @@ async function startServer() {
   app.get("/api/monitoring/live", requireAuth, requirePermission("monitoring.view", "sos.respond"), (req: AuthenticatedRequest, res) => {
     // Super admin boleh melihat peta SEMUA PT sekaligus (companyId=semua).
     // Peran lain tetap terkunci ke PT-nya sendiri lewat resolveCompanyScope.
-    const semuaPt = req.user!.role === "super_admin" && req.query.companyId === "semua";
+    const semuaPt = lintasPt(req.user!.role) && req.query.companyId === "semua";
     const companyId = semuaPt ? null : resolveCompanyScope(req);
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const siteFilter = siteId ? "AND gp.site_id = ?" : "";
@@ -2712,7 +2717,7 @@ async function startServer() {
     Peran lain tetap terkunci di PT-nya sendiri (isolasi multi-PT).
   */
   function ptTiketSos(req: AuthenticatedRequest, sosId: number): number {
-    if (req.user!.role === "super_admin") {
+    if (req.user!.role === "super_admin" || (req.user!.role === "pemantau" && req.method === "GET")) {
       const row = db.prepare(`SELECT company_id FROM sos_alerts WHERE id = ?`).get(sosId) as { company_id: number } | undefined;
       if (row) return Number(row.company_id);
     }
@@ -3585,7 +3590,10 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     const distanceM = hasSiteGps
       ? haversineMeters(location.lat, location.lng, site.lat, site.lng)
       : 0;
-    const isGeofenceValid = hasSiteGps && distanceM <= site.geofence_radius_m ? 1 : 0;
+    // Akun "absen bebas" (diatur Super Admin) boleh absen di lokasi mana saja:
+    // jarak tetap dicatat, tetapi tidak dianggap di luar radius.
+    const absenBebas = akunAbsenBebas(db, req.user!.id);
+    const isGeofenceValid = absenBebas || (hasSiteGps && distanceM <= site.geofence_radius_m) ? 1 : 0;
 
     // Skor biometrik tidak lagi disimulasikan. Jika ada perangkat yang benar-benar
     // mengirim skor, nilainya tetap divalidasi; jika tidak, kolom dibiarkan NULL.
@@ -3678,6 +3686,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       zona: zonaLokasi(site.timezone),
       shiftId: req.body?.shiftId,
       saat: offline.saat ?? undefined,
+      bebas: absenBebas,
     });
     if (!pilihan.ok) {
       return res.status(pilihan.status).json({ error: pilihan.pesan, code: pilihan.kode });
@@ -7569,7 +7578,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       const users = (
         db
           .prepare(
-            `SELECT u.id, u.company_id, u.site_id, u.nik, u.full_name, u.email, u.phone, u.role, u.ptkp_status, u.base_salary, u.approval_status, u.is_active,
+            `SELECT u.id, u.company_id, u.site_id, u.nik, u.full_name, u.email, u.phone, u.role, u.ptkp_status, u.base_salary, u.approval_status, u.is_active, u.absen_bebas,
                     s.name as site_name, ud.device_model, ud.device_fingerprint, ud.last_seen_at,
                     CASE WHEN u.face_embedding IS NOT NULL AND u.face_embedding <> '' THEN 1 ELSE 0 END AS face_enrolled
              FROM users u
@@ -7614,8 +7623,12 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       if (!nik || !fullName || !email || !password || String(password).length < 8) {
         return res.status(400).json({ error: "Lengkapi data pengguna dan sandi minimal 8 karakter." });
       }
-      if (!["owner", "company_admin", "supervisor", "guard", "client"].includes(role)) {
+      if (!["owner", "company_admin", "supervisor", "guard", "client", "pemantau"].includes(role)) {
         return res.status(400).json({ error: "Role tidak valid." });
+      }
+      // Pemantau melihat SEMUA PT: hanya Super Admin yang boleh mengangkatnya.
+      if (role === "pemantau" && req.user!.role !== "super_admin") {
+        return res.status(403).json({ error: "Hanya Super Admin yang dapat membuat akun Pemantau." });
       }
       // Hanya Super Admin yang boleh mengangkat akun Owner perusahaan.
       if (role === "owner" && req.user!.role !== "super_admin") {
@@ -7819,12 +7832,13 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         approvalStatus,
         isActive,
         password,
+        absenBebas,
       } = req.body || {};
 
       if (!nik || !fullName || !email || !role) {
         return res.status(400).json({ error: "Lengkapi nama, NIK, email, dan role." });
       }
-      if (!["owner", "company_admin", "supervisor", "guard", "client"].includes(role)) {
+      if (!["owner", "company_admin", "supervisor", "guard", "client", "pemantau"].includes(role)) {
         return res.status(400).json({ error: "Role tidak valid." });
       }
       if (
@@ -7846,6 +7860,12 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       if (!target) return res.status(404).json({ error: "Pengguna tidak ditemukan." });
       if (target.role === "super_admin") {
         return res.status(403).json({ error: "Super Admin tidak dapat diubah lewat menu ini." });
+      }
+      if ((target.role === "pemantau" || role === "pemantau") && req.user!.role !== "super_admin") {
+        return res.status(403).json({ error: "Hanya Super Admin yang dapat mengatur akun Pemantau." });
+      }
+      if (absenBebas !== undefined && req.user!.role !== "super_admin") {
+        return res.status(403).json({ error: "Hanya Super Admin yang dapat mengatur absen bebas." });
       }
       if (req.user!.role !== "super_admin") {
         const isSelf = target.id === req.user!.id;
@@ -7893,6 +7913,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       add("ptkp_status", String(ptkpStatus || "TK/0"));
       add("base_salary", Number(baseSalary) || 5250000);
       if (approvalStatus !== undefined) add("approval_status", approvalStatus);
+      if (absenBebas !== undefined) add("absen_bebas", absenBebas === true || absenBebas === 1 || absenBebas === "1" ? 1 : 0);
       if (isActive !== undefined) {
         add("is_active", isActive === true || isActive === 1 || isActive === "1" ? 1 : 0);
       }
@@ -7935,8 +7956,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       if (target.role === "super_admin") {
         return res.status(403).json({ error: "Super Admin tidak dapat dihapus lewat menu ini." });
       }
-      if (target.role === "owner" && req.user!.role !== "super_admin") {
-        return res.status(403).json({ error: "Hanya Super Admin yang dapat menghapus akun Owner." });
+      if ((target.role === "owner" || target.role === "pemantau") && req.user!.role !== "super_admin") {
+        return res.status(403).json({ error: "Hanya Super Admin yang dapat menghapus akun ini." });
       }
 
       db.transaction(() => {

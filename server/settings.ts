@@ -181,8 +181,9 @@ export const SETTING_CATALOG: SettingDef[] = [
   },
   {
     key: "absen.buka_sebelum_menit",
-    label: "Absen masuk dibuka sebelum shift",
+    label: "Batas info absen lebih awal",
     group: "Aturan Absen",
+    help: "Hanya keterangan jam di layar pilih shift; absen tidak dikunci.",
     type: "int",
     default: "60",
     unit: "menit",
@@ -192,8 +193,9 @@ export const SETTING_CATALOG: SettingDef[] = [
   },
   {
     key: "absen.tutup_setelah_menit",
-    label: "Absen masuk ditutup setelah shift mulai",
+    label: "Batas info absen lewat jam",
     group: "Aturan Absen",
+    help: "Hanya keterangan jam di layar pilih shift; absen tidak dikunci.",
     type: "int",
     default: "120",
     unit: "menit",
