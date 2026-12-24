@@ -85,19 +85,74 @@
   font-size: 12px;
   color: var(--lp-ink-soft, #4a5466);
 }
-.lp-pjadwal-standar {
+.lp-pjadwal-simpan {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex-shrink: 0;
-  padding: 0;
-  border: 0;
-  background: none;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--lp-line, #e3e6ec);
+  background: transparent;
   font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--lp-primary, #c8102e);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #17703d;
 }
+.lp-pjadwal-simpan svg { width: 15px; height: 15px; }
+.lp-pjadwal-simpan.is-perlu {
+  border-color: transparent;
+  background: var(--pf-matte-2, var(--lp-primary, #c8102e));
+  color: #fff;
+}
+.lp-pjadwal-simpan:disabled:not(.is-perlu) { cursor: default; }
+.lp-pjadwal-simpan.is-perlu:disabled { opacity: 0.6; }
 .lp-pjadwal-pesan {
   margin: 8px 0 0;
   font-size: 12.5px;
 }
 .lp-pjadwal-pesan.is-ok { color: #17703d; }
 .lp-pjadwal-pesan.is-galat { color: #a3261b; }
+
+/* Keterangan kode shift PT (isi halaman saat site memakai jadwal berpola). */
+.lp-kode-pt {
+  margin: 12px 0;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+  border: 1px solid var(--lp-line, #e3e6ec);
+  color: var(--lp-ink, #1b2230);
+}
+.lp-kode-pt ul { margin: 0; padding: 0; list-style: none; }
+.lp-kode-pt li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  font-size: 14px;
+}
+.lp-kode-pt li + li { border-top: 1px solid var(--lp-line, #e3e6ec); }
+.lp-kode-pt b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  background: #eef1f5;
+  color: #1b2230;
+}
+.lp-kode-pt b.is-o { background: #f1f2f4; color: #6b7280; }
+.lp-kode-pt b.is-s { background: #fde8e8; color: #8a1c1c; }
+.lp-kode-pt b.is-m { background: #e6e9fb; color: #2f3a8f; }
+.lp-kode-pt b.is-12p { background: #fff4d6; color: #7a5300; }
+.lp-kode-pt b.is-12m { background: #e3e0f7; color: #3b2f86; }
+.lp-kode-pt span { flex: 1; font-weight: 700; }
+.lp-kode-pt em {
+  font-style: normal;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--lp-ink-soft, #4a5466);
+}

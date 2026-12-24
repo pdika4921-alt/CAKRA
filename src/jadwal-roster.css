@@ -132,3 +132,22 @@ html.is-apk body .lp-shift-day.is-active .lp-shift-day-num,
   width: auto !important;
   padding: 6px 0 !important;
 }
+
+/* Tombol import (site mode import). */
+.lp-jr-import {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--pf-matte-2, var(--lp-primary, #c8102e));
+  background: transparent;
+  color: var(--pf-matte-2, var(--lp-primary, #c8102e));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+}
+.lp-jr-import svg { width: 18px; height: 18px; }

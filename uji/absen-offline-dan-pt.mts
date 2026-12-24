@@ -388,9 +388,87 @@ console.log("--- Mode absen per SITE (pilih berpola / import di Jadwal & Roster)
     });
     const m3 = (await api(tokG, `/api/attendance/shift-pilihan?siteId=${s1.id}`)).body?.mode;
     cek("kembali ke berpola = absen seperti biasa", m3 === "BEBAS", m3);
+
+    // Tombol "Simpan" di Jadwal & Roster: pengelola jadwal (Danru/Admin/Owner/
+    // Super Admin) menyimpan mode site lewat endpoint khusus jadwal.
+    const kelolaShift = db
+      .prepare(`SELECT id FROM users WHERE company_id = 1 AND role IN ('supervisor','company_admin','owner') AND is_active = 1 ORDER BY CASE role WHEN 'supervisor' THEN 0 ELSE 1 END, id LIMIT 1`)
+      .get() as any;
+    if (kelolaShift) {
+      const tokK = sesiUntuk(kelolaShift.id);
+      r = await api(tokK, "/api/shifts/mode-site", { method: "PUT", body: JSON.stringify({ siteId: s1.id, mode: "TERJADWAL" }) });
+      cek("Danru/Admin PT BOLEH menyimpan mode Import untuk site", r.status === 200, `status=${r.status} ${r.body?.error || ""}`);
+      r = await api(tokK, `/api/shifts/mode-site?siteId=${s1.id}`);
+      cek("  mode tersimpan terbaca kembali", r.body?.mode === "TERJADWAL", r.body?.mode);
+      const m4 = (await api(tokG, `/api/attendance/shift-pilihan?siteId=${s1.id}`)).body?.mode;
+      cek("  absen site itu ikut SESUAI JADWAL", m4 === "TERJADWAL", m4);
+      r = await api(tokK, "/api/shifts/mode-site", { method: "PUT", body: JSON.stringify({ siteId: s1.id, mode: "BEBAS" }) });
+      cek("Danru/Admin PT BOLEH menyimpan mode Berpola", r.status === 200 && r.body?.mode === "BEBAS", `status=${r.status}`);
+      r = await api(tokK, "/api/shifts/mode-site", { method: "PUT", body: JSON.stringify({ siteId: s1.id, mode: "ACAK" }) });
+      cek("  mode tidak dikenal ditolak", r.status === 400, `status=${r.status}`);
+    }
+    r = await api(tokG, "/api/shifts/mode-site", { method: "PUT", body: JSON.stringify({ siteId: s1.id, mode: "TERJADWAL" }) });
+    cek("karyawan TIDAK boleh mengubah mode jadwal", r.status === 403, `status=${r.status}`);
+    const situsPtLain = db.prepare(`SELECT id FROM sites WHERE company_id <> 1 ORDER BY id LIMIT 1`).get() as any;
+    if (kelolaShift && situsPtLain) {
+      r = await api(sesiUntuk(kelolaShift.id), "/api/shifts/mode-site", { method: "PUT", body: JSON.stringify({ siteId: situsPtLain.id, mode: "TERJADWAL" }) });
+      cek("pengelola PT TIDAK boleh mengubah mode site PT lain", r.status === 404 || r.status === 403, `status=${r.status}`);
+    }
+    await api(tokS, "/api/settings/values", {
+      method: "DELETE",
+      body: JSON.stringify({ key: "absen.mode_pilih_shift", scope: "site", companyId: 1, siteId: s1.id }),
+    });
     db.prepare(`DELETE FROM sessions WHERE device_fingerprint = ?`).run(FP);
   }
   db.prepare(`DELETE FROM sites WHERE id = ?`).run(siteSementara);
+}
+
+// ---------------------------------------------------------------------------
+console.log("--- Karyawan hanya melihat jadwal site-nya sendiri ---");
+// ---------------------------------------------------------------------------
+{
+  const g = db
+    .prepare(`SELECT id, site_id FROM users WHERE company_id = 1 AND role = 'guard' AND site_id IS NOT NULL ORDER BY id LIMIT 1`)
+    .get() as any;
+  const siteLain = g ? (db.prepare(`SELECT id FROM sites WHERE company_id = 1 AND id <> ? ORDER BY id LIMIT 1`).get(g.site_id) as any) : null;
+  const shiftAda = db.prepare(`SELECT id FROM shifts WHERE company_id = 1 AND is_active = 1 ORDER BY id LIMIT 1`).get() as any;
+  const orangLain = g ? (db.prepare(`SELECT id FROM users WHERE company_id = 1 AND id <> ? AND role IN ('guard','supervisor') ORDER BY id LIMIT 1`).get(g.id) as any) : null;
+  if (!g || !shiftAda || !orangLain) {
+    cek("data uji batas jadwal karyawan tersedia", false);
+  } else {
+    // Satu roster di site LAIN milik orang lain: tidak boleh terlihat karyawan.
+    let siteSementara: number | null = null;
+    const siteUji = siteLain?.id ?? (siteSementara = Number(
+      db.prepare(`INSERT INTO sites (company_id, code, name, address, lat, lng) VALUES (1, 'UJI-BATAS-SITE', 'Site Uji Batas', '-', -6.2, 106.8)`).run().lastInsertRowid,
+    ));
+    const rosterLain = Number(
+      db.prepare(`INSERT INTO shift_rosters (company_id, site_id, user_id, shift_id, roster_date) VALUES (1, ?, ?, ?, '2099-01-02')`)
+        .run(siteUji, orangLain.id, shiftAda.id).lastInsertRowid,
+    );
+    const tokG = sesiUntuk(g.id);
+    const r = await api(tokG, "/api/shifts");
+    const rosters: any[] = r.body?.rosters ?? [];
+    cek("karyawan bisa membuka jadwal", r.status === 200, `status=${r.status}`);
+    cek(
+      "jadwal yang terlihat hanya site-nya sendiri (atau miliknya)",
+      rosters.every((x) => Number(x.site_id) === Number(g.site_id) || Number(x.user_id) === Number(g.id)),
+      `${rosters.length} baris`,
+    );
+    cek("roster site lain TIDAK terlihat karyawan", !rosters.some((x) => Number(x.id) === rosterLain));
+    const personel: any[] = r.body?.personnel ?? [];
+    const sitePersonel = personel.map((p) => Number(p.site_id));
+    cek("daftar rekan hanya dari site yang sama", sitePersonel.every((x) => x === Number(g.site_id)), sitePersonel.join(","));
+    cek(
+      "riwayat tukar hanya yang melibatkan dirinya",
+      (r.body?.swaps ?? []).every((w: any) => Number(w.requester_id) === Number(g.id) || Number(w.target_user_id) === Number(g.id)),
+    );
+    const su = db.prepare(`SELECT id FROM users WHERE role = 'super_admin' ORDER BY id LIMIT 1`).get() as any;
+    const semua = await api(sesiUntuk(su.id), "/api/shifts?companyId=1");
+    cek("Super Admin tetap melihat keseluruhan jadwal", (semua.body?.rosters ?? []).some((x: any) => Number(x.id) === rosterLain));
+    db.prepare(`DELETE FROM shift_rosters WHERE id = ?`).run(rosterLain);
+    if (siteSementara) db.prepare(`DELETE FROM sites WHERE id = ?`).run(siteSementara);
+    db.prepare(`DELETE FROM sessions WHERE device_fingerprint = ?`).run(FP);
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -4917,6 +4917,14 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
   // ==================== SHIFTS & ROSTER ====================
   app.get("/api/shifts", requireAuth, requirePermission("shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"), (req: AuthenticatedRequest, res) => {
     const companyId = resolveCompanyScope(req);
+    /*
+      Keseluruhan jadwal hanya untuk pengelola (Danru/Admin/Owner/Super Admin).
+      Karyawan hanya menerima jadwal site-nya sendiri (perlu untuk memilih rekan
+      tukar shift), rekan di site yang sama, dan pengajuan tukar miliknya.
+    */
+    const lihatSemua = izinPengguna(req, "shifts.manage") || izinPengguna(req, "shifts.approve");
+    const saya = req.user!.id;
+    const siteSaya = req.user!.site_id ?? null;
     const shifts = db
       .prepare(`SELECT * FROM shifts WHERE company_id = ?`)
       .all(companyId);
@@ -4927,9 +4935,10 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
          JOIN users u ON u.id = sr.user_id
          JOIN shifts sh ON sh.id = sr.shift_id
          JOIN sites s ON s.id = sr.site_id
-         WHERE sr.company_id = ? ORDER BY sr.roster_date DESC, sh.start_time ASC`,
+         WHERE sr.company_id = ? ${lihatSemua ? "" : "AND (sr.user_id = ? OR sr.site_id = ?)"}
+         ORDER BY sr.roster_date DESC, sh.start_time ASC`,
       )
-      .all(companyId);
+      .all(...(lihatSemua ? [companyId] : [companyId, saya, siteSaya ?? -1]));
     const swaps = db
       .prepare(
         `SELECT sw.*, req.full_name as requester_name, tgt.full_name as target_name, sr.roster_date, sh.name as shift_name,
@@ -4940,14 +4949,16 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
          JOIN shift_rosters sr ON sr.id = sw.roster_id
          JOIN shifts sh ON sh.id = sr.shift_id
          LEFT JOIN sites si ON si.id = sr.site_id
-         WHERE sw.company_id = ? ORDER BY sw.id DESC LIMIT 300`,
+         WHERE sw.company_id = ? ${lihatSemua ? "" : "AND (sw.requester_id = ? OR sw.target_user_id = ?)"}
+         ORDER BY sw.id DESC LIMIT 300`,
       )
-      .all(companyId);
+      .all(...(lihatSemua ? [companyId] : [companyId, saya, saya]));
     const personnel = db
       .prepare(
-        `SELECT id, full_name, role, site_id FROM users WHERE company_id = ? AND role IN ('guard','supervisor') AND approval_status = 'approved'`,
+        `SELECT id, full_name, role, site_id FROM users WHERE company_id = ? AND role IN ('guard','supervisor') AND approval_status = 'approved'
+         ${lihatSemua ? "" : "AND (site_id = ? OR id = ?)"}`,
       )
-      .all(companyId);
+      .all(...(lihatSemua ? [companyId] : [companyId, siteSaya ?? -1, saya]));
 
     res.json({
       shifts,
@@ -4956,6 +4967,45 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       personnel,
       aturanTukar: { minHari: batasTukarShift(companyId), hariIni: jakartaDateIso() },
     });
+  });
+
+  /*
+    Mode jadwal per site (tombol Simpan di Jadwal & Roster):
+      BEBAS     = jadwal berpola → karyawan memilih shift sendiri saat absen
+      TERJADWAL = import jadwal  → absen mengikuti jadwal import
+    Boleh diubah pengelola jadwal (Danru/Admin/Owner/Super Admin), hanya untuk
+    site di PT-nya sendiri. Super Admin memilih PT lewat companyId.
+  */
+  const siteMilikPt = (companyId: number, siteId: number) =>
+    Boolean(siteId && db.prepare(`SELECT 1 FROM sites WHERE id = ? AND company_id = ?`).get(siteId, companyId));
+  const modeSiteDari = (companyId: number, siteId: number): "BEBAS" | "TERJADWAL" =>
+    String(settings.str("absen.mode_pilih_shift", companyId, siteId)).toUpperCase() === "TERJADWAL" ? "TERJADWAL" : "BEBAS";
+
+  app.get("/api/shifts/mode-site", requireAuth, requirePermission("shifts.view", "shifts.manage", "shifts.approve"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const siteId = Number(req.query.siteId) || 0;
+    if (!siteMilikPt(companyId, siteId)) return res.status(404).json({ error: "Lokasi tidak ditemukan di PT ini." });
+    res.json({ siteId, mode: modeSiteDari(companyId, siteId) });
+  });
+
+  app.put("/api/shifts/mode-site", requireAuth, requirePermission("shifts.manage"), (req: AuthenticatedRequest, res) => {
+    const companyId = resolveCompanyScope(req);
+    const siteId = Number(req.body?.siteId) || 0;
+    const mode = String(req.body?.mode || "").toUpperCase();
+    if (mode !== "BEBAS" && mode !== "TERJADWAL") return res.status(400).json({ error: "Mode jadwal tidak dikenal." });
+    if (!siteMilikPt(companyId, siteId)) return res.status(404).json({ error: "Lokasi tidak ditemukan di PT ini." });
+    const lama = modeSiteDari(companyId, siteId);
+    settings.writeSetting({
+      key: "absen.mode_pilih_shift",
+      scope: "site",
+      companyId,
+      siteId,
+      value: mode,
+      actorName: req.user!.full_name,
+    });
+    logAudit(companyId, req.user, "MODE_JADWAL_SITE", "site", siteId,
+      `Mode jadwal site ${siteId}: ${lama === "TERJADWAL" ? "import" : "berpola"} -> ${mode === "TERJADWAL" ? "import" : "berpola"}`);
+    res.json({ siteId, mode });
   });
 
   /** Batas H-n pengajuan tukar shift (setting per PT). */

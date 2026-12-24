@@ -1,46 +1,36 @@
 /**
- * Langkah awal "Jadwal & Roster": pilih PT + site, lalu pilih cara membuat
- * jadwal. Pilihan cara menentukan mode absen SITE tersebut:
+ * Langkah awal "Jadwal & Roster" (khusus pengelola: Danru/Admin/Owner/Super
+ * Admin): pilih PT + site, pilih cara jadwal, lalu tekan **Simpan**.
  *
- *  - Buat jadwal berpola → absen seperti biasa (MANUAL / BEBAS): karyawan
- *    memilih shift sendiri; jadwal hanya ditandai "Jadwal Anda".
- *  - Import jadwal → absen SESUAI JADWAL (TERJADWAL): karyawan site itu hanya
- *    bisa absen di shift hasil import pada harinya.
+ *  - Jadwal berpola → absen MANUAL (BEBAS): karyawan memilih sendiri shift
+ *    berkode PT (S, M, 12P, 12M) saat absen. Halaman hanya menampilkan
+ *    keterangan kode.
+ *  - Import jadwal → absen SESUAI JADWAL (TERJADWAL): jadwal import site itu
+ *    tampil utuh dan menjadi patokan absen karyawannya.
  *
- * Mode disimpan per site (`absen.mode_pilih_shift`, cakupan site) sehingga
- * site lain di PT yang sama tidak ikut berubah. Mengubah mode hanya boleh
- * Super Admin (dicek juga di server); pengelola lain tetap bisa membuka alat
- * jadwal dan melihat mode yang berlaku.
+ * Mode disimpan per site lewat PUT /api/shifts/mode-site, jadi site lain di
+ * PT yang sama tidak ikut berubah.
  */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, CheckCircle2, FileSpreadsheet } from "lucide-react";
+import { CalendarRange, CheckCircle2, FileSpreadsheet, Save } from "lucide-react";
 import { Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
-import { useBahasa } from "@/lib/bahasa";
+import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 import "@/pemilih-jadwal.css";
 
-interface ItemSetting {
-  key: string;
-  value: unknown;
-  originLabel?: string;
-}
+export type ModeJadwal = "BEBAS" | "TERJADWAL";
 
-export type MetodeJadwal = "berpola" | "import";
-
-export function usePakaiModeSite(companyId: number | null, siteId: number | null) {
+/** Mode jadwal tersimpan untuk satu site. */
+export function useModeSite(companyId: number | null, siteId: number | null) {
   return useQuery({
     queryKey: ["mode-absen-site", companyId, siteId],
     enabled: Boolean(companyId && siteId),
     retry: false,
     queryFn: () =>
-      apiFetch<{ items: ItemSetting[] }>(`/api/settings/values?companyId=${companyId}&siteId=${siteId}`).then((r) => {
-        const it = r.items.find((i) => i.key === "absen.mode_pilih_shift");
-        return {
-          mode: String(it?.value ?? "BEBAS").toUpperCase() === "TERJADWAL" ? "TERJADWAL" : "BEBAS",
-          asal: it?.originLabel ?? "",
-        };
-      }),
+      apiFetch<{ mode: ModeJadwal }>(`/api/shifts/mode-site?companyId=${companyId}&siteId=${siteId}`).then(
+        (r) => (r.mode === "TERJADWAL" ? "TERJADWAL" : "BEBAS") as ModeJadwal,
+      ),
   });
 }
 
@@ -52,73 +42,59 @@ export function PemilihJadwal(props: {
   sites: Array<{ id: number; name: string }>;
   siteId: number | null;
   onPilihSite: (id: number) => void;
-  onBuka: (metode: MetodeJadwal) => void;
+  /** Mode yang sudah tersimpan untuk site terpilih (undefined = sedang dimuat). */
+  modeTersimpan: ModeJadwal | undefined;
 }) {
   const { t } = useBahasa();
   const qc = useQueryClient();
+  const [pilihan, setPilihan] = useState<ModeJadwal | null>(null);
   const [pesan, setPesan] = useState<{ ok: boolean; teks: string } | null>(null);
-  const modeSite = usePakaiModeSite(props.companyId, props.siteId);
-  const mode = modeSite.data?.mode ?? "BEBAS";
-  const metodeAktif: MetodeJadwal = mode === "TERJADWAL" ? "import" : "berpola";
-  const namaSite = props.sites.find((s) => s.id === props.siteId)?.name ?? "";
 
-  const simpanMode = useMutation({
-    mutationFn: (nilai: "BEBAS" | "TERJADWAL") =>
-      apiFetch("/api/settings/values", {
+  // Ganti site / mode tersimpan berubah → pilihan kembali ke yang tersimpan.
+  useEffect(() => {
+    setPilihan(null);
+    setPesan(null);
+  }, [props.siteId, props.companyId, props.modeTersimpan]);
+
+  const aktif: ModeJadwal | undefined = pilihan ?? props.modeTersimpan;
+  const berubah = pilihan !== null && pilihan !== props.modeTersimpan;
+
+  const simpan = useMutation({
+    mutationFn: (mode: ModeJadwal) =>
+      apiFetch<{ mode: ModeJadwal }>("/api/shifts/mode-site", {
         method: "PUT",
-        body: JSON.stringify({
-          key: "absen.mode_pilih_shift",
-          scope: "site",
-          companyId: props.companyId,
-          siteId: props.siteId,
-          value: nilai,
-        }),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["mode-absen-site", props.companyId, props.siteId] });
-      qc.invalidateQueries({ queryKey: ["shift-pilihan"] });
-    },
-  });
-
-  const standar = useMutation({
-    mutationFn: () =>
-      apiFetch<{ dibuat: string[]; sudahAda: string[] }>("/api/shifts/standar", {
-        method: "POST",
-        body: JSON.stringify({ companyId: props.companyId }),
+        body: JSON.stringify({ companyId: props.companyId, siteId: props.siteId, mode }),
       }),
     onSuccess: (r) => {
-      setPesan({
-        ok: true,
-        teks: r.dibuat.length
-          ? t("shift.mode.standarDibuat", { kode: r.dibuat.join(", ") })
-          : t("shift.mode.standarSudahAda"),
-      });
-      qc.invalidateQueries({ queryKey: ["shifts"] });
+      qc.setQueryData(["mode-absen-site", props.companyId, props.siteId], r.mode);
+      qc.invalidateQueries({ queryKey: ["shift-pilihan"] });
+      setPilihan(null);
+      setPesan({ ok: true, teks: t("shift.pilih.disimpan") });
     },
     onError: (e) => setPesan({ ok: false, teks: e instanceof Error ? e.message : String(e) }),
   });
 
-  const pilih = async (metode: MetodeJadwal) => {
-    setPesan(null);
-    if (!props.siteId) {
-      setPesan({ ok: false, teks: t("shift.pilih.siteWajib") });
-      return;
-    }
-    const target = metode === "import" ? "TERJADWAL" : "BEBAS";
-    if (props.isSuperAdmin && target !== mode) {
-      try {
-        await simpanMode.mutateAsync(target);
-        setPesan({
-          ok: true,
-          teks: t(metode === "import" ? "shift.pilih.modeJadiImport" : "shift.pilih.modeJadiBerpola", { site: namaSite }),
-        });
-      } catch (e) {
-        setPesan({ ok: false, teks: e instanceof Error ? e.message : String(e) });
-        return;
-      }
-    }
-    props.onBuka(metode);
-  };
+  const tombol = (mode: ModeJadwal) => (
+    <button
+      type="button"
+      className={`lp-pjadwal-tombol ${aktif === mode ? "is-aktif" : ""}`}
+      aria-pressed={aktif === mode}
+      disabled={!props.siteId || simpan.isPending}
+      onClick={() => {
+        setPesan(null);
+        setPilihan(mode);
+      }}
+    >
+      {aktif === mode ? (
+        <CheckCircle2 aria-hidden="true" />
+      ) : mode === "BEBAS" ? (
+        <CalendarRange aria-hidden="true" />
+      ) : (
+        <FileSpreadsheet aria-hidden="true" />
+      )}
+      {t(mode === "BEBAS" ? "shift.pilih.tBerpola" : "shift.pilih.tImport")}
+    </button>
+  );
 
   return (
     <section className="lp-pjadwal" aria-label={t("shift.pilih.judul")}>
@@ -158,45 +134,30 @@ export function PemilihJadwal(props: {
         </label>
       </div>
 
-      {/* Dua tombol ringkas; yang dipakai site ini ditandai centang. */}
       <div className="lp-pjadwal-opsi" role="group" aria-label={t("shift.pilih.langkah2")}>
-        <button
-          type="button"
-          className={`lp-pjadwal-tombol ${metodeAktif === "berpola" ? "is-aktif" : ""}`}
-          aria-pressed={metodeAktif === "berpola"}
-          title={t("shift.pilih.berpolaDesk")}
-          disabled={!props.siteId || simpanMode.isPending}
-          onClick={() => void pilih("berpola")}
-        >
-          {metodeAktif === "berpola" ? <CheckCircle2 aria-hidden="true" /> : <CalendarRange aria-hidden="true" />}
-          {t("shift.pilih.tBerpola")}
-        </button>
-        <button
-          type="button"
-          className={`lp-pjadwal-tombol ${metodeAktif === "import" ? "is-aktif" : ""}`}
-          aria-pressed={metodeAktif === "import"}
-          title={t("shift.pilih.importDesk")}
-          disabled={!props.siteId || simpanMode.isPending}
-          onClick={() => void pilih("import")}
-        >
-          {metodeAktif === "import" ? <CheckCircle2 aria-hidden="true" /> : <FileSpreadsheet aria-hidden="true" />}
-          {t("shift.pilih.tImport")}
-        </button>
+        {tombol("BEBAS")}
+        {tombol("TERJADWAL")}
       </div>
 
       <div className="lp-pjadwal-bawah">
-        {props.siteId ? (
-          <span className="lp-pjadwal-mode">
-            {t(mode === "TERJADWAL" ? "shift.pilih.statusImport" : "shift.pilih.statusBerpola", { site: namaSite })}
-          </span>
-        ) : <span />}
+        <span className="lp-pjadwal-mode">
+          {aktif ? t(aktif === "TERJADWAL" ? "shift.pilih.statusImport" : "shift.pilih.statusBerpola") : ""}
+        </span>
         <button
           type="button"
-          className="lp-pjadwal-standar"
-          disabled={standar.isPending || !props.companyId}
-          onClick={() => standar.mutate()}
+          className={`lp-pjadwal-simpan ${berubah ? "is-perlu" : ""}`}
+          disabled={!berubah || simpan.isPending || !props.siteId}
+          onClick={() => pilihan && simpan.mutate(pilihan)}
         >
-          {t("shift.pilih.standarSingkat")}
+          {berubah ? (
+            <>
+              <Save aria-hidden="true" /> {t("shift.pilih.simpan")}
+            </>
+          ) : (
+            <>
+              <CheckCircle2 aria-hidden="true" /> {t("shift.pilih.tersimpan")}
+            </>
+          )}
         </button>
       </div>
 
@@ -205,6 +166,35 @@ export function PemilihJadwal(props: {
           {pesan.teks}
         </p>
       ) : null}
+    </section>
+  );
+}
+
+/**
+ * Keterangan kode shift PT. Satu-satunya isi halaman bila site memakai
+ * jadwal berpola: karyawan memilih sendiri salah satu kode ini saat absen.
+ */
+export const KODE_SHIFT_PT: Array<{ kode: string; teks: KunciTeks; jam: string }> = [
+  { kode: "O", teks: "shift.kodePt.off", jam: "" },
+  { kode: "S", teks: "shift.kodePt.sore", jam: "15.00–23.00" },
+  { kode: "M", teks: "shift.kodePt.malam", jam: "23.00–07.00" },
+  { kode: "12P", teks: "shift.kodePt.pagi12", jam: "07.00–19.00" },
+  { kode: "12M", teks: "shift.kodePt.malam12", jam: "19.00–07.00" },
+];
+
+export function KeteranganKodeShift() {
+  const { t } = useBahasa();
+  return (
+    <section className="lp-kode-pt" aria-label={t("shift.kodePt.judul")}>
+      <ul>
+        {KODE_SHIFT_PT.map((k) => (
+          <li key={k.kode}>
+            <b className={`is-${k.kode.toLowerCase()}`}>{k.kode}</b>
+            <span>{t(k.teks)}</span>
+            {k.jam ? <em>{k.jam}</em> : null}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

@@ -1,26 +1,20 @@
 import React, { useState } from "react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
-import { ShiftPatternPlanner, type BulkResult } from "@/components/shifts/shift-pattern-planner";
+import type { BulkResult } from "@/components/shifts/shift-pattern-planner";
 import { ImportJadwal } from "@/components/shifts/import-jadwal";
-import { PemilihJadwal } from "@/components/shifts/pemilih-jadwal";
+import { KeteranganKodeShift, PemilihJadwal, useModeSite } from "@/components/shifts/pemilih-jadwal";
 import { jakartaDateIso } from "@/lib/format";
 import { addDaysIso, mondayOf } from "@/lib/shift-patterns";
 import { HARI_SINGKAT, hariKe, labelPeriodeSingkat, labelTanggalDenganHari } from "@/lib/tanggal-id";
 import "@/jadwal-roster.css";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, Check, ChevronLeft, ChevronRight, FileSpreadsheet, Plus, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, FileSpreadsheet, Plus } from "lucide-react";
 import {
   AndroidActions,
   type AndroidActionItem,
 } from "@/components/dashboard/android-controls";
-import {
-  AndroidCompactCard,
-  AndroidCompactItem,
-  AndroidCompactList,
-  AndroidPageHeader,
-  androidLabel,
-} from "@/components/dashboard/android-compact";
+import { AndroidPageHeader, androidLabel } from "@/components/dashboard/android-compact";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -110,20 +104,8 @@ export default function ShiftsPage() {
   const [rosterErr, setRosterErr] = useState<string | null>(null);
 
   const [selectedDate, setSelectedDate] = useState(() => jakartaDateIso());
-  const [plannerOpen, setPlannerOpen] = useState(false);
   const [plannerResult, setPlannerResult] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-
-  const handlePlannerApplied = (r: BulkResult) => {
-    setPlannerOpen(false);
-    setPlannerResult(
-      t("shift.jadwalTersimpan", { baru: r.created, diubah: r.updated, dihapus: r.removed }) +
-        (r.skipped ? t("shift.tersimpanDilewati", { jumlah: r.skipped }) : "") +
-        (r.locked ? t("shift.tersimpanDikunci", { jumlah: r.locked }) : "") +
-        ".",
-    );
-    qc.invalidateQueries({ queryKey: ["shifts"] });
-  };
 
   const { data } = useQuery({
     queryKey: ["shifts", selectedCompanyId],
@@ -168,9 +150,19 @@ export default function ShiftsPage() {
         ? selectedSiteId
         : sitePt[0]?.id ?? null;
   const siteSasaran = siteTerpilih ? sitePt.filter((s) => s.id === siteTerpilih) : sitePt;
-  const rosterTampil = (data?.rosters ?? []).filter(
-    (r) => !canManage || !siteTerpilih || r.site_id === siteTerpilih,
+  /*
+    Pengelola (Danru/Admin/Owner/Super Admin) melihat keseluruhan jadwal site
+    terpilih. Karyawan hanya melihat jadwalnya sendiri (server pun hanya
+    mengirim jadwal site-nya).
+  */
+  const rosterTampil = (data?.rosters ?? []).filter((r) =>
+    canManage ? !siteTerpilih || r.site_id === siteTerpilih : r.user_id === user?.id,
   );
+  // Mode jadwal tersimpan site terpilih: BEBAS (berpola) atau TERJADWAL (import).
+  const modeSite = useModeSite(canManage ? ptAktif : null, canManage ? siteTerpilih : null);
+  const modeTersimpan = canManage ? modeSite.data : undefined;
+  const tampilKodeSaja = canManage && modeTersimpan === "BEBAS";
+  const tampilJadwal = !canManage || modeTersimpan === "TERJADWAL";
   const handleImportApplied = (r: BulkResult) => {
     setImportOpen(false);
     setPlannerResult(
@@ -205,7 +197,7 @@ export default function ShiftsPage() {
       sites={sitePt}
       siteId={siteTerpilih}
       onPilihSite={setSiteJadwal}
-      onBuka={(metode) => (metode === "import" ? setImportOpen(true) : setPlannerOpen(true))}
+      modeTersimpan={modeTersimpan}
     />
   ) : null;
 
@@ -262,7 +254,7 @@ export default function ShiftsPage() {
       <div className="lp-shift-shell">
         <AndroidTopBar
           title={t("shift.judulAndroid")}
-          subtitle={t("shift.subAndroid")}
+          subtitle={canManage ? t("shift.subAndroid") : undefined}
           backLabel={t("shift.kembaliBeranda")}
           onBack={() => navigate(MENU_HOME_PATH)}
         />
@@ -275,16 +267,26 @@ export default function ShiftsPage() {
           </p>
         ) : null}
 
-        {/*
-          Satu kartu roster per site: navigasi minggu, kalender, keterangan shift
-          dan daftar petugas di tanggal terpilih. Tukar shift tidak lagi di sini;
-          karyawan mengajukannya dari halaman Absen.
-        */}
+        {/* Berpola: cukup keterangan kode; karyawan memilih sendiri saat absen. */}
+        {tampilKodeSaja ? <KeteranganKodeShift /> : null}
+
+        {/* Import: tombol import + keseluruhan jadwal site (pengelola). */}
+        {canManage && modeTersimpan === "TERJADWAL" ? (
+          <button type="button" className="lp-jr-import" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet aria-hidden="true" /> {t("shift.imp.tombol")}
+          </button>
+        ) : null}
+
+        {tampilJadwal ? (
         <section className="lp-jr-kartu">
           <div className="lp-jr-kepala">
             <div className="lp-jr-kepala-teks">
               <strong>
-                {namaSiteTerpilih ? t("shift.pilih.rosterSite", { site: namaSiteTerpilih }) : t("shift.judulAndroid")}
+                {!canManage
+                  ? t("shift.jadwalSaya")
+                  : namaSiteTerpilih
+                    ? t("shift.jadwalSiteSaya", { site: namaSiteTerpilih })
+                    : t("shift.judulAndroid")}
               </strong>
             </div>
             {canManage ? (
@@ -358,6 +360,7 @@ export default function ShiftsPage() {
             )}
           </div>
         </section>
+        ) : null}
 
         <Dialog open={rosterOpen} onOpenChange={setRosterOpen} title={t("shift.buatRoster")} description={t("shift.cegahGanda")}>
           <div className="space-y-3 text-sm">
@@ -372,16 +375,6 @@ export default function ShiftsPage() {
           </div>
         </Dialog>
 
-        <ShiftPatternPlanner
-          open={plannerOpen}
-          onClose={() => setPlannerOpen(false)}
-          sites={siteSasaran}
-          personnel={data?.personnel ?? []}
-          existingRosters={rosters}
-          defaultSiteId={siteTerpilih}
-          onApplied={handlePlannerApplied}
-          companyId={ptAktif}
-        />
         {dialogImport}
 
         <p className="lp-tactical-footer">Cakra Guard™</p>
@@ -408,7 +401,7 @@ export default function ShiftsPage() {
             </p>
           </div>
 
-          {canManage && (
+          {canManage && !tampilKodeSaja && (
             <div className="flex items-center gap-2">
               {canManage && (
                 <Button size="sm" variant="outline" onClick={() => setRosterOpen(true)}>
@@ -424,79 +417,17 @@ export default function ShiftsPage() {
       {/* Langkah awal: PT → site → berpola / import. */}
       {pemilihJadwal}
 
-      {IS_ANDROID_BUILD ? (
-        <AndroidCompactCard title={t("shift.masterShift")} description={t("shift.jamDurasi")}>
-          {data?.shifts.length ? (
-            <div className="flex flex-wrap gap-1" role="list" aria-label={t("shift.daftarMasterShift")}>
-              {data.shifts.map((sh) => (
-                <span
-                  key={sh.id}
-                  role="listitem"
-                  className="rounded-full border border-[var(--lp-line)] bg-[var(--lp-paper)] px-2 py-1 text-[11px] font-medium text-[var(--lp-ink)]"
-                >
-                  {sh.code} · {sh.start_time}–{sh.end_time}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">{t("shift.belumAdaMaster")}</p>
-          )}
-        </AndroidCompactCard>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {data?.shifts.map((sh) => (
-            <Card key={sh.id}>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-sm font-semibold text-[var(--lp-safe-ink)]">
-                    {sh.code}
-                  </span>
-                  <span className="font-mono text-sm text-[var(--lp-ink-soft)]">{t("shift.maksJam", { jam: sh.max_hours })}</span>
-                </div>
-                <CardTitle className="text-base">{sh.name}</CardTitle>
-                <CardDescription className="font-mono tabular-nums">
-                  {sh.start_time} — {sh.end_time}
-                </CardDescription>
-              </CardHeader>
-            </Card>
-          ))}
+      {tampilKodeSaja ? <KeteranganKodeShift /> : null}
+      {canManage && modeTersimpan === "TERJADWAL" ? (
+        <div>
+          <Button size="sm" onClick={() => setImportOpen(true)}>
+            <FileSpreadsheet className="h-4 w-4" />
+            <span>{t("shift.imp.tombol")}</span>
+          </Button>
         </div>
-      )}
+      ) : null}
 
-      {IS_ANDROID_BUILD ? (
-        rosterTampil.length ? (
-          <AndroidCompactCard
-            title={t("shift.rosterRegu")}
-            description={t("shift.jadwalPerSite")}
-          >
-          {rosterTampil.length ? (
-            <AndroidCompactList label={t("shift.daftarRosterRegu")}>
-              {rosterTampil.map((r) => (
-                <AndroidCompactItem
-                  key={r.id}
-                  title={r.full_name}
-                  meta={`${r.roster_date} · ${r.site_name}`}
-                  summary={
-                    <span className="tabular-nums">
-                      {r.start_time} — {r.end_time}
-                    </span>
-                  }
-                  status={
-                    <StatusText tone={r.shift_code === "MALAM" ? "amber" : "emerald"}>
-                      {r.shift_name}
-                    </StatusText>
-                  }
-                >
-                  <p>{t("shift.kode", { kode: r.shift_code })}</p>
-                </AndroidCompactItem>
-              ))}
-            </AndroidCompactList>
-          ) : (
-            <p className="py-2 text-sm text-[var(--lp-ink-soft)]">{t("shift.belumAdaRoster")}</p>
-          )}
-          </AndroidCompactCard>
-        ) : null
-      ) : (
+      {tampilJadwal ? (
         <Card>
           <CardHeader>
             <CardTitle>{t("shift.rosterPenugasan")}</CardTitle>
@@ -533,7 +464,7 @@ export default function ShiftsPage() {
             </table>
           </CardContent>
         </Card>
-      )}
+      ) : null}
 
 
       {/* Add Roster Dialog */}
@@ -613,16 +544,6 @@ export default function ShiftsPage() {
           {plannerResult}
         </p>
       ) : null}
-      <ShiftPatternPlanner
-        open={plannerOpen}
-        onClose={() => setPlannerOpen(false)}
-        sites={siteSasaran}
-        personnel={data?.personnel ?? []}
-        existingRosters={data?.rosters ?? []}
-        defaultSiteId={siteTerpilih}
-        onApplied={handlePlannerApplied}
-        companyId={ptAktif}
-      />
       {dialogImport}
     </div>
   );
