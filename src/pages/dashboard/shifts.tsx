@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { ShiftPatternPlanner, type BulkResult } from "@/components/shifts/shift-pattern-planner";
 import { ImportJadwal } from "@/components/shifts/import-jadwal";
-import { ModeAbsenPt } from "@/components/shifts/mode-absen-pt";
+import { PemilihJadwal } from "@/components/shifts/pemilih-jadwal";
 import { AturanTukarShift, DialogTukarShift } from "@/components/shifts/tukar-shift";
 import { jakartaDateIso } from "@/lib/format";
 import { addDaysIso, mondayOf } from "@/lib/shift-patterns";
@@ -61,6 +61,7 @@ interface ShiftsResponse {
   rosters: Array<{
     id: number;
     user_id: number;
+    site_id: number;
     full_name: string;
     shift_code: string;
     shift_name: string;
@@ -93,7 +94,7 @@ interface ShiftsResponse {
 
 export default function ShiftsPage() {
   const { t, locale } = useBahasa();
-  const { user, sites, companies, selectedCompanyId, selectedSiteId, can } = useAuth();
+  const { user, sites, companies, selectedCompanyId, setSelectedCompanyId, selectedSiteId, can } = useAuth();
   const labelStatusTukar = (status: string) => {
     const kunci = LABEL_STATUS_TUKAR[status];
     return kunci ? t(kunci) : androidLabel(status);
@@ -187,6 +188,22 @@ export default function ShiftsPage() {
   const ptAktif = isSuperAdmin ? selectedCompanyId ?? null : user?.company_id ?? null;
   const namaPtAktif = companies.find((c) => c.id === ptAktif)?.name;
   const sitePt = sites.filter((s) => !ptAktif || s.company_id === ptAktif);
+  /*
+    Site sasaran jadwal: dipilih di langkah awal (PT → site → berpola/import),
+    supaya jadwal yang dibuat/import tepat ke site itu dan roster yang tampil
+    hanya milik site itu.
+  */
+  const [siteJadwal, setSiteJadwal] = useState<number | null>(null);
+  const siteTerpilih: number | null =
+    siteJadwal && sitePt.some((s) => s.id === siteJadwal)
+      ? siteJadwal
+      : selectedSiteId && sitePt.some((s) => s.id === selectedSiteId)
+        ? selectedSiteId
+        : sitePt[0]?.id ?? null;
+  const siteSasaran = siteTerpilih ? sitePt.filter((s) => s.id === siteTerpilih) : sitePt;
+  const rosterTampil = (data?.rosters ?? []).filter(
+    (r) => !canManage || !siteTerpilih || r.site_id === siteTerpilih,
+  );
   const handleImportApplied = (r: BulkResult) => {
     setImportOpen(false);
     setPlannerResult(
@@ -198,14 +215,30 @@ export default function ShiftsPage() {
   };
   const dialogImport = canManage ? (
     <ImportJadwal
-      key={`${ptAktif}-${importOpen}`}
+      key={`${ptAktif}-${siteTerpilih}-${importOpen}`}
       open={importOpen}
       onClose={() => setImportOpen(false)}
       companyId={ptAktif}
-      sites={sitePt}
+      sites={siteSasaran}
       personnel={data?.personnel ?? []}
-      defaultSiteId={selectedSiteId ?? null}
+      defaultSiteId={siteTerpilih}
       onApplied={handleImportApplied}
+    />
+  ) : null;
+
+  const pemilihJadwal = canManage ? (
+    <PemilihJadwal
+      isSuperAdmin={isSuperAdmin}
+      companies={isSuperAdmin ? companies : companies.filter((c) => c.id === ptAktif)}
+      companyId={ptAktif}
+      onPilihPt={(id) => {
+        setSelectedCompanyId(id);
+        setSiteJadwal(null);
+      }}
+      sites={sitePt}
+      siteId={siteTerpilih}
+      onPilihSite={setSiteJadwal}
+      onBuka={(metode) => (metode === "import" ? setImportOpen(true) : setPlannerOpen(true))}
     />
   ) : null;
 
@@ -268,7 +301,7 @@ export default function ShiftsPage() {
       : [];
 
   if (IS_ANDROID_BUILD) {
-    const rosters = data?.rosters || [];
+    const rosters = rosterTampil;
     const swaps = data?.swaps || [];
     const shifts = data?.shifts || [];
     // Modul 5: nama hari dari tanggal-id.ts, bukan salinan array di berkas ini.
@@ -301,31 +334,7 @@ export default function ShiftsPage() {
           onBack={() => navigate(MENU_HOME_PATH)}
         />
 
-        {canManage ? (
-          <button type="button" className="lp-shift-pattern-cta" onClick={() => setPlannerOpen(true)}>
-            <span className="lp-shift-pattern-cta-icon" aria-hidden="true">
-              <CalendarRange />
-            </span>
-            <span>
-              <strong>{t("shift.buatJadwalBerpola")}</strong>
-              <small>{t("shift.ctaBerpolaSub")}</small>
-            </span>
-            <ChevronRight aria-hidden="true" />
-          </button>
-        ) : null}
-        {canManage ? (
-          <button type="button" className="lp-shift-pattern-cta" onClick={() => setImportOpen(true)}>
-            <span className="lp-shift-pattern-cta-icon" aria-hidden="true">
-              <FileSpreadsheet />
-            </span>
-            <span>
-              <strong>{t("shift.imp.tombol")}</strong>
-              <small>{t("shift.imp.tombolSub")}</small>
-            </span>
-            <ChevronRight aria-hidden="true" />
-          </button>
-        ) : null}
-        {canManage ? <ModeAbsenPt companyId={ptAktif} isSuperAdmin={isSuperAdmin} companyName={namaPtAktif} /> : null}
+        {pemilihJadwal}
 
         {plannerResult ? (
           <p className="lp-shift-result" role="status">
@@ -428,10 +437,10 @@ export default function ShiftsPage() {
         <ShiftPatternPlanner
           open={plannerOpen}
           onClose={() => setPlannerOpen(false)}
-          sites={sites}
+          sites={siteSasaran}
           personnel={data?.personnel ?? []}
           existingRosters={rosters}
-          defaultSiteId={selectedSiteId ?? null}
+          defaultSiteId={siteTerpilih}
           onApplied={handlePlannerApplied}
           companyId={ptAktif}
         />
@@ -471,27 +480,18 @@ export default function ShiftsPage() {
                 <span>{t("shift.ajukanTukarShift")}</span>
               </Button>
               {canManage && (
-                <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
-                  <FileSpreadsheet className="h-4 w-4" />
-                  <span>{t("shift.imp.tombol")}</span>
-                </Button>
-              )}
-              {canManage && (
                 <Button size="sm" variant="outline" onClick={() => setRosterOpen(true)}>
                   <Plus className="h-4 w-4" />
                   <span>{t("shift.tambahRosterJudul")}</span>
-                </Button>
-              )}
-              {canManage && (
-                <Button size="sm" onClick={() => setPlannerOpen(true)}>
-                  <CalendarRange className="h-4 w-4" />
-                  <span>{t("shift.buatJadwalBerpola")}</span>
                 </Button>
               )}
             </div>
           )}
         </div>
       )}
+
+      {/* Langkah awal: PT → site → berpola / import. */}
+      {pemilihJadwal}
 
       {IS_ANDROID_BUILD ? (
         <AndroidCompactCard title={t("shift.masterShift")} description={t("shift.jamDurasi")}>
@@ -533,14 +533,14 @@ export default function ShiftsPage() {
       )}
 
       {IS_ANDROID_BUILD ? (
-        data?.rosters.length ? (
+        rosterTampil.length ? (
           <AndroidCompactCard
             title={t("shift.rosterRegu")}
             description={t("shift.jadwalPerSite")}
           >
-          {data?.rosters.length ? (
+          {rosterTampil.length ? (
             <AndroidCompactList label={t("shift.daftarRosterRegu")}>
-              {data.rosters.map((r) => (
+              {rosterTampil.map((r) => (
                 <AndroidCompactItem
                   key={r.id}
                   title={r.full_name}
@@ -583,7 +583,7 @@ export default function ShiftsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--lp-line)]">
-                {data?.rosters.map((r) => (
+                {rosterTampil.map((r) => (
                   <tr key={r.id}>
                     <td className="py-2.5 pr-4 font-mono tabular-nums">{r.roster_date}</td>
                     <td className="py-2.5 pr-4 font-medium">{r.full_name}</td>
@@ -679,9 +679,6 @@ export default function ShiftsPage() {
       {/* Swap Dialog */}
       {dialogTukar}
 
-      {canManage && !IS_ANDROID_BUILD ? (
-        <ModeAbsenPt companyId={ptAktif} isSuperAdmin={isSuperAdmin} companyName={namaPtAktif} />
-      ) : null}
       {plannerResult ? (
         <p className="rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] p-3 text-sm" role="status">
           {plannerResult}
@@ -690,10 +687,10 @@ export default function ShiftsPage() {
       <ShiftPatternPlanner
         open={plannerOpen}
         onClose={() => setPlannerOpen(false)}
-        sites={sites}
+        sites={siteSasaran}
         personnel={data?.personnel ?? []}
         existingRosters={data?.rosters ?? []}
-        defaultSiteId={selectedSiteId ?? null}
+        defaultSiteId={siteTerpilih}
         onApplied={handlePlannerApplied}
         companyId={ptAktif}
       />

@@ -1,0 +1,132 @@
+/* Langkah awal Jadwal & Roster: pilih PT + site, lalu berpola / import. */
+.lp-pjadwal {
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--lp-surface, #fff);
+  border: 1px solid var(--lp-line, #e3e6ec);
+  color: var(--lp-ink, #1b2230);
+}
+.lp-pjadwal-judul {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.lp-pjadwal-judul svg {
+  width: 18px;
+  height: 18px;
+  color: var(--lp-primary, #c8102e);
+}
+.lp-pjadwal-target {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+.lp-pjadwal-target label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lp-ink-soft, #4a5466);
+}
+.lp-pjadwal-target strong {
+  font-size: 14px;
+  color: var(--lp-ink, #1b2230);
+}
+.lp-pjadwal-langkah {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--lp-ink-soft, #4a5466);
+}
+.lp-pjadwal-opsi {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 360px) {
+  .lp-pjadwal-opsi {
+    grid-template-columns: 1fr;
+  }
+}
+.lp-pjadwal-kartu {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 2px solid var(--lp-line, #e3e6ec);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lp-pjadwal-kartu > svg {
+  width: 24px;
+  height: 24px;
+  color: var(--lp-primary, #c8102e);
+}
+.lp-pjadwal-kartu strong {
+  font-size: 14px;
+}
+.lp-pjadwal-kartu small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--lp-ink-soft, #4a5466);
+}
+.lp-pjadwal-kartu em {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 700;
+  color: #17703d;
+}
+.lp-pjadwal-kartu em svg {
+  width: 13px;
+  height: 13px;
+}
+.lp-pjadwal-kartu.is-aktif {
+  border-color: var(--lp-primary, #c8102e);
+  background: color-mix(in srgb, var(--lp-primary, #c8102e) 6%, transparent);
+}
+.lp-pjadwal-kartu:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.lp-pjadwal-mode {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--lp-ink, #1b2230) 5%, transparent);
+}
+.lp-pjadwal-standar {
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  color: var(--lp-ink-soft, #4a5466);
+}
+.lp-pjadwal-pesan {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+}
+.lp-pjadwal-pesan.is-ok { color: #17703d; }
+.lp-pjadwal-pesan.is-galat { color: #a3261b; }

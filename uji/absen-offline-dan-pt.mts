@@ -329,6 +329,52 @@ if (!superUser || !adminPt1 || !satpam) {
 }
 
 // ---------------------------------------------------------------------------
+console.log("--- Mode absen per SITE (pilih berpola / import di Jadwal & Roster) ---");
+// ---------------------------------------------------------------------------
+{
+  const superU = db.prepare(`SELECT id FROM users WHERE role = 'super_admin' ORDER BY id LIMIT 1`).get() as any;
+  // Site kedua sementara supaya terbukti site lain tidak ikut berubah.
+  db.prepare(`DELETE FROM sites WHERE company_id = 1 AND code = 'UJI-MODE-SITE'`).run();
+  const siteSementara = Number(
+    db
+      .prepare(`INSERT INTO sites (company_id, code, name, address, lat, lng) VALUES (1, 'UJI-MODE-SITE', 'Site Uji Mode', '-', -6.2, 106.8)`)
+      .run().lastInsertRowid,
+  );
+  const siteAsli = db.prepare(`SELECT id FROM sites WHERE company_id = 1 AND id <> ? ORDER BY id LIMIT 1`).get(siteSementara) as any;
+  const duaSite = siteAsli ? [{ id: siteAsli.id as number }, { id: siteSementara }] : [];
+  const satpamSite = duaSite[0]
+    ? (db.prepare(`SELECT id FROM users WHERE company_id = 1 AND role = 'guard' ORDER BY id LIMIT 1`).get() as any)
+    : null;
+  if (!superU || duaSite.length < 2 || !satpamSite) {
+    cek("data uji mode per site tersedia (2 site PT1)", false);
+  } else {
+    const tokS = sesiUntuk(superU.id);
+    const tokG = sesiUntuk(satpamSite.id);
+    const [s1, s2] = duaSite;
+    let r = await api(tokS, "/api/settings/values", {
+      method: "PUT",
+      body: JSON.stringify({ key: "absen.mode_pilih_shift", scope: "site", companyId: 1, siteId: s1.id, value: "TERJADWAL" }),
+    });
+    cek("super admin memilih Import untuk satu site", r.status === 200, `status=${r.status} ${r.body?.error || ""}`);
+    const m1 = (await api(tokG, `/api/attendance/shift-pilihan?siteId=${s1.id}`)).body?.mode;
+    const m2 = (await api(tokG, `/api/attendance/shift-pilihan?siteId=${s2.id}`)).body?.mode;
+    cek("site itu absen SESUAI JADWAL", m1 === "TERJADWAL", m1);
+    cek("site lain di PT yang sama tetap seperti biasa", m2 === "BEBAS", m2);
+    r = await api(tokS, `/api/settings/values?companyId=1&siteId=${s1.id}`);
+    const it = (r.body?.items ?? []).find((i: any) => i.key === "absen.mode_pilih_shift");
+    cek("mode per site terbaca di halaman Jadwal", it?.value === "TERJADWAL", JSON.stringify(it?.value));
+    await api(tokS, "/api/settings/values", {
+      method: "DELETE",
+      body: JSON.stringify({ key: "absen.mode_pilih_shift", scope: "site", companyId: 1, siteId: s1.id }),
+    });
+    const m3 = (await api(tokG, `/api/attendance/shift-pilihan?siteId=${s1.id}`)).body?.mode;
+    cek("kembali ke berpola = absen seperti biasa", m3 === "BEBAS", m3);
+    db.prepare(`DELETE FROM sessions WHERE device_fingerprint = ?`).run(FP);
+  }
+  db.prepare(`DELETE FROM sites WHERE id = ?`).run(siteSementara);
+}
+
+// ---------------------------------------------------------------------------
 console.log("--- Tukar shift: aturan H-1, siapa dengan siapa, jadwal ikut berubah ---");
 // ---------------------------------------------------------------------------
 {
