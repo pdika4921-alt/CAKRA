@@ -2,8 +2,8 @@ node_modules/
 build/
 dist/
 # Bundel web OTA (dibuat di VPS) & APK yang diunggah lewat Pengaturan → Pembaruan.
-dist-apk/
-pembaruan/
+/dist-apk/
+/pembaruan/
 dist.zip
 coverage/
 .DS_Store
