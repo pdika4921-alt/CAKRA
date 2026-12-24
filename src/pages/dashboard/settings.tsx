@@ -34,6 +34,7 @@ import PanelPerangkatSesi from "@/components/settings/panel-perangkat-sesi";
 import PanelCustomerService from "@/components/settings/panel-customer-service";
 import DialogTambahBanyak from "@/components/settings/dialog-tambah-banyak";
 import PanelPerbaikan from "@/components/settings/panel-perbaikan";
+import PanelPembaruan from "@/components/settings/panel-pembaruan";
 import {
   DEFAULT_SOS_ALARM_SETTINGS,
   normalizeSosAlarmSettings,
@@ -130,6 +131,7 @@ export default function SettingsPage() {
     | "cs"
     | "tiered"
     | "perbaikan"
+    | "pembaruan"
   >("users");
   const [newUserOpen, setNewUserOpen] = useState(false);
   const [tambahBanyakOpen, setTambahBanyakOpen] = useState(false);
@@ -459,6 +461,7 @@ export default function SettingsPage() {
     { id: "audit", label: t("pengaturan.tabAudit"), hint: t("pengaturan.tabAuditHint"), Icon: ScrollText },
     ...(isSuperAdmin ? [{ id: "alarm", label: t("pengaturan.tabAlarm"), hint: t("pengaturan.tabAlarmHint"), Icon: BellRing }] : []),
     ...(isSuperAdmin ? [{ id: "perbaikan", label: t("pengaturan.tabPerbaikan"), hint: t("pengaturan.tabPerbaikanHint"), Icon: Wrench }] : []),
+    ...(isSuperAdmin ? [{ id: "pembaruan", label: t("pembaruan.adm.tab"), hint: t("pembaruan.adm.tabHint"), Icon: Download }] : []),
     ...(canManageRbac ? [{ id: "rbac", label: t("pengaturan.tabPeran"), hint: t("pengaturan.tabPeranHint"), Icon: ShieldCheck }] : []),
   ] as const;
   const activeAndroidTab = androidTabs.find((item) => item.id === tab) ?? androidTabs[0];
@@ -531,6 +534,9 @@ export default function SettingsPage() {
                 : []),
               ...(isSuperAdmin
                 ? [{ id: "perbaikan", label: t("pengaturan.webPerbaikan") }]
+                : []),
+              ...(isSuperAdmin
+                ? [{ id: "pembaruan", label: t("pembaruan.adm.tab") }]
                 : []),
               ...(canManageRbac
                 ? [{ id: "rbac", label: t("pengaturan.webPeran") }]
@@ -1024,6 +1030,7 @@ export default function SettingsPage() {
       {tab === "cs" && canManageCs && <PanelCustomerService />}
 
       {tab === "perbaikan" && isSuperAdmin && <PanelPerbaikan />}
+      {tab === "pembaruan" && isSuperAdmin && <PanelPembaruan />}
 
       {tab === "alarm" && (
         <Card>

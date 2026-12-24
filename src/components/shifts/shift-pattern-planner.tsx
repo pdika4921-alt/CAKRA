@@ -119,6 +119,7 @@ export function ShiftPatternPlanner({
   existingRosters,
   defaultSiteId,
   onApplied,
+  companyId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -126,6 +127,8 @@ export function ShiftPatternPlanner({
   personnel: Personnel[];
   existingRosters: ExistingRoster[];
   defaultSiteId: number | null;
+  /** PT tujuan (Super Admin yang mengelola PT lain). */
+  companyId?: number | null;
   onApplied: (result: BulkResult) => void;
 }) {
   const { t, locale } = useBahasa();
@@ -241,6 +244,7 @@ export function ShiftPatternPlanner({
       const result = await apiFetch<BulkResult>("/api/shifts/rosters/bulk", {
         method: "POST",
         body: JSON.stringify({
+          companyId: companyId || undefined,
           siteId,
           shiftDefs,
           entries,

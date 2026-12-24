@@ -36,5 +36,8 @@ for (const nama of ["cakra-guard.apk", berversi]) {
 }
 console.log(
   `\nversionName ${versionName} · versionCode ${versionCode}\n` +
-    "Pasang apk/cakra-guard.apk ke HP. Periksa dengan: npm run apk:check",
+    "Pasang apk/cakra-guard.apk ke HP. Periksa dengan: npm run apk:check\n\n" +
+    "Tidak perlu share APK lewat WA: unggah berkas di atas lewat\n" +
+    "Pengaturan → Pembaruan (Super Admin). HP akan melihat tombol Update.\n" +
+    "Ingat: perubahan native → naikkan MIN_NATIVE_CODE di src/lib/app-version.ts.",
 );

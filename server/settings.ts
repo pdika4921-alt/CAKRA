@@ -42,6 +42,11 @@ export interface SettingDef {
   perSite?: boolean;
   /** Keterangan singkat di panel admin. */
   help?: string;
+  /**
+   * Hanya Super Admin yang boleh mengubah (mis. modul aktif per PT, mode
+   * absen). Admin PT tetap bisa MELIHAT nilainya.
+   */
+  superAdminOnly?: boolean;
 }
 
 /**
@@ -139,7 +144,40 @@ export const SETTING_CATALOG: SettingDef[] = [
     type: "string",
     default: "BEBAS",
     perSite: true,
-    help: "BEBAS = semua shift aktif di lokasinya. TERJADWAL = hanya sesuai jadwal hari itu.",
+    superAdminOnly: true,
+    help: "BEBAS = manual, karyawan memilih shift sendiri saat absen. TERJADWAL = hanya shift sesuai jadwal (hasil import/jadwal shift) hari itu.",
+  },
+  {
+    key: "shift.tukar_min_hari",
+    label: "Batas pengajuan tukar shift",
+    group: "Aturan Absen",
+    type: "int",
+    default: "1",
+    unit: "hari sebelum",
+    min: 0,
+    max: 14,
+    help: "Tukar shift wajib diajukan paling lambat sekian hari sebelum tanggal jadwal (1 = H-1). 0 = boleh di hari yang sama.",
+  },
+  {
+    key: "absen.izinkan_offline",
+    label: "Izinkan absen offline (tanpa sinyal)",
+    group: "Aturan Absen",
+    type: "bool",
+    default: "true",
+    perSite: true,
+    help: "Absen yang dilakukan tanpa sinyal disimpan di HP lalu dikirim otomatis saat online. Waktu yang dicatat adalah waktu absen di HP, ditandai OFFLINE.",
+  },
+  {
+    key: "absen.offline_maks_jam",
+    label: "Batas umur absen offline",
+    group: "Aturan Absen",
+    type: "int",
+    default: "24",
+    unit: "jam",
+    min: 1,
+    max: 72,
+    perSite: true,
+    help: "Absen offline yang baru terkirim lebih lama dari ini ditolak.",
   },
   {
     key: "absen.buka_sebelum_menit",
@@ -274,6 +312,15 @@ export const SETTING_CATALOG: SettingDef[] = [
     perSite: true,
   },
   {
+    key: "sos.lingkup_per_site",
+    label: "SOS hanya untuk site pengirim",
+    group: "SOS",
+    type: "bool",
+    default: "true",
+    perSite: true,
+    help: "YA = SOS hanya ke petugas bertugas di site yang sama + supervisor site itu + admin PT + Super Admin. Site lain dalam PT tidak menerima, termasuk saat eskalasi.",
+  },
+  {
     key: "sos.sertakan_lokasi_lain_langsung",
     label: "Langsung kirim ke lokasi lain dalam PT",
     group: "SOS",
@@ -303,7 +350,7 @@ export const SETTING_CATALOG: SettingDef[] = [
     label: "Super Admin ikut menerima notifikasi SOS",
     group: "SOS",
     type: "bool",
-    default: "false",
+    default: "true",
     help: "Bila TIDAK, Super Admin tetap melihat SOS di dashboard tanpa notifikasi.",
   },
   {
@@ -434,6 +481,16 @@ export const SETTING_CATALOG: SettingDef[] = [
   },
 
   // ------------------------------------------------------------------- Payroll
+  // ------------------------------------------------------------ Modul per PT
+  {
+    key: "modul.kasbon_aktif",
+    label: "Fitur Kasbon aktif",
+    group: "Modul PT",
+    type: "bool",
+    default: "true",
+    superAdminOnly: true,
+    help: "Matikan untuk menyembunyikan menu Kasbon dan menolak semua pengajuan kasbon di PT ini.",
+  },
   {
     key: "payroll.hari_kerja_per_bulan",
     label: "Hari kerja per bulan",
@@ -899,6 +956,7 @@ export function createSettingsResolver(db: Database.Database) {
         max: def.max ?? null,
         help: def.help ?? null,
         perSite: def.perSite === true,
+        superAdminOnly: def.superAdminOnly === true,
         factoryDefault: castValue(def.default, def.type),
         value: resolved.value,
         origin: resolved.origin,
@@ -1017,6 +1075,9 @@ export function registerSettingsRoutes(deps: {
         }
         const def = getSettingDef(String(key));
         if (!def) return res.status(400).json({ error: "Pengaturan tidak dikenal." });
+        if (def.superAdminOnly && req.user!.role !== "super_admin") {
+          return res.status(403).json({ error: `${def.label} hanya dapat diubah Super Admin.` });
+        }
         const { oldValue, newValue } = settings.writeSetting({
           key: String(key),
           scope: scopeStr,
@@ -1070,6 +1131,9 @@ export function registerSettingsRoutes(deps: {
         }
         const def = getSettingDef(String(key));
         if (!def) return res.status(400).json({ error: "Pengaturan tidak dikenal." });
+        if (def.superAdminOnly && req.user!.role !== "super_admin") {
+          return res.status(403).json({ error: `${def.label} hanya dapat diubah Super Admin.` });
+        }
         const { oldValue } = settings.resetSetting({
           key: String(key),
           scope: scopeStr,

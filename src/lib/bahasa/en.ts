@@ -15,6 +15,7 @@ import { pengaturanEn } from "./modul/pengaturan";
 import { landingEn } from "./modul/landing";
 import { dasborEn } from "./modul/dasbor";
 import { umumEn } from "./modul/umum";
+import { pembaruanEn } from "./modul/pembaruan";
 
 /**
  * Kamus Bahasa Inggris. Tipe Record<KunciTeks, string> memastikan setiap
@@ -307,4 +308,5 @@ export const en: Record<KunciTeks, string> = {
   ...landingEn,
   ...dasborEn,
   ...umumEn,
+  ...pembaruanEn,
 };

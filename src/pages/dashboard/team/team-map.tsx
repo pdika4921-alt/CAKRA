@@ -105,6 +105,7 @@ interface TimelineItem {
   title: string;
   detail: string | null;
   photo: string | null;
+  photos?: string[];
   tone: "ok" | "warn" | "danger" | "info";
 }
 
@@ -874,7 +875,21 @@ function TimelineSheet({
                     <div className="lp-ta-tl-content">
                       <strong>{item.title}</strong>
                       {item.detail ? <span>{item.detail}</span> : null}
-                      {item.photo ? (
+                      {item.photos && item.photos.length > 1 ? (
+                        <div className="lp-ta-tl-photos">
+                          {item.photos.map((url, i) => (
+                            <button
+                              key={url}
+                              type="button"
+                              className="lp-ta-tl-photo"
+                              onClick={() => setPhoto(photoSrc(url))}
+                              aria-label={t("peta.lihatFotoBukti", { judul: `${item.title} (${i + 1})` })}
+                            >
+                              <img src={photoSrc(url)} alt="" loading="lazy" />
+                            </button>
+                          ))}
+                        </div>
+                      ) : item.photo ? (
                         <button
                           type="button"
                           className="lp-ta-tl-photo"

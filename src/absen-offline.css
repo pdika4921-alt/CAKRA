@@ -1,0 +1,43 @@
+/* Absen offline: antrean menunggu kirim & penolakan server. */
+.lp-absen-antrean {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  background: var(--lp-amber-soft, #fff6e0);
+  color: var(--lp-amber-ink, #8a5a00);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.lp-absen-antrean.is-galat {
+  align-items: flex-start;
+  background: var(--lp-alert-soft, #fdeceb);
+  color: var(--lp-alert-ink, #a3261b);
+}
+.lp-absen-antrean ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.lp-absen-antrean button {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: currentColor;
+}
+.lp-absen-antrean button {
+  background: var(--lp-amber-ink, #8a5a00);
+}
+.lp-absen-antrean.is-galat button {
+  background: var(--lp-alert-ink, #a3261b);
+}
+.lp-absen-antrean button:disabled {
+  opacity: 0.55;
+}

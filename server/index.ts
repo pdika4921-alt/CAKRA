@@ -39,6 +39,7 @@ import { registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
 import { registerCustomerService } from "./cs-service.ts";
 import { registerPersonel } from "./personel.ts";
 import { registerPerbaikan } from "./perbaikan.ts";
+import { registerPembaruan } from "./pembaruan.ts";
 import { bukaRahasia } from "./rahasia.ts";
 import { kirimPesan, teksAman } from "./telegram.ts";
 import { isOtpDevModeEnabled, sendOtpEmail } from "./mailer.ts";
@@ -585,7 +586,13 @@ function getEffectivePermissions(companyId: number, role: string): PermissionMap
   if (!isRoleKey(role)) return {};
   if (role === "super_admin") return { ...DEFAULT_ROLE_PERMISSIONS.super_admin };
   const setting = getEffectiveRoleSettings(companyId).find((item) => item.role === role);
-  return setting?.permissions ?? { ...DEFAULT_ROLE_PERMISSIONS[role] };
+  const izin = { ...(setting?.permissions ?? DEFAULT_ROLE_PERMISSIONS[role]) };
+  // Modul yang dimatikan Super Admin untuk PT ini: semua izinnya dicabut,
+  // sehingga menu tersembunyi DAN endpoint-nya menolak (403).
+  if (companyId > 0 && !settings.bool("modul.kasbon_aktif", companyId, 0)) {
+    for (const k of Object.keys(izin)) if (k.startsWith("kasbon.")) izin[k] = false;
+  }
+  return izin;
 }
 
 function getRoleDisplayName(companyId: number, role: string): string {
@@ -2333,6 +2340,13 @@ async function startServer() {
       params.push(siteIdNum);
     }
 
+    // ?penerima=1: hanya SOS yang memang dikirim ke pengguna ini (alarm di HP
+    // saat aplikasi dibuka tidak boleh berbunyi untuk SOS site lain).
+    if (String(req.query.penerima || "") === "1") {
+      conditions.push("EXISTS (SELECT 1 FROM sos_recipients rr WHERE rr.sos_id = sa.id AND rr.user_id = ?)");
+      params.push(req.user!.id);
+    }
+
     if (status && status !== "all" && status !== "") {
       if (status === "escalated") {
         conditions.push("sa.status = 'active' AND sa.escalation_level > 1");
@@ -2650,7 +2664,8 @@ async function startServer() {
       includeOtherLocationsNow: b("sos.sertakan_lokasi_lain_langsung", false),
       includeCommander: b("sos.sertakan_komandan", true),
       includeAdmin: b("sos.sertakan_admin_pt", true),
-      includeSuperAdmin: b("sos.sertakan_super_admin", false),
+      includeSuperAdmin: b("sos.sertakan_super_admin", true),
+      perSite: b("sos.lingkup_per_site", true),
       allowSilent: b("sos.mode_diam", true),
       allowAudio: b("sos.rekam_audio", false),
       allowPhoto: b("sos.foto_otomatis", false),
@@ -2698,16 +2713,33 @@ async function startServer() {
       WHERE u.company_id = ? AND u.is_active = 1 AND u.approval_status = 'approved' AND u.role IN ('guard','supervisor')`).all(companyId, jakartaDateIso(), jakartaDateIso(-1), companyId) as Array<{user_id:number;user_name:string;user_role:string;site_id:number|null}>;
     for (const g of activeGuards) {
       const sameSite = Number(g.site_id || 0) === Number(senderSiteId);
-      if (level === 1) { if (sameSite) add({ ...g, site_id: g.site_id ?? null, reason: "bertugas", escalation_level: 1 }); }
-      else { if (sameSite) add({ ...g, site_id: g.site_id ?? null, reason: "bertugas", escalation_level: 1 }); else add({ ...g, site_id: g.site_id ?? null, reason: "lokasi_lain", escalation_level: 2 }); }
+      if (sameSite) add({ ...g, site_id: g.site_id ?? null, reason: "bertugas", escalation_level: 1 });
+      // Lingkup per site: petugas di site lain TIDAK pernah menerima, juga saat eskalasi.
+      else if (level === 2 && !s.perSite) add({ ...g, site_id: g.site_id ?? null, reason: "lokasi_lain", escalation_level: 2 });
     }
     if (s.includeCommander) {
+      /*
+        Supervisor/komandan: per site = supervisor yang ditugaskan di site
+        pengirim, atau yang sedang absen di site itu. Tanpa lingkup per site =
+        supervisor PT yang sedang bertugas (perilaku lama).
+      */
       const commanders = db.prepare(`SELECT id as user_id, full_name as user_name, role as user_role, site_id FROM users WHERE company_id = ? AND is_active = 1 AND approval_status = 'approved' AND role = 'supervisor'`).all(companyId) as any[];
-      for (const c of commanders) if (isUserOnDuty(companyId, c.user_id)) add({ ...c, reason: "komandan", escalation_level: level });
+      const supervisorBertugasDiSite = new Set(activeGuards.filter((g) => g.user_role === "supervisor" && Number(g.site_id || 0) === Number(senderSiteId)).map((g) => g.user_id));
+      for (const c of commanders) {
+        const ikut = s.perSite
+          ? Number(c.site_id || 0) === Number(senderSiteId) || supervisorBertugasDiSite.has(c.user_id)
+          : isUserOnDuty(companyId, c.user_id);
+        if (ikut) add({ ...c, reason: "komandan", escalation_level: level });
+      }
     }
     if (s.includeAdmin) {
+      // Admin PT tanpa site (mengurus seluruh PT) selalu ikut; admin yang
+      // ditugaskan ke site tertentu hanya menerima SOS dari site-nya.
       const admins = db.prepare(`SELECT id as user_id, full_name as user_name, role as user_role, site_id FROM users WHERE company_id = ? AND is_active = 1 AND approval_status = 'approved' AND role IN ('company_admin','owner')`).all(companyId) as any[];
-      for (const a of admins) add({ ...a, reason: "admin_pt", escalation_level: level });
+      for (const a of admins) {
+        if (s.perSite && a.site_id && Number(a.site_id) !== Number(senderSiteId)) continue;
+        add({ ...a, reason: "admin_pt", escalation_level: level });
+      }
     }
     if (s.includeSuperAdmin) {
       const supers = db.prepare(`SELECT id as user_id, full_name as user_name, role as user_role, site_id FROM users WHERE role = 'super_admin' AND is_active = 1`).all() as any[];
@@ -3312,13 +3344,13 @@ async function startServer() {
 
   // Tanggal absensi mengikuti WIB, bukan UTC. Dengan UTC, absen masuk sebelum
   // 07:00 WIB tercatat di tanggal kemarin sehingga absen pulang tidak ketemu.
-  function jakartaDateIso(offsetDays = 0): string {
+  function jakartaDateIso(offsetDays = 0, basisMs = Date.now()): string {
     const parts = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Jakarta",
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-    }).formatToParts(new Date(Date.now() + offsetDays * 86_400_000));
+    }).formatToParts(new Date(basisMs + offsetDays * 86_400_000));
     const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
     return `${pick("year")}-${pick("month")}-${pick("day")}`;
   }
@@ -3411,6 +3443,52 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
   }
 }
 
+  /**
+   * Absen offline: HP menyimpan absen saat tidak ada sinyal lalu mengirimnya
+   * belakangan dengan `waktuOffline` (ISO). Waktu itu dipakai sebagai waktu
+   * absen asli, dibatasi `absen.offline_maks_jam` ke belakang dan tidak boleh
+   * di masa depan. Tanpa `waktuOffline` → absen biasa (waktu server).
+   */
+  function bacaWaktuOffline(
+    body: unknown,
+    companyId: number,
+    siteId: number,
+  ): { ok: true; saat: Date | null } | { ok: false; status: number; pesan: string; kode: string } {
+    const mentah = (body as { waktuOffline?: unknown } | null)?.waktuOffline;
+    if (mentah === undefined || mentah === null || mentah === "") return { ok: true, saat: null };
+    const ms = typeof mentah === "number" ? mentah : Date.parse(String(mentah));
+    if (!Number.isFinite(ms)) {
+      return { ok: false, status: 400, pesan: "Waktu absen offline tidak valid.", kode: "OFFLINE_WAKTU" };
+    }
+    if (!settings.bool("absen.izinkan_offline", companyId, siteId)) {
+      return {
+        ok: false,
+        status: 403,
+        pesan: "Absen offline tidak diizinkan untuk lokasi ini. Silakan absen ulang saat online.",
+        kode: "OFFLINE_DIMATIKAN",
+      };
+    }
+    const sekarang = Date.now();
+    // Jam HP boleh sedikit lebih cepat dari server.
+    if (ms > sekarang + 2 * 60_000) {
+      return { ok: false, status: 400, pesan: "Waktu absen offline berada di masa depan. Periksa jam HP.", kode: "OFFLINE_WAKTU" };
+    }
+    const maksJam = settings.num("absen.offline_maks_jam", companyId, siteId) || 24;
+    if (ms < sekarang - maksJam * 3_600_000) {
+      return {
+        ok: false,
+        status: 422,
+        pesan: `Absen offline sudah lebih dari ${maksJam} jam dan tidak dapat diterima. Hubungi supervisor untuk koreksi.`,
+        kode: "OFFLINE_KEDALUWARSA",
+      };
+    }
+    return { ok: true, saat: new Date(Math.min(ms, sekarang)) };
+  }
+  /** Format kolom waktu SQLite (`datetime('now')` = UTC "YYYY-MM-DD HH:MM:SS"). */
+  function waktuSqlite(saat: Date): string {
+    return saat.toISOString().slice(0, 19).replace("T", " ");
+  }
+
   app.post(
     "/api/attendance/check-in",
     requireAuth,
@@ -3447,6 +3525,11 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         .json({ error: "Foto wajah wajib diambil dari kamera perangkat." });
     }
     const sid = Number(siteId) || req.user!.site_id || 1;
+    const offline = bacaWaktuOffline(req.body, companyId, sid);
+    if (!offline.ok) {
+      return res.status(offline.status).json({ error: offline.pesan, code: offline.kode });
+    }
+    const saatAbsen = offline.saat ?? new Date();
     const tolakPalsu = tolakBilaLokasiPalsu(req, companyId, sid, "Absen masuk");
     if (tolakPalsu) {
       return res.status(403).json({ error: tolakPalsu, code: "LOKASI_PALSU" });
@@ -3484,8 +3567,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     };
     const liveness = optionalScore(livenessScore);
     const faceScore = optionalScore(faceMatchScore);
-    const today = jakartaDateIso();
-    const yesterday = jakartaDateIso(-1);
+    const today = jakartaDateIso(0, saatAbsen.getTime());
+    const yesterday = jakartaDateIso(-1, saatAbsen.getTime());
     const openSession = db
       .prepare(
         `SELECT id FROM attendance_logs
@@ -3565,6 +3648,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       userId: req.user!.id,
       zona: zonaLokasi(site.timezone),
       shiftId: req.body?.shiftId,
+      saat: offline.saat ?? undefined,
     });
     if (!pilihan.ok) {
       return res.status(pilihan.status).json({ error: pilihan.pesan, code: pilihan.kode });
@@ -3579,9 +3663,9 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
            face_match_score, is_geofence_valid, is_mock_location, is_rooted_device, selfie_url, type,
            shift_id, shift_code, shift_name, shift_start_time, shift_end_time,
            shift_break_minutes, shift_crosses_midnight, shift_wage_multiplier,
-           late_tolerance_minutes, minutes_late, shift_source)
-         VALUES (?, ?, ?, ?, ?, datetime('now'), ?, ?, ?, 'device_gps', ?, ?, ?, ?, ?, ?, ?, 'check_in',
-                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           late_tolerance_minutes, minutes_late, shift_source, is_offline)
+         VALUES (?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?, 'device_gps', ?, ?, ?, ?, ?, ?, ?, 'check_in',
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         companyId,
@@ -3589,6 +3673,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         req.user!.id,
         today,
         status,
+        offline.saat ? waktuSqlite(offline.saat) : null,
         location.lat,
         location.lng,
         location.accuracyM,
@@ -3613,6 +3698,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         pilihan.toleransiMenit,
         pilihan.minutesLate,
         pilihan.sumber === "jadwal" ? "jadwal" : "dipilih",
+        offline.saat ? 1 : 0,
       );
 
     // Simpan posisi awal tepat setelah absen masuk agar petugas langsung
@@ -3656,7 +3742,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       "ATTENDANCE_CHECK_IN",
       "attendance",
       Number(result.lastInsertRowid),
-      `Check-in GPS di ${site.name} · Shift ${pilihan.shift.code} ${pilihan.shift.startTime}–${pilihan.shift.endTime}` +
+      `${offline.saat ? `[OFFLINE ${offline.saat.toISOString()}] ` : ""}Check-in GPS di ${site.name} · Shift ${pilihan.shift.code} ${pilihan.shift.startTime}–${pilihan.shift.endTime}` +
         ` (${status}${pilihan.minutesLate > 0 ? `, terlambat ${pilihan.minutesLate} menit` : ""})` +
         ` (${hasSiteGps ? `jarak ${distanceM}m` : "titik site belum di-GPS"}, akurasi ${location.accuracyM ?? "-"}m)${enrolledNow ? " · biometrik wajah didaftarkan" : ""}`,
     );
@@ -3664,6 +3750,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     res.status(201).json({
       id: result.lastInsertRowid,
       status,
+      offline: Boolean(offline.saat),
       distanceM,
       isGeofenceValid: Boolean(isGeofenceValid),
       // Modul 3 — dikembalikan agar aplikasi dapat menyalakan notifikasi
@@ -3697,18 +3784,27 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       return res.status(403).json({ error: "Klien tidak dapat melakukan absensi." });
     }
     const companyId = resolveCompanyScope(req);
+    const siteUntukAturan = Number(req.body?.siteId) || req.user!.site_id || 0;
+    const offline = bacaWaktuOffline(req.body, companyId, siteUntukAturan);
+    if (!offline.ok) {
+      return res.status(offline.status).json({ error: offline.pesan, code: offline.kode });
+    }
+    const basisPulang = (offline.saat ?? new Date()).getTime();
     // Termasuk sesi kemarin agar shift malam yang melewati tengah malam tetap
     // bisa absen pulang.
     const log = db
       .prepare(
         `SELECT id, site_id, check_in_at FROM attendance_logs WHERE company_id = ? AND user_id = ? AND attendance_date IN (?, ?) AND check_in_at IS NOT NULL AND check_out_at IS NULL ORDER BY id DESC LIMIT 1`,
       )
-      .get(companyId, req.user!.id, jakartaDateIso(), jakartaDateIso(-1)) as
+      .get(companyId, req.user!.id, jakartaDateIso(0, basisPulang), jakartaDateIso(-1, basisPulang)) as
       | { id: number; site_id: number; check_in_at: string }
       | undefined;
     if (!log) {
       return res.status(400).json({ error: "Tidak ada sesi check-in aktif hari ini." });
     }
+    // Waktu pulang offline tidak boleh sebelum waktu masuk.
+    let waktuPulang: string | null = offline.saat ? waktuSqlite(offline.saat) : null;
+    if (waktuPulang && waktuPulang < String(log.check_in_at)) waktuPulang = String(log.check_in_at);
 
     // Lokasi & foto absen keluar bersifat opsional agar tetap kompatibel
     // dengan klien lama, tetapi disimpan bila dikirim.
@@ -3737,7 +3833,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
     db.prepare(
       `UPDATE attendance_logs
-          SET check_out_at = datetime('now'),
+          SET check_out_at = COALESCE(?, datetime('now')),
+              check_out_offline = ?,
               type = 'check_out',
               check_out_lat = ?,
               check_out_lng = ?,
@@ -3746,6 +3843,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
               check_out_selfie_url = ?
         WHERE id = ?`,
     ).run(
+      waktuPulang,
+      offline.saat ? 1 : 0,
       location?.lat ?? null,
       location?.lng ?? null,
       location?.accuracyM ?? null,
@@ -3761,8 +3860,20 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     ).run(req.user!.id, companyId);
     broadcastToCompany(companyId, "location:removed", { userId: req.user!.id });
 
-    logAudit(companyId, req.user, "ATTENDANCE_CHECK_OUT", "attendance", log.id, "Check-out / selesai shift");
-    res.json({ id: log.id, checkOutAt: new Date().toISOString(), distanceM });
+    logAudit(
+      companyId,
+      req.user,
+      "ATTENDANCE_CHECK_OUT",
+      "attendance",
+      log.id,
+      `${offline.saat ? `[OFFLINE ${offline.saat.toISOString()}] ` : ""}Check-out / selesai shift`,
+    );
+    res.json({
+      id: log.id,
+      checkOutAt: (offline.saat ?? new Date()).toISOString(),
+      offline: Boolean(offline.saat),
+      distanceM,
+    });
   });
 
   app.post(
@@ -4068,6 +4179,21 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       // Kewajiban foto & catatan ditegakkan di SERVER, bukan hanya disembunyikan
       // tombolnya di aplikasi. Aplikasi versi lama atau permintaan buatan
       // tangan tidak boleh bisa melewatinya.
+      /*
+        Laporan patroli membawa hingga 3 foto kondisi (photoUrls). APK lama
+        hanya mengirim photoUrl tunggal — keduanya digabung. Hanya berkas hasil
+        /api/uploads yang diterima, supaya URL luar tidak tersimpan sebagai bukti.
+      */
+      const fotoScan = Array.from(
+        new Set(
+          [...(Array.isArray(item.photoUrls) ? item.photoUrls : []), item.photoUrl]
+            .filter((u): u is string => typeof u === "string")
+            .map((u) => u.trim())
+            .filter((u) => u.startsWith("/uploads/") || u.startsWith("/api/uploads/")),
+        ),
+      ).slice(0, 3);
+      item.photoUrl = fotoScan[0] ?? null;
+
       if (aturan.wajibFotoArea && !item.photoUrl) {
         results.push({
           idempotencyKey: String(item.idempotencyKey),
@@ -4122,8 +4248,8 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       db.prepare(
         `INSERT INTO patrol_logs
           (company_id, site_id, user_id, checkpoint_id, idempotency_key, scanned_at,
-           lat, lng, accuracy_m, location_source, distance_m, photo_url, notes, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'device_gps', ?, ?, ?, ?)`,
+           lat, lng, accuracy_m, location_source, distance_m, photo_url, photo_urls, notes, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'device_gps', ?, ?, ?, ?, ?)`,
       ).run(
         companyId,
         cp.site_id,
@@ -4136,6 +4262,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         location.accuracyM,
         dist,
         item.photoUrl ? String(item.photoUrl) : null,
+        fotoScan.length ? JSON.stringify(fotoScan) : null,
         String(item.notes || "Checkpoint terverifikasi"),
         status,
       );
@@ -4196,7 +4323,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
       const patrols = db
         .prepare(
-          `SELECT pl.id, pl.user_id, pl.checkpoint_id, pl.scanned_at, pl.distance_m, pl.photo_url, pl.notes, pl.status,
+          `SELECT pl.id, pl.user_id, pl.checkpoint_id, pl.scanned_at, pl.distance_m, pl.photo_url, pl.photo_urls, pl.notes, pl.status,
                   c.name AS checkpoint_name, c.code AS checkpoint_code, u.full_name AS guard_name, s.name AS site_name
            FROM patrol_logs pl
            JOIN checkpoints c ON c.id = pl.checkpoint_id
@@ -4776,13 +4903,15 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       .all(companyId);
     const swaps = db
       .prepare(
-        `SELECT sw.*, req.full_name as requester_name, tgt.full_name as target_name, sr.roster_date, sh.name as shift_name
+        `SELECT sw.*, req.full_name as requester_name, tgt.full_name as target_name, sr.roster_date, sh.name as shift_name,
+                si.name as site_name
          FROM shift_swaps sw
          JOIN users req ON req.id = sw.requester_id
          JOIN users tgt ON tgt.id = sw.target_user_id
          JOIN shift_rosters sr ON sr.id = sw.roster_id
          JOIN shifts sh ON sh.id = sr.shift_id
-         WHERE sw.company_id = ? ORDER BY sw.id DESC`,
+         LEFT JOIN sites si ON si.id = sr.site_id
+         WHERE sw.company_id = ? ORDER BY sw.id DESC LIMIT 300`,
       )
       .all(companyId);
     const personnel = db
@@ -4791,7 +4920,59 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       )
       .all(companyId);
 
-    res.json({ shifts, rosters, swaps, personnel });
+    res.json({
+      shifts,
+      rosters,
+      swaps,
+      personnel,
+      aturanTukar: { minHari: batasTukarShift(companyId), hariIni: jakartaDateIso() },
+    });
+  });
+
+  /** Batas H-n pengajuan tukar shift (setting per PT). */
+  function batasTukarShift(companyId: number): number {
+    const n = Number(settings.num("shift.tukar_min_hari", companyId, 0));
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1;
+  }
+  const labelShiftRoster = (r: { code?: string; name?: string; start_time?: string; end_time?: string } | undefined) =>
+    r ? `${r.code ?? ""} ${r.name ?? ""} (${r.start_time ?? ""}–${r.end_time ?? ""})`.replace(/\s+/g, " ").trim() : "Libur / tidak terjadwal";
+
+  /**
+   * Jadwal milik petugas yang login (untuk halaman absen): hari ini s.d.
+   * `hari` ke depan, termasuk hasil import & tukar shift yang disetujui,
+   * serta pengajuan tukar yang masih menunggu.
+   */
+  app.get("/api/shifts/saya", requireAuth, (req: AuthenticatedRequest, res) => {
+    const companyId = req.user!.company_id;
+    const hari = Math.min(62, Math.max(1, Number(req.query.hari) || 14));
+    const dari = jakartaDateIso(-1);
+    const sampai = jakartaDateIso(hari);
+    const jadwal = db
+      .prepare(
+        `SELECT sr.id, sr.roster_date, sh.code AS shift_code, sh.name AS shift_name, sh.start_time, sh.end_time,
+                s.name AS site_name,
+                (SELECT sw.status FROM shift_swaps sw WHERE sw.roster_id = sr.id ORDER BY sw.id DESC LIMIT 1) AS status_tukar
+           FROM shift_rosters sr
+           JOIN shifts sh ON sh.id = sr.shift_id
+           LEFT JOIN sites s ON s.id = sr.site_id
+          WHERE sr.company_id = ? AND sr.user_id = ? AND sr.roster_date BETWEEN ? AND ?
+          ORDER BY sr.roster_date ASC, sh.start_time ASC`,
+      )
+      .all(companyId, req.user!.id, dari, sampai);
+    const tukar = db
+      .prepare(
+        `SELECT sw.id, sw.status, sw.reason, sw.requester_shift, sw.target_shift, sw.approved_by_name,
+                sr.roster_date, req.full_name AS requester_name, tgt.full_name AS target_name,
+                sw.requester_id, sw.target_user_id
+           FROM shift_swaps sw
+           JOIN shift_rosters sr ON sr.id = sw.roster_id
+           JOIN users req ON req.id = sw.requester_id
+           JOIN users tgt ON tgt.id = sw.target_user_id
+          WHERE sw.company_id = ? AND (sw.requester_id = ? OR sw.target_user_id = ?) AND sr.roster_date >= ?
+          ORDER BY sr.roster_date ASC, sw.id DESC`,
+      )
+      .all(companyId, req.user!.id, req.user!.id, dari);
+    res.json({ hariIni: jakartaDateIso(), jadwal, tukar, minHariTukar: batasTukarShift(companyId) });
   });
 
   app.post(
@@ -4881,8 +5062,87 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     sandiAwal: SANDI_AWAL_BAKU,
   });
 
+  // Pembaruan aplikasi dari VPS: bundel web otomatis + tombol Update APK.
+  registerPembaruan({ app, requireAuth, requireSuperAdmin: requireRole("super_admin"), logAudit });
+
   // Atensi resmi di chat (hanya Danru/Admin/Owner) + tanda "sudah dibaca".
   registerChatAttention({ app, db, requireAuth, requirePermission, resolveCompanyScope, broadcastToCompany });
+
+  /**
+   * Memastikan shift dengan kode tertentu ada di PT (dipakai Jadwal Berpola,
+   * Import Jadwal, dan Shift Standar Cakra). Shift yang sudah ada TIDAK diubah
+   * jamnya; shift baru dibuat lengkap (lintas tengah malam, aktif, versi jam)
+   * supaya langsung bisa dipakai absen.
+   */
+  function pastikanShiftPt(
+    companyId: number,
+    defs: Map<string, { name: string; start: string; end: string; hours: number }>,
+    actorName: string,
+  ): Map<string, number> {
+    const findShift = db.prepare(`SELECT id FROM shifts WHERE company_id = ? AND code = ?`);
+    const insertShift = db.prepare(
+      `INSERT INTO shifts (company_id, code, name, start_time, end_time, max_hours,
+                           crosses_midnight, is_active, created_at, updated_at, updated_by_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), datetime('now'), ?)`,
+    );
+    const insertShiftVersion = db.prepare(
+      `INSERT INTO shift_versions
+         (company_id, shift_id, effective_from, start_time, end_time, max_hours,
+          break_minutes, crosses_midnight, wage_multiplier, created_by_name)
+       VALUES (?, ?, '1970-01-01', ?, ?, ?, 0, ?, 1.0, ?)
+       ON CONFLICT(shift_id, effective_from) DO NOTHING`,
+    );
+    const shiftIds = new Map<string, number>();
+    for (const [code, def] of defs) {
+      const found = findShift.get(companyId, code) as { id: number } | undefined;
+      const lintasTengahMalam = melewatiTengahMalam(def.start, def.end) ? 1 : 0;
+      const shiftId = found
+        ? found.id
+        : Number(
+            insertShift.run(companyId, code, def.name, def.start, def.end, def.hours, lintasTengahMalam, actorName)
+              .lastInsertRowid,
+          );
+      // Versi jam dipastikan ada untuk shift baru MAUPUN shift lama yang
+      // belum punya (mis. dibuat sebelum Modul 2).
+      insertShiftVersion.run(companyId, shiftId, def.start, def.end, def.hours, lintasTengahMalam, actorName);
+      shiftIds.set(code, shiftId);
+    }
+    return shiftIds;
+  }
+
+  /**
+   * Shift standar sesuai keterangan jadwal Cakra (P, S, M, 12P, 12M).
+   * Dipakai mode absen MANUAL: karyawan memilih salah satu shift ini.
+   * Shift yang kodenya sudah ada tidak diubah; yang nonaktif diaktifkan lagi.
+   */
+  const SHIFT_STANDAR_CAKRA = new Map([
+    ["PREG", { name: "P · Pagi Reguler (08.00–16.00)", start: "08:00", end: "16:00", hours: 8 }],
+    ["SIANG", { name: "S · Sore (15.00–23.00)", start: "15:00", end: "23:00", hours: 8 }],
+    ["MALAM", { name: "M · Malam (23.00–07.00)", start: "23:00", end: "07:00", hours: 8 }],
+    ["P12", { name: "12P · Pagi 12 Jam (07.00–19.00)", start: "07:00", end: "19:00", hours: 12 }],
+    ["M12", { name: "12M · Malam 12 Jam (19.00–07.00)", start: "19:00", end: "07:00", hours: 12 }],
+  ]);
+  app.post(
+    "/api/shifts/standar",
+    requireAuth,
+    requirePermission("shifts.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = resolveCompanyScope(req);
+      const sebelum = new Set(
+        (db.prepare(`SELECT code FROM shifts WHERE company_id = ?`).all(companyId) as Array<{ code: string }>).map((r) => r.code),
+      );
+      const ids = db.transaction(() => {
+        const hasil = pastikanShiftPt(companyId, SHIFT_STANDAR_CAKRA, req.user!.full_name);
+        const aktifkan = db.prepare(`UPDATE shifts SET is_active = 1, updated_at = datetime('now') WHERE id = ? AND is_active = 0`);
+        for (const id of hasil.values()) aktifkan.run(id);
+        return hasil;
+      })();
+      const dibuat = Array.from(ids.keys()).filter((k) => !sebelum.has(k));
+      logAudit(companyId, req.user, "SHIFT_STANDAR_DIPASANG", "company", companyId,
+        `Shift standar Cakra dipasang; baru: ${dibuat.join(", ") || "-"}`);
+      res.status(201).json({ dibuat, sudahAda: Array.from(ids.keys()).filter((k) => sebelum.has(k)) });
+    },
+  );
 
   /**
    * Simpan jadwal berpola (mingguan/bulanan) sekaligus.
@@ -4966,22 +5226,6 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       }
 
       const summary = { created: 0, updated: 0, removed: 0, skipped: 0, locked: 0 };
-      const findShift = db.prepare(`SELECT id FROM shifts WHERE company_id = ? AND code = ?`);
-      // Modul 2: shift yang dibuat lewat jadwal berpola juga harus lengkap
-      // (ditandai lintas tengah malam, aktif, dan punya versi jam), kalau tidak
-      // absensi pada shift itu tidak menemukan jam yang berlaku.
-      const insertShift = db.prepare(
-        `INSERT INTO shifts (company_id, code, name, start_time, end_time, max_hours,
-                             crosses_midnight, is_active, created_at, updated_at, updated_by_name)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, datetime('now'), datetime('now'), ?)`,
-      );
-      const insertShiftVersion = db.prepare(
-        `INSERT INTO shift_versions
-           (company_id, shift_id, effective_from, start_time, end_time, max_hours,
-            break_minutes, crosses_midnight, wage_multiplier, created_by_name)
-         VALUES (?, ?, '1970-01-01', ?, ?, ?, 0, ?, 1.0, ?)
-         ON CONFLICT(shift_id, effective_from) DO NOTHING`,
-      );
       const findRoster = db.prepare(
         `SELECT id, shift_id, site_id FROM shift_rosters WHERE user_id = ? AND roster_date = ?`,
       );
@@ -4993,37 +5237,11 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       const deleteRoster = db.prepare(`DELETE FROM shift_rosters WHERE id = ?`);
 
       db.transaction(() => {
-        const shiftIds = new Map<string, number>();
-        for (const [code, def] of defs) {
-          const found = findShift.get(companyId, code) as { id: number } | undefined;
-          const lintasTengahMalam = melewatiTengahMalam(def.start, def.end) ? 1 : 0;
-          const shiftId = found
-            ? found.id
-            : Number(
-                insertShift.run(
-                  companyId,
-                  code,
-                  def.name,
-                  def.start,
-                  def.end,
-                  def.hours,
-                  lintasTengahMalam,
-                  req.user!.full_name,
-                ).lastInsertRowid,
-              );
-          // Versi jam dipastikan ada untuk shift baru MAUPUN shift lama yang
-          // belum punya (mis. dibuat sebelum Modul 2).
-          insertShiftVersion.run(
-            companyId,
-            shiftId,
-            def.start,
-            def.end,
-            def.hours,
-            lintasTengahMalam,
-            req.user!.full_name,
-          );
-          shiftIds.set(code, shiftId);
-        }
+        const shiftIds = pastikanShiftPt(companyId, defs, req.user!.full_name);
+        // Shift yang dijadwalkan harus aktif; kalau tidak, petugas tidak bisa
+        // memilihnya saat absen walau sudah ada di jadwal.
+        const aktifkanShift = db.prepare(`UPDATE shifts SET is_active = 1, updated_at = datetime('now') WHERE id = ? AND is_active = 0`);
+        for (const id of shiftIds.values()) aktifkanShift.run(id);
         for (const entry of entries) {
           const userId = Number(entry.userId);
           const date = String(entry.date);
@@ -5082,15 +5300,82 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     (req: AuthenticatedRequest, res) => {
       const companyId = resolveCompanyScope(req);
     const { targetUserId, rosterId, reason } = req.body || {};
-    if (!targetUserId || !rosterId || !reason) {
+    if (!targetUserId || !rosterId || !String(reason || "").trim()) {
       return res.status(400).json({ error: "Lengkapi target petugas, jadwal, dan alasan." });
     }
+    const roster = db
+      .prepare(
+        `SELECT sr.id, sr.user_id, sr.roster_date, sh.code, sh.name, sh.start_time, sh.end_time
+           FROM shift_rosters sr JOIN shifts sh ON sh.id = sr.shift_id
+          WHERE sr.id = ? AND sr.company_id = ?`,
+      )
+      .get(Number(rosterId), companyId) as
+      | { id: number; user_id: number; roster_date: string; code: string; name: string; start_time: string; end_time: string }
+      | undefined;
+    if (!roster) return res.status(404).json({ error: "Jadwal tidak ditemukan." });
+    // Petugas hanya boleh menukar jadwalnya sendiri; pengelola shift boleh
+    // mengajukan atas nama petugas.
+    const bolehKelola = Boolean(getEffectivePermissions(permissionCompanyId(req), req.user!.role)["shifts.manage"]);
+    if (roster.user_id !== req.user!.id && !bolehKelola) {
+      return res.status(403).json({ error: "Anda hanya dapat mengajukan tukar untuk jadwal Anda sendiri." });
+    }
+    // Aturan H-1: diajukan paling lambat n hari sebelum tanggal jadwal.
+    const minHari = batasTukarShift(companyId);
+    const batasTanggal = jakartaDateIso(minHari);
+    if (roster.roster_date < batasTanggal) {
+      return res.status(422).json({
+        error:
+          minHari > 0
+            ? `Tukar shift wajib diajukan paling lambat H-${minHari} (jadwal ${roster.roster_date}; paling cepat untuk tanggal ${batasTanggal}).`
+            : "Jadwal yang sudah lewat tidak bisa ditukar.",
+        code: "TUKAR_TERLAMBAT",
+      });
+    }
+    const target = db
+      .prepare(
+        `SELECT id, full_name FROM users WHERE id = ? AND company_id = ? AND approval_status = 'approved'`,
+      )
+      .get(Number(targetUserId), companyId) as { id: number; full_name: string } | undefined;
+    if (!target) return res.status(400).json({ error: "Petugas pengganti tidak ditemukan di PT ini." });
+    if (target.id === roster.user_id) {
+      return res.status(400).json({ error: "Petugas pengganti tidak boleh sama dengan pemilik jadwal." });
+    }
+    const sudahAda = db
+      .prepare(`SELECT 1 FROM shift_swaps WHERE roster_id = ? AND status = 'pending' LIMIT 1`)
+      .get(roster.id);
+    if (sudahAda) {
+      return res.status(409).json({ error: "Jadwal ini sudah punya pengajuan tukar yang menunggu persetujuan." });
+    }
+    const jadwalTarget = db
+      .prepare(
+        `SELECT sh.code, sh.name, sh.start_time, sh.end_time FROM shift_rosters sr JOIN shifts sh ON sh.id = sr.shift_id
+          WHERE sr.user_id = ? AND sr.roster_date = ? AND sr.company_id = ?`,
+      )
+      .get(target.id, roster.roster_date, companyId) as
+      | { code: string; name: string; start_time: string; end_time: string }
+      | undefined;
     const result = db
       .prepare(
-        `INSERT INTO shift_swaps (company_id, requester_id, target_user_id, roster_id, reason)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO shift_swaps (company_id, requester_id, target_user_id, roster_id, reason, requester_shift, target_shift)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(companyId, req.user!.id, Number(targetUserId), Number(rosterId), String(reason));
+      .run(
+        companyId,
+        roster.user_id,
+        target.id,
+        roster.id,
+        String(reason).trim(),
+        labelShiftRoster(roster),
+        labelShiftRoster(jadwalTarget),
+      );
+    logAudit(
+      companyId,
+      req.user,
+      "SHIFT_SWAP_REQUESTED",
+      "shift_swap",
+      Number(result.lastInsertRowid),
+      `Tukar shift ${roster.roster_date}: ${labelShiftRoster(roster)} ⇄ ${target.full_name} ${labelShiftRoster(jadwalTarget)}`,
+    );
     broadcastToCompany(companyId, "approval:new", {
       type: "tukar_shift",
       id: result.lastInsertRowid,
@@ -5111,13 +5396,24 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       const swap = db
         .prepare(`SELECT * FROM shift_swaps WHERE id = ? AND company_id = ?`)
         .get(Number(req.params.id), companyId) as
-        | { id: number; target_user_id: number; roster_id: number }
+        | { id: number; target_user_id: number; roster_id: number; status: string }
         | undefined;
       if (!swap) return res.status(404).json({ error: "Pengajuan tukar shift tidak ditemukan." });
+      if (swap.status !== "pending") {
+        return res.status(409).json({ error: "Pengajuan ini sudah diproses sebelumnya." });
+      }
+      if (status === "approved") {
+        const tgl = db.prepare(`SELECT roster_date FROM shift_rosters WHERE id = ?`).get(swap.roster_id) as
+          | { roster_date: string }
+          | undefined;
+        if (tgl && tgl.roster_date < jakartaDateIso()) {
+          return res.status(422).json({ error: "Tanggal jadwal sudah lewat; pengajuan tidak bisa disetujui lagi." });
+        }
+      }
 
       db.transaction(() => {
         db.prepare(
-          `UPDATE shift_swaps SET status = ?, approved_by_name = ? WHERE id = ?`,
+          `UPDATE shift_swaps SET status = ?, approved_by_name = ?, decided_at = datetime('now') WHERE id = ?`,
         ).run(status, req.user!.full_name, swap.id);
         if (status === "approved") {
           /*

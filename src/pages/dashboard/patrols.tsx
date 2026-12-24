@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
-import { ArrowLeft, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, SwitchCamera, Wifi, WifiOff } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, Loader2, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, SwitchCamera, Wifi, WifiOff, XCircle } from "lucide-react";
+import "@/patroli-langkah.css";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { saveAndShareFile } from "@/lib/file-export";
 import { currentRound, hhmm, nextRound, roundTitle, useMyPatrolRounds } from "@/lib/patrol-rounds";
@@ -20,7 +21,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
-import { apiFetch } from "@/lib/api";
+import { apakahGalatJaringan, apiFetch } from "@/lib/api";
+import {
+  apakahFotoLokal,
+  bacaCache,
+  simpanCache,
+  simpanFotoLokal,
+  sinkronkanAntrean,
+  tambahPatroliTertunda,
+  useAntreanOffline,
+  type PatroliTertunda,
+} from "@/lib/antrean-offline";
 import { kompresFoto, namaFotoJpg } from "@/lib/kompres-foto";
 import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
@@ -71,7 +82,6 @@ interface PatrolResponse {
 }
 
   // Penyimpanan lokal antrean scan offline (bertahan setelah restart APK).
-  const OFFLINE_QUEUE_KEY = "lp-patrol-offline-queue";
 
 /**
  * Modul 8 — pemindai barcode banyak format.
@@ -130,6 +140,31 @@ async function buatPendeteksi(format: string[]): Promise<{
   };
 }
 
+/** Jumlah foto kondisi per laporan patroli (1 barcode, 1 caption, 3 foto). */
+const JUMLAH_FOTO_PATROLI = 3;
+const fotoKosong = (): (string | null)[] => Array.from({ length: JUMLAH_FOTO_PATROLI }, () => null);
+
+/** Getar singkat sebagai tanda hasil scan (diabaikan bila HP tidak mendukung). */
+function getar(pola: number | number[]) {
+  try {
+    navigator.vibrate?.(pola);
+  } catch {
+    /* abaikan */
+  }
+}
+
+type CpConfigData = {
+  kameraDefault: "belakang" | "depan";
+  izinkanGantiKamera: boolean;
+  formatBarcode: string[];
+  radiusMeter: number;
+  jedaScanUlangDetik: number;
+  wajibSelfie: boolean;
+  wajibFotoArea: boolean;
+  wajibCatatan: boolean;
+  izinkanOffline: boolean;
+};
+
 export default function PatrolsPage() {
   const navigate = useNavigate();
   const { t } = useBahasa();
@@ -148,21 +183,12 @@ export default function PatrolsPage() {
   const [cpLocationLoading, setCpLocationLoading] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
-  const [offlineQueue, setOfflineQueue] = useState<
-    Array<{
-      checkpointId: number;
-      checkpointName: string;
-      idempotencyKey: string;
-      notes: string;
-      scannedAt: string;
-      lat: number;
-      lng: number;
-      accuracyM: number | null;
-      qrPayload: string;
-      photoUrl?: string | null;
-      offline?: boolean;
-    }>
-  >([]);
+  // Antrean scan offline kini global (lib/antrean-offline): dimuat dari HP
+  // saat dibuka dan dikirim otomatis dari layout, juga di luar halaman ini.
+  const antreanOffline = useAntreanOffline();
+  const offlineQueue: PatroliTertunda[] = antreanOffline.patroli.filter(
+    (p) => !p.userId || p.userId === user?.id,
+  );
 
   // Mode offline patrol: saat aktif (atau perangkat offline), hasil scan
   // disimpan ke antrean lokal lalu tersinkron ke server saat online kembali.
@@ -187,7 +213,21 @@ export default function PatrolsPage() {
   // APK-only report state
   const [reportStatus, setReportStatus] = useState<"safe" | "attention" | "incident">("safe");
   const [reportNotes, setReportNotes] = useState("");
-  const [reportPhoto, setReportPhoto] = useState<string | null>(null);
+  // Laporan patroli: 3 foto kondisi per scan (slot tetap, null = belum diambil).
+  const [reportPhotos, setReportPhotos] = useState<(string | null)[]>(fotoKosong);
+  // Pratinjau foto yang tersimpan di HP (belum terunggah karena offline).
+  const [pratinjauLokal, setPratinjauLokal] = useState<Record<string, string>>({});
+  const fotoSlotRef = useRef(0);
+  const [uploadSlot, setUploadSlot] = useState<number | null>(null);
+  /*
+    Alur APK: (1) scan barcode layar penuh → (2) status kondisi + 1 caption
+    → (3) 3 foto kondisi → kirim → layar "terkirim" → scan pos berikutnya.
+    Kamera scan hanya menyala di tahap "scan", supaya kamera sistem untuk
+    foto tidak bentrok dengan stream yang masih dipegang WebView.
+  */
+  const [tahap, setTahap] = useState<"scan" | "form" | "terkirim">("scan");
+  const [hasilScan, setHasilScan] = useState<"cari" | "cocok" | "tolak">("cari");
+  const [cobaKamera, setCobaKamera] = useState(0);
   const [photoUploading, setPhotoUploading] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [detectedCp, setDetectedCp] = useState<{ id: number; code: string; name: string } | null>(null);
@@ -247,20 +287,24 @@ export default function PatrolsPage() {
     Nilai di sini TIDAK boleh dihitung ulang di aplikasi — radius, jeda, dan
     kewajiban foto tetap ditegakkan server saat scan dikirim.
   */
-  const { data: cpConfig } = useQuery<{
-    kameraDefault: "belakang" | "depan";
-    izinkanGantiKamera: boolean;
-    formatBarcode: string[];
-    radiusMeter: number;
-    jedaScanUlangDetik: number;
-    wajibSelfie: boolean;
-    wajibFotoArea: boolean;
-    wajibCatatan: boolean;
-    izinkanOffline: boolean;
-  }>({
+  const { data: cpConfig } = useQuery<CpConfigData>({
     queryKey: ["checkpoints-config", selectedSiteId ?? user?.site_id ?? null],
-    queryFn: () =>
-      apiFetch("/api/checkpoints/config" + (selectedSiteId ? `?siteId=${selectedSiteId}` : "")),
+    queryFn: () => {
+      const kunciCache = `cp-config:${selectedSiteId ?? user?.site_id ?? 0}`;
+      return apiFetch<CpConfigData>(
+        "/api/checkpoints/config" + (selectedSiteId ? `?siteId=${selectedSiteId}` : ""),
+      ).then(
+        (hasil) => {
+          simpanCache(kunciCache, hasil);
+          return hasil;
+        },
+        (error) => {
+          const cache = apakahGalatJaringan(error) ? bacaCache<CpConfigData>(kunciCache) : null;
+          if (cache?.nilai) return cache.nilai;
+          throw error;
+        },
+      );
+    },
     enabled: Boolean(user),
     staleTime: 60_000,
   });
@@ -328,7 +372,23 @@ export default function PatrolsPage() {
       const params = new URLSearchParams();
       if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
       if (selectedSiteId) params.set("siteId", String(selectedSiteId));
-      return apiFetch<PatrolResponse>(`/api/patrols?${params.toString()}`);
+      /*
+        Daftar checkpoint disimpan di HP agar barcode tetap bisa dicocokkan
+        saat offline (termasuk setelah aplikasi ditutup lalu dibuka tanpa
+        sinyal). Server tetap memeriksa ulang QR saat laporan terkirim.
+      */
+      const kunciCache = `patrols:${selectedCompanyId ?? 0}:${selectedSiteId ?? 0}`;
+      return apiFetch<PatrolResponse>(`/api/patrols?${params.toString()}`).then(
+        (hasil) => {
+          simpanCache(kunciCache, { checkpoints: hasil.checkpoints, logs: [] });
+          return hasil;
+        },
+        (error) => {
+          const cache = apakahGalatJaringan(error) ? bacaCache<PatrolResponse>(kunciCache) : null;
+          if (cache?.nilai) return cache.nilai;
+          throw error;
+        },
+      );
     },
   });
 
@@ -379,36 +439,28 @@ export default function PatrolsPage() {
   });
 
   const syncOfflineMutation = useMutation({
-    mutationFn: (logs: typeof offlineQueue) =>
-      apiFetch("/api/patrols/sync", {
-        method: "POST",
-        body: JSON.stringify({ logs }),
-      }),
-    onSuccess: () => {
-      setOfflineQueue([]);
-      qc.invalidateQueries({ queryKey: ["patrols"] });
+    mutationFn: async () => {
+      const hasil = await sinkronkanAntrean(user?.id);
+      if (hasil?.offline) throw new Error(t("patroli.sinkronMasihOffline"));
+      return hasil;
     },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["patrols"] });
+      qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
+    },
+    onError: (error) =>
+      setLocationError(error instanceof Error ? error.message : t("patroli.gagalKirimLaporan")),
   });
 
-  // Simpan antrean offline ke penyimpanan lokal supaya scan saat offline
-  // (atau mode offline) bertahan setelah restart aplikasi.
+  // Saat kembali online di halaman ini, antrean langsung dikirim (layout
+  // juga mengirim berkala, ini hanya mempercepat).
   useEffect(() => {
-    try {
-      window.localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(offlineQueue));
-    } catch {
-      // abaikan bila storage lokal tidak tersedia
-    }
-  }, [offlineQueue]);
-
-  // Offline-first: bila tidak sedang offline, antrean scan lokal
-  // (jika ada) dikirim otomatis ke server.
-  useEffect(() => {
-    if (patrolOffline) return;
-    if (offlineQueue.length === 0) return;
-    if (syncOfflineMutation.isPending) return;
-    void syncOfflineMutation.mutate(offlineQueue);
+    if (patrolOffline || offlineQueue.length === 0) return;
+    void sinkronkanAntrean(user?.id).then(() => {
+      qc.invalidateQueries({ queryKey: ["patrols"] });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [patrolOffline, offlineQueue.length, isOnlineNow]);
+  }, [patrolOffline, isOnlineNow]);
 
   const canCreateBarcode = Boolean(user && can("patrols.manage"));
   const myRoundsQuery = useMyPatrolRounds();
@@ -433,7 +485,7 @@ export default function PatrolsPage() {
 
   // QR live scanning for APK
   useEffect(() => {
-    if (!IS_ANDROID_BUILD || barcodeMode) return;
+    if (!IS_ANDROID_BUILD || barcodeMode || tahap !== "scan") return;
     let raf = 0;
     let stopped = false;
     const cps = () => (data?.checkpoints || []);
@@ -542,11 +594,15 @@ export default function PatrolsPage() {
                     return cp.code === raw || cp.qr_secret === raw;
                   });
                   if (match) {
+                    // Pindai berhenti di sini; kamera dimatikan saat pindah ke form.
+                    stopped = true;
                     lastRejectedQrRef.current = null;
                     setDetectedCp({ id: match.id, code: match.code, name: match.name });
                     setDetectedQrPayload(raw);
                     setQrWarning(null);
                     setLocationError(null);
+                    setHasilScan("cocok");
+                    getar(90);
                   } else if (lastRejectedQrRef.current !== raw) {
                     // Tampilkan peringatan sekali per payload agar frame kamera
                     // yang berulang tidak membanjiri layar.
@@ -554,6 +610,8 @@ export default function PatrolsPage() {
                     setQrWarning(
                       t("patroli.kodeTidakDikenali"),
                     );
+                    setHasilScan("tolak");
+                    getar([70, 60, 70]);
                   }
                 })
                 .finally(() => {
@@ -599,7 +657,35 @@ export default function PatrolsPage() {
       setKameraSiap(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [IS_ANDROID_BUILD, barcodeMode, data?.checkpoints, kamera, formatAktif]);
+  }, [IS_ANDROID_BUILD, barcodeMode, data?.checkpoints, kamera, formatAktif, tahap, cobaKamera]);
+
+  // Barcode cocok → tampilkan tanda hijau sebentar, lalu lanjut ke form.
+  useEffect(() => {
+    if (hasilScan !== "cocok" || tahap !== "scan") return;
+    const id = window.setTimeout(() => setTahap("form"), 1100);
+    return () => window.clearTimeout(id);
+  }, [hasilScan, tahap]);
+
+  // Barcode ditolak → tanda merah 2 detik, lalu kembali mencari.
+  useEffect(() => {
+    if (hasilScan !== "tolak") return;
+    const id = window.setTimeout(() => {
+      setHasilScan("cari");
+      setQrWarning(null);
+      lastRejectedQrRef.current = null;
+    }, 2200);
+    return () => window.clearTimeout(id);
+  }, [hasilScan]);
+
+  const mulaiScanBaru = () => {
+    setDetectedCp(null);
+    setDetectedQrPayload(null);
+    setQrWarning(null);
+    lastRejectedQrRef.current = null;
+    setHasilScan("cari");
+    setLocationError(null);
+    setTahap("scan");
+  };
 
   const patrolStatusLabel = (status: string) =>
     status === "on_time"
@@ -906,32 +992,76 @@ export default function PatrolsPage() {
     const completedCount = Math.min(doneIds.size, totalCount || doneIds.size);
     const roundDoneIds = doneIds;
 
+    const fotoWajib = cpConfig?.wajibFotoArea ?? true;
+    const fotoTerisi = reportPhotos.filter((u): u is string => Boolean(u));
+    const fotoCukup = fotoWajib ? fotoTerisi.length >= JUMLAH_FOTO_PATROLI : true;
+
+    const bukaKameraFoto = (slot: number) => {
+      fotoSlotRef.current = slot;
+      photoInputRef.current?.click();
+    };
+
     const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
+      const slot = fotoSlotRef.current;
       if (!file) return;
       setPhotoUploading(true);
+      setUploadSlot(slot);
+      const pasang = (url: string) => {
+        setReportPhotos((prev) => prev.map((lama, i) => (i === slot ? url : lama)));
+        setLocationError(null);
+      };
+      /*
+        Offline: foto disimpan di HP (IndexedDB) lalu diunggah otomatis saat
+        laporan disinkronkan. Pratinjau memakai object URL lokal.
+      */
+      const simpanLokal = async (blob: Blob) => {
+        const ref = await simpanFotoLokal(blob);
+        setPratinjauLokal((prev) => ({ ...prev, [ref]: URL.createObjectURL(blob) }));
+        pasang(ref);
+      };
+      let terkompres: Blob | null = null;
       try {
-        const formData = new FormData();
         // Foto kamera dikompres dulu: foto mentah 3–8 MB ditolak server (> 5 MB)
         // atau melewati batas waktu, dan tampil sebagai "Tidak dapat menjangkau server".
-        formData.append("photos", await kompresFoto(file), namaFotoJpg(file, "foto-patroli.jpg"));
+        terkompres = await kompresFoto(file);
+        if (patrolOffline) {
+          await simpanLokal(terkompres);
+          return;
+        }
+        const formData = new FormData();
+        formData.append("photos", terkompres, namaFotoJpg(file, `foto-patroli-${slot + 1}.jpg`));
         const result = await apiFetch<{ urls: string[] }>("/api/uploads", {
           method: "POST",
           body: formData,
         });
-        if (result.urls?.length) setReportPhoto(result.urls[0]);
+        const url = result.urls?.[0];
+        if (url) pasang(url);
       } catch (error) {
+        if (terkompres && apakahGalatJaringan(error) && cpConfig?.izinkanOffline !== false) {
+          try {
+            await simpanLokal(terkompres);
+            return;
+          } catch {
+            /* lanjut ke pesan galat di bawah */
+          }
+        }
         setLocationError(error instanceof Error ? error.message : t("patroli.gagalUnggahFoto"));
       } finally {
         setPhotoUploading(false);
+        setUploadSlot(null);
         event.target.value = "";
       }
     };
+
+    const hapusFoto = (slot: number) =>
+      setReportPhotos((prev) => prev.map((lama, i) => (i === slot ? null : lama)));
 
     const handleSubmit = async () => {
       const cp = detectedCp;
       if (!cp || !detectedQrPayload) {
         setLocationError(t("patroli.wajibScanQr"));
+        setTahap("scan");
         return;
       }
       /*
@@ -939,8 +1069,8 @@ export default function PatrolsPage() {
         sini hanya agar petugas tahu lebih awal; yang menentukan tetap server
         (aplikasi versi lama tidak boleh bisa melewatinya).
       */
-      if ((cpConfig?.wajibFotoArea ?? true) && !reportPhoto) {
-        setLocationError(t("patroli.wajibFoto"));
+      if (!fotoCukup) {
+        setLocationError(t("patroli.wajibTigaFoto"));
         return;
       }
       if (cpConfig?.wajibCatatan && !reportNotes.trim()) {
@@ -951,70 +1081,86 @@ export default function PatrolsPage() {
         setLocationError(t("patroli.offlineDimatikan"));
         return;
       }
+      const notes =
+        reportStatus === "safe"
+          ? `Aman. ${reportNotes}`.trim()
+          : reportStatus === "attention"
+            ? `Perhatian. ${reportNotes}`.trim()
+            : `Insiden. ${reportNotes}`.trim();
+      const selesai = (pesan: string) => {
+        setDetectedCp(null);
+        setDetectedQrPayload(null);
+        setReportNotes("");
+        setReportStatus("safe");
+        setReportPhotos(fotoKosong());
+        setJustSubmittedIds((prev) => [...prev, cp.id]);
+        setSubmitSuccess(pesan);
+        setTahap("terkirim");
+        qc.invalidateQueries({ queryKey: ["patrols"] });
+        qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
+      };
       setSubmitting(true);
       setLocationError(null);
       setSubmitSuccess(null);
       try {
-        if (patrolOffline) {
-          const location = await getCurrentDeviceLocation();
-          const key = `offline-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-          const notes =
-            reportStatus === "safe"
-              ? `Aman. ${reportNotes}`.trim()
-              : reportStatus === "attention"
-                ? `Perhatian. ${reportNotes}`.trim()
-                : `Insiden. ${reportNotes}`.trim();
-          setOfflineQueue((prev) => [
-            ...prev,
-            {
-              checkpointId: cp.id,
-              checkpointName: cp.name,
-              idempotencyKey: key,
-              notes,
-              scannedAt: new Date().toISOString().replace("T", " ").slice(0, 19),
-              lat: location.lat,
-              lng: location.lng,
-              accuracyM: location.accuracyM,
-              qrPayload: detectedQrPayload,
-              photoUrl: reportPhoto,
-              // Penanda jujur bahwa scan ini dibuat saat offline. Server
-              // memakainya untuk menolak bila admin mematikan scan offline.
-              offline: true,
-            },
-          ]);
-          setDetectedCp(null);
-          setDetectedQrPayload(null);
-          setReportNotes("");
-          setReportPhoto(null);
-          setJustSubmittedIds((prev) => [...prev, cp.id]);
-          setSubmitSuccess(t("patroli.tersimpanOffline", { kode: cp.code, nama: cp.name }));
-          qc.invalidateQueries({ queryKey: ["patrols"] });
-          qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
+        const location = await getCurrentDeviceLocation();
+        const scannedAt = new Date().toISOString().replace("T", " ").slice(0, 19);
+        const simpanKeAntrean = (key: string) => {
+          tambahPatroliTertunda({
+            userId: user?.id,
+            checkpointId: cp.id,
+            checkpointName: cp.name,
+            idempotencyKey: key,
+            notes,
+            scannedAt,
+            lat: location.lat,
+            lng: location.lng,
+            accuracyM: location.accuracyM,
+            qrPayload: detectedQrPayload,
+            photoUrl: fotoTerisi[0] ?? null,
+            photoUrls: fotoTerisi,
+            // Penanda jujur bahwa scan ini dibuat saat offline. Server
+            // memakainya untuk menolak bila admin mematikan scan offline.
+            offline: true,
+          });
+          selesai(t("patroli.tersimpanOffline", { kode: cp.code, nama: cp.name }));
+        };
+        // Offline, atau ada foto yang masih tersimpan di HP → masuk antrean.
+        if (patrolOffline || fotoTerisi.some(apakahFotoLokal)) {
+          simpanKeAntrean(`offline-${Date.now()}-${Math.floor(Math.random() * 1000)}`);
+          if (!patrolOffline) void sinkronkanAntrean(user?.id);
           return;
         }
-        const location = await getCurrentDeviceLocation();
         const key = `patrol-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        const response = await apiFetch<{
+        let response: {
           results?: Array<{ status?: string; inserted?: boolean; tungguDetik?: number }>;
-        }>("/api/patrols/sync", {
+        };
+        try {
+          response = await apiFetch<typeof response>("/api/patrols/sync", {
           method: "POST",
           body: JSON.stringify({
             checkpointId: cp.id,
             idempotencyKey: key,
             qrPayload: detectedQrPayload,
-            notes:
-              reportStatus === "safe"
-                ? `Aman. ${reportNotes}`.trim()
-                : reportStatus === "attention"
-                  ? `Perhatian. ${reportNotes}`.trim()
-                  : `Insiden. ${reportNotes}`.trim(),
-            scannedAt: new Date().toISOString().replace("T", " ").slice(0, 19),
+            notes,
+            scannedAt,
             lat: location.lat,
             lng: location.lng,
             accuracyM: location.accuracyM,
-            photoUrl: reportPhoto,
+            // photoUrl tetap dikirim untuk server versi lama.
+            photoUrl: fotoTerisi[0] ?? null,
+            photoUrls: fotoTerisi,
           }),
-        });
+          });
+        } catch (error) {
+          // Sinyal putus saat mengirim: laporan tidak hilang, masuk antrean
+          // dengan kunci yang sama (server menolak ganda lewat idempotency).
+          if (apakahGalatJaringan(error) && cpConfig?.izinkanOffline !== false) {
+            simpanKeAntrean(key);
+            return;
+          }
+          throw error;
+        }
         /*
           Pesan penolakan dari server diterjemahkan ke bahasa yang bisa
           ditindaklanjuti petugas. Daftar ini harus mengikuti status yang
@@ -1046,18 +1192,11 @@ export default function PatrolsPage() {
           );
         }
         const savedStatus = response.results?.[0]?.status;
-        setDetectedCp(null);
-        setDetectedQrPayload(null);
-        setReportNotes("");
-        setReportPhoto(null);
-        setJustSubmittedIds((prev) => [...prev, cp.id]);
-        setSubmitSuccess(
+        selesai(
           savedStatus === "out_of_radius"
             ? t("patroli.tersimpanLuarRadius", { kode: cp.code, nama: cp.name })
             : t("patroli.tersimpan", { kode: cp.code, nama: cp.name }),
         );
-        qc.invalidateQueries({ queryKey: ["patrols"] });
-        qc.invalidateQueries({ queryKey: ["patrol-rounds-mine"] });
       } catch (error) {
         setLocationError(error instanceof Error ? error.message : t("patroli.gagalKirimLaporan"));
       } finally {
@@ -1065,6 +1204,159 @@ export default function PatrolsPage() {
       }
     };
 
+    const progresBadge = (
+      <span className="lp-patrol-progress-badge">
+        {t("patroli.posSelesai", { selesai: completedCount, total: totalCount })}
+      </span>
+    );
+
+    const infoKamera = galatKamera
+      ? galatKamera
+      : kameraSiap
+        ? `${kamera === "depan" ? t("patroli.kameraDepanAktif") : t("patroli.kameraBelakangAktif")}${
+            bolehGantiKamera ? "" : t("patroli.gantiKameraDimatikan")
+          }${
+            // Kejujuran soal kemampuan perangkat: bila admin menyalakan
+            // barcode 1D tetapi HP ini tidak mendukungnya, katakan apa adanya.
+            formatAktif.length > 1 && !satuDimensiDidukung ? t("patroli.hanyaQr") : ""
+          }`
+        : t("patroli.menyiapkanKamera");
+
+    const langkah = (aktif: 1 | 2 | 3) => (
+      <ol className="lp-plangkah" aria-label={t("patroli.langkahLabel")}>
+        {[t("patroli.langkahScan"), t("patroli.langkahKondisi"), t("patroli.langkahFoto")].map((nama, i) => (
+          <li key={nama} className={i + 1 < aktif ? "is-done" : i + 1 === aktif ? "is-active" : ""}>
+            <b>{i + 1 < aktif ? "✓" : i + 1}</b>
+            <span>{nama}</span>
+          </li>
+        ))}
+      </ol>
+    );
+
+    /* ---------------- Langkah 1: scan barcode layar penuh ---------------- */
+    if (tahap === "scan") {
+      return (
+        <div className={`lp-pscan is-${galatKamera && hasilScan === "cari" ? "galat" : hasilScan}`}>
+          {/*
+            Kamera depan DICERMINKAN (is-depan) supaya gerakan tangan petugas
+            terasa benar. Pemindai membaca video asli, jadi QR tetap terbaca.
+          */}
+          <video
+            ref={qrVideoRef}
+            className={`lp-pscan-video ${kamera === "depan" ? "is-depan" : ""}`}
+            autoPlay
+            muted
+            playsInline
+          />
+          <canvas ref={qrCanvasRef} style={{ display: "none" }} />
+
+          <header className="lp-pscan-top">
+            <button
+              type="button"
+              className="lp-pscan-back"
+              aria-label={t("patroli.kembali")}
+              onClick={() => navigate(MENU_HOME_PATH)}
+            >
+              <ArrowLeft aria-hidden="true" />
+            </button>
+            <div className="lp-pscan-title">
+              <strong>{t("patroli.langkahScanJudul")}</strong>
+              <small>{t("patroli.langkahKe", { n: 1 })}</small>
+            </div>
+            {progresBadge}
+          </header>
+
+          {activeRound ? (
+            <p className="lp-pscan-round">
+              {roundTitle(activeRound)} · {t("patroli.selesaiSebelumJam", { jam: hhmm(activeRound.windowEnd) })}
+            </p>
+          ) : null}
+          {patrolOffline || offlineQueue.length ? (
+            <p className="lp-pscan-round is-offline">
+              <WifiOff aria-hidden="true" />
+              {patrolOffline ? t("patroli.modeOfflineOn") : null}
+              {patrolOffline && offlineQueue.length ? " · " : null}
+              {offlineQueue.length ? t("patroli.menungguKirim", { jumlah: offlineQueue.length }) : null}
+            </p>
+          ) : null}
+
+          <div className="lp-pscan-frame" aria-hidden="true">
+            <span className="lp-patrol-corner tl" />
+            <span className="lp-patrol-corner tr" />
+            <span className="lp-patrol-corner bl" />
+            <span className="lp-patrol-corner br" />
+            {hasilScan === "cari" && !galatKamera ? <span className="lp-pscan-laser" /> : null}
+            {hasilScan === "cocok" ? (
+              <span className="lp-pscan-ikon is-ok"><CheckCircle2 /></span>
+            ) : hasilScan === "tolak" ? (
+              <span className="lp-pscan-ikon is-bad"><XCircle /></span>
+            ) : null}
+          </div>
+
+          <div className="lp-pscan-panel" role="status" aria-live="polite">
+            {hasilScan === "cocok" && detectedCp ? (
+              <>
+                <strong>{t("patroli.scanBerhasil")}</strong>
+                <span>{detectedCp.code} · {detectedCp.name}</span>
+                <button type="button" className="lp-pscan-aksi" onClick={() => setTahap("form")}>
+                  {t("patroli.lanjutLaporan")}
+                </button>
+              </>
+            ) : hasilScan === "tolak" ? (
+              <>
+                <strong>{t("patroli.scanGagal")}</strong>
+                <span>{qrWarning || t("patroli.kodeTidakDikenali")}</span>
+              </>
+            ) : galatKamera ? (
+              <>
+                <strong>{t("patroli.kameraBermasalah")}</strong>
+                <span>{galatKamera}</span>
+                <button type="button" className="lp-pscan-aksi" onClick={() => setCobaKamera((n) => n + 1)}>
+                  <RefreshCw aria-hidden="true" /> {t("patroli.cobaLagi")}
+                </button>
+              </>
+            ) : (
+              <>
+                <strong>{t("patroli.arahkanKamera")}</strong>
+                <span>{infoKamera}</span>
+              </>
+            )}
+            {locationError ? <span className="lp-pscan-galat" role="alert">{locationError}</span> : null}
+            {bolehGantiKamera && (adaDuaKamera || kamera === "depan") && hasilScan !== "cocok" ? (
+              <button
+                type="button"
+                className="lp-pscan-kamera"
+                onClick={gantiKamera}
+                aria-label={kamera === "belakang" ? t("patroli.gantiKameraDepan") : t("patroli.gantiKameraBelakang")}
+              >
+                <SwitchCamera aria-hidden="true" />
+                <span>{kamera === "belakang" ? t("patroli.kameraDepan") : t("patroli.kameraBelakang")}</span>
+              </button>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+
+    /* ---------------- Selesai: laporan terkirim ---------------- */
+    if (tahap === "terkirim") {
+      return (
+        <div className="lp-patrol-shell lp-pdone">
+          <span className="lp-pdone-ikon" aria-hidden="true"><CheckCircle2 /></span>
+          <h1>{t("patroli.laporanTerkirim")}</h1>
+          {submitSuccess ? <p role="status">{submitSuccess}</p> : null}
+          <p className="lp-pdone-progres">{t("patroli.progres", { selesai: completedCount, total: totalCount })}</p>
+          <button type="button" className="lp-patrol-submit" onClick={mulaiScanBaru}>
+            <QrCode aria-hidden="true" /> {t("patroli.scanPosBerikutnya")}
+          </button>
+          <button type="button" className="lp-pdone-beranda" onClick={() => navigate(MENU_HOME_PATH)}>
+            {t("patroli.keBeranda")}
+          </button>
+        </div>
+      );
+    }
+
+    /* ---------------- Langkah 2 & 3: kondisi, caption, 3 foto, kirim ---------------- */
     return (
       <div className="lp-patrol-shell">
         <header className="lp-patrol-topbar">
@@ -1072,124 +1364,27 @@ export default function PatrolsPage() {
             type="button"
             className="lp-patrol-back"
             aria-label={t("patroli.kembali")}
-            onClick={() => navigate(MENU_HOME_PATH)}
+            onClick={mulaiScanBaru}
           >
             <ArrowLeft aria-hidden="true" />
           </button>
           <h1 className="lp-patrol-title">{t("patroli.buatLaporan")}</h1>
-          <span className="lp-patrol-progress-badge">
-            {t("patroli.posSelesai", { selesai: completedCount, total: totalCount })}
-          </span>
+          {progresBadge}
         </header>
 
-        {activeRound ? (
-          <section className={`lp-patrol-round ${activeRound.kind === "command" ? "is-command" : ""}`} aria-label={t("patroli.rondeAktif")}>
-            <div className="lp-patrol-round-head">
-              <strong>{roundTitle(activeRound)}</strong>
-              <span>{t("patroli.selesaiSebelumJam", { jam: hhmm(activeRound.windowEnd) })}</span>
+        {langkah(fotoTerisi.length > 0 ? 3 : 2)}
+
+        {detectedCp ? (
+          <section className="lp-pform-cp">
+            <CheckCircle2 aria-hidden="true" />
+            <div>
+              <small>{t("patroli.posTerverifikasi")}</small>
+              <strong>{detectedCp.code} · {detectedCp.name}</strong>
             </div>
-            {activeRound.note ? <p className="lp-patrol-round-note">{activeRound.note}</p> : null}
-            <ol className="lp-patrol-round-steps">
-              {activeRound.checkpoints.map((c) => (
-                <li key={c.id} className={roundDoneIds.has(c.id) ? "is-done" : ""}>
-                  <b>{roundDoneIds.has(c.id) ? "✓" : c.code}</b>
-                  <span>{c.name}</span>
-                </li>
-              ))}
-            </ol>
+            <button type="button" onClick={mulaiScanBaru}>{t("patroli.scanUlang")}</button>
           </section>
-        ) : upcomingRound ? (
-          <p className="lp-patrol-round-next">
-            {t("patroli.rondeBerikutnya", { judul: roundTitle(upcomingRound), jam: hhmm(upcomingRound.plannedStart) })}
-          </p>
         ) : null}
 
-        {/* Viewfinder QR */}
-        <div className="lp-patrol-viewfinder">
-          {/*
-            Kamera depan DICERMINKAN (is-depan) supaya gerakan tangan petugas
-            terasa benar, seperti bercermin. Kamera belakang tidak dicerminkan.
-            Pencerminan hanya di tampilan — gambar yang dibaca pemindai diambil
-            dari video asli, jadi QR tetap terbaca.
-          */}
-          <video
-            ref={qrVideoRef}
-            className={`lp-patrol-video ${kamera === "depan" ? "is-depan" : ""}`}
-            autoPlay
-            muted
-            playsInline
-          />
-          <canvas ref={qrCanvasRef} style={{ display: "none" }} />
-
-          {bolehGantiKamera && (adaDuaKamera || kamera === "depan") ? (
-            <button
-              type="button"
-              className="lp-patrol-kamera-btn"
-              onClick={gantiKamera}
-              aria-label={
-                kamera === "belakang"
-                  ? t("patroli.gantiKameraDepan")
-                  : t("patroli.gantiKameraBelakang")
-              }
-            >
-              <SwitchCamera aria-hidden="true" />
-              <span>{kamera === "belakang" ? t("patroli.kameraDepan") : t("patroli.kameraBelakang")}</span>
-            </button>
-          ) : null}
-          <div className="lp-patrol-scan-frame">
-            <span className="lp-patrol-corner tl" />
-            <span className="lp-patrol-corner tr" />
-            <span className="lp-patrol-corner bl" />
-            <span className="lp-patrol-corner br" />
-            <span className="lp-patrol-laser" />
-          </div>
-          {detectedCp ? (
-            <button
-              type="button"
-              className="lp-patrol-manual-btn"
-              onClick={() => {
-                setDetectedCp(null);
-                setDetectedQrPayload(null);
-                setQrWarning(null);
-                lastRejectedQrRef.current = null;
-              }}
-            >
-              {t("patroli.scanUlang")}
-            </button>
-          ) : null}
-          <span className={`lp-patrol-detected ${detectedCp ? "is-found" : ""}`}>
-            {detectedCp
-              ? t("patroli.posTerdeteksi", { kode: detectedCp.code, nama: detectedCp.name })
-              : t("patroli.arahkanKamera")}
-          </span>
-          <p className="lp-patrol-qr-note">
-            {t("patroli.catatanQr")}
-          </p>
-          <p className="lp-patrol-kamera-info">
-            {galatKamera
-              ? galatKamera
-              : kameraSiap
-                ? `${kamera === "depan" ? t("patroli.kameraDepanAktif") : t("patroli.kameraBelakangAktif")}${
-                    bolehGantiKamera ? "" : t("patroli.gantiKameraDimatikan")
-                  }${
-                    // Kejujuran soal kemampuan perangkat: bila admin menyalakan
-                    // barcode 1D tetapi HP ini tidak mendukungnya, katakan
-                    // apa adanya daripada membiarkan petugas mencoba terus.
-                    formatAktif.length > 1 && !satuDimensiDidukung
-                      ? t("patroli.hanyaQr")
-                      : ""
-                  }`
-                : t("patroli.menyiapkanKamera")}
-          </p>
-        </div>
-
-        {qrWarning ? (
-          <p className="lp-patrol-error" role="alert">
-            {qrWarning}
-          </p>
-        ) : null}
-
-        {/* Form Laporan Cepat */}
         <div className="lp-patrol-form-card">
           <p className="lp-patrol-form-label">{t("patroli.statusKondisi")}</p>
           <div className="lp-patrol-status-pills">
@@ -1216,7 +1411,7 @@ export default function PatrolsPage() {
             </button>
           </div>
 
-          <p className="lp-patrol-form-label">{t("patroli.catatanLapangan")}</p>
+          <p className="lp-patrol-form-label">{t("patroli.keterangan")}</p>
           <textarea
             className="lp-patrol-notes"
             placeholder={t("patroli.contohCatatan")}
@@ -1225,14 +1420,42 @@ export default function PatrolsPage() {
             rows={3}
           />
 
-          <button
-            type="button"
-            className="lp-patrol-photo-btn"
-            onClick={() => photoInputRef.current?.click()}
-            disabled={photoUploading}
-          >
-            {photoUploading ? t("patroli.mengunggah") : reportPhoto ? t("patroli.fotoTerlampir") : t("patroli.ambilFoto")}
-          </button>
+          <p className="lp-patrol-form-label">
+            {t("patroli.fotoKondisi", { n: fotoTerisi.length, total: JUMLAH_FOTO_PATROLI })}
+          </p>
+          <div className="lp-pfoto-grid">
+            {reportPhotos.map((url, i) =>
+              url ? (
+                <div key={i} className="lp-pfoto is-isi">
+                  <img
+                    src={apakahFotoLokal(url) ? pratinjauLokal[url] ?? "" : mediaUrl(url)}
+                    alt={t("patroli.fotoKe", { n: i + 1 })}
+                  />
+                  <span className="lp-pfoto-no">{i + 1}</span>
+                  <button
+                    type="button"
+                    className="lp-pfoto-hapus"
+                    aria-label={t("patroli.hapusFoto")}
+                    onClick={() => hapusFoto(i)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ) : (
+                <button
+                  key={i}
+                  type="button"
+                  className="lp-pfoto is-kosong"
+                  onClick={() => bukaKameraFoto(i)}
+                  disabled={photoUploading}
+                  aria-label={t("patroli.ambilFotoKe", { n: i + 1 })}
+                >
+                  {uploadSlot === i ? <Loader2 className="lp-pfoto-putar" aria-hidden="true" /> : <Camera aria-hidden="true" />}
+                  <span>{uploadSlot === i ? t("patroli.mengunggah") : t("patroli.fotoKe", { n: i + 1 })}</span>
+                </button>
+              ),
+            )}
+          </div>
           <input
             ref={photoInputRef}
             type="file"
@@ -1242,26 +1465,7 @@ export default function PatrolsPage() {
             style={{ position: "absolute", opacity: 0, width: 0, height: 0, pointerEvents: "none" }}
             aria-label={t("patroli.ambilFotoAria")}
           />
-          <p className="lp-patrol-photo-help">
-            {t("patroli.bantuanFoto")}
-          </p>
-          {reportPhoto && (
-            <div style={{ position: "relative", width: 80, height: 80, marginTop: 4 }}>
-              <img
-                src={mediaUrl(reportPhoto)}
-                alt={t("patroli.fotoLapang")}
-                style={{ width: 80, height: 80, objectFit: "cover", borderRadius: 8 }}
-              />
-              <button
-                type="button"
-                aria-label={t("patroli.hapusFoto")}
-                onClick={() => setReportPhoto(null)}
-                style={{ position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: "50%", border: 0, background: "#dc2626", color: "#fff", cursor: "pointer" }}
-              >
-                ×
-              </button>
-            </div>
-          )}
+          <p className="lp-patrol-photo-help">{t("patroli.bantuan3Foto")}</p>
         </div>
 
         {locationError ? (
@@ -1269,23 +1473,18 @@ export default function PatrolsPage() {
             {locationError}
           </p>
         ) : null}
-        {submitSuccess ? (
-          <p className="lp-patrol-success" role="status">
-            ✓ {submitSuccess} {t("patroli.progres", { selesai: completedCount, total: totalCount })}
-          </p>
-        ) : null}
 
         <button
           type="button"
           className="lp-patrol-submit"
           onClick={() => void handleSubmit()}
-          disabled={submitting || photoUploading || !detectedCp || !reportPhoto}
+          disabled={submitting || photoUploading || !detectedCp || !fotoCukup}
         >
           {submitting ? t("patroli.mengirimTitik") : t("patroli.kirimLaporan")}
         </button>
-        {!reportPhoto ? (
+        {!fotoCukup ? (
           <p className="lp-patrol-photo-help" role="note">
-            {t("patroli.tombolKirimAktif")}
+            {t("patroli.tombolKirim3Foto")}
           </p>
         ) : null}
 
@@ -1354,7 +1553,7 @@ export default function PatrolsPage() {
                     icon: <RefreshCw className="h-4 w-4" />,
                     tone: "primary",
                     disabled: offlineQueue.length === 0 || syncOfflineMutation.isPending,
-                    onClick: () => syncOfflineMutation.mutate(offlineQueue),
+                    onClick: () => syncOfflineMutation.mutate(),
                   },
                 ]}
               />
@@ -1402,7 +1601,7 @@ export default function PatrolsPage() {
                 <Button
                   size="sm"
                   disabled={offlineQueue.length === 0 || syncOfflineMutation.isPending}
-                  onClick={() => syncOfflineMutation.mutate(offlineQueue)}
+                  onClick={() => syncOfflineMutation.mutate()}
                 >
                   <RefreshCw className="h-4 w-4" />
                   <span>{t("patroli.sinkronkanSekarang")}</span>

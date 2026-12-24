@@ -1,0 +1,483 @@
+/* ============================================================
+   Laporan patroli APK — alur bertahap (patrols.tsx):
+   1. scan barcode layar penuh (tanda hijau = terdeteksi, merah = gagal)
+   2. status kondisi + 1 caption
+   3. 3 foto kondisi → kirim → layar terkirim
+   Selektor diawali "html body" agar menang atas retheme-ops.css.
+   ============================================================ */
+
+/* ---------- Langkah 1: scanner layar penuh ---------- */
+html body .lp-pscan {
+  --pscan-warna: #e3b04b;
+  position: fixed;
+  inset: 0;
+  z-index: 1400; /* di atas menu melayang (1350) */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  color: #fff;
+  background: #0b0303;
+}
+html body .lp-pscan.is-cocok {
+  --pscan-warna: #22c55e;
+}
+html body .lp-pscan.is-tolak,
+html body .lp-pscan.is-galat {
+  --pscan-warna: #ef4444;
+}
+
+html body .lp-pscan-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+html body .lp-pscan-video.is-depan {
+  transform: scaleX(-1);
+}
+
+/* Bayangan gelap di luar bingkai agar fokus ke kotak scan. */
+html body .lp-pscan::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 62% 40% at 50% 46%, transparent 55%, rgba(0, 0, 0, 0.62) 100%);
+}
+/* Kilatan warna saat hasil scan keluar. */
+html body .lp-pscan.is-cocok::after,
+html body .lp-pscan.is-tolak::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--pscan-warna);
+  opacity: 0;
+  animation: lp-pscan-kilat 0.6s ease-out;
+}
+@keyframes lp-pscan-kilat {
+  0% { opacity: 0.35; }
+  100% { opacity: 0; }
+}
+
+html body .lp-pscan-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: calc(var(--app-safe-top, 0px) + 12px) 16px 12px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.65), transparent);
+}
+html body .lp-pscan-back {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.35);
+}
+html body .lp-pscan-back svg {
+  width: 20px;
+  height: 20px;
+}
+html body .lp-pscan-title {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+html body .lp-pscan-title strong {
+  font-size: 1rem;
+  line-height: 1.2;
+}
+html body .lp-pscan-title small {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+html body .lp-pscan-round {
+  position: relative;
+  z-index: 2;
+  margin: 0 16px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+html body .lp-pscan-frame {
+  position: relative;
+  z-index: 2;
+  width: min(72vw, 300px);
+  aspect-ratio: 1;
+  margin: auto 0;
+  border-radius: 18px;
+  transition: box-shadow 0.25s ease, transform 0.25s ease;
+}
+html body .lp-pscan .lp-patrol-corner {
+  width: 42px;
+  height: 42px;
+  border-color: var(--pscan-warna) !important;
+  border-width: 0;
+  transition: border-color 0.2s ease;
+}
+html body .lp-pscan .lp-patrol-corner.tl { border-width: 5px 0 0 5px; border-top-left-radius: 18px; }
+html body .lp-pscan .lp-patrol-corner.tr { border-width: 5px 5px 0 0; border-top-right-radius: 18px; }
+html body .lp-pscan .lp-patrol-corner.bl { border-width: 0 0 5px 5px; border-bottom-left-radius: 18px; }
+html body .lp-pscan .lp-patrol-corner.br { border-width: 0 5px 5px 0; border-bottom-right-radius: 18px; }
+
+html body .lp-pscan.is-cocok .lp-pscan-frame {
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.9), 0 0 40px 6px rgba(34, 197, 94, 0.55);
+  animation: lp-pscan-pas 0.45s ease-out;
+}
+html body .lp-pscan.is-tolak .lp-pscan-frame {
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.9), 0 0 36px 4px rgba(239, 68, 68, 0.5);
+  animation: lp-pscan-geleng 0.45s ease-in-out;
+}
+@keyframes lp-pscan-pas {
+  0% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+@keyframes lp-pscan-geleng {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-10px); }
+  40% { transform: translateX(10px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+html body .lp-pscan-laser {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, #f2c063, transparent);
+  box-shadow: 0 0 14px 2px rgba(242, 192, 99, 0.6);
+  animation: lp-pscan-laser 2s ease-in-out infinite alternate;
+}
+@keyframes lp-pscan-laser {
+  0% { top: 10%; }
+  100% { top: 88%; }
+}
+
+html body .lp-pscan-ikon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+html body .lp-pscan-ikon svg {
+  width: 96px;
+  height: 96px;
+  padding: 10px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--pscan-warna);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  animation: lp-pscan-muncul 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes lp-pscan-muncul {
+  0% { transform: scale(0.3); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+html body .lp-pscan-panel {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% - 32px);
+  max-width: 420px;
+  margin: 0 16px calc(var(--app-safe-bottom, 0px) + 20px);
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-top: 4px solid var(--pscan-warna);
+  border-radius: 18px;
+  text-align: center;
+  background: rgba(15, 4, 4, 0.78);
+  backdrop-filter: blur(8px);
+}
+html body .lp-pscan-panel strong {
+  font-size: 1.05rem;
+}
+html body .lp-pscan-panel > span {
+  font-size: 0.82rem;
+  opacity: 0.85;
+}
+html body .lp-pscan-galat {
+  color: #fecaca;
+}
+html body .lp-pscan-aksi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--pscan-warna);
+}
+html body .lp-pscan-aksi svg {
+  width: 18px;
+  height: 18px;
+}
+html body .lp-pscan-kamera {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: #fff;
+  background: transparent;
+}
+html body .lp-pscan-kamera svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- Langkah 2 & 3: form ---------- */
+html body .lp-plangkah {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+html body .lp-plangkah li {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--map-pink-border, #efd2d2);
+  border-radius: 10px;
+  font-size: 0.72rem;
+  color: var(--pf-ink-soft, #7a6262);
+  background: #fff;
+}
+html body .lp-plangkah li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html body .lp-plangkah b {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  color: var(--pf-ink-soft, #7a6262);
+  background: var(--map-pink-tint, #fbeeee);
+}
+html body .lp-plangkah li.is-active {
+  border-color: var(--map-maroon, #7b0d0d);
+  color: var(--pf-ink, #2a1212);
+  font-weight: 700;
+}
+html body .lp-plangkah li.is-active b {
+  color: #fff;
+  background: var(--map-maroon, #7b0d0d);
+}
+html body .lp-plangkah li.is-done b {
+  color: #fff;
+  background: #16a34a;
+}
+
+html body .lp-pform-cp {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #bbf7d0;
+  border-radius: 14px;
+  color: #14532d;
+  background: #f0fdf4;
+}
+html body .lp-pform-cp > svg {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  color: #16a34a;
+}
+html body .lp-pform-cp div {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+html body .lp-pform-cp small {
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+html body .lp-pform-cp strong {
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+html body .lp-pform-cp button {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border: 1px solid #86efac;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #14532d;
+  background: #fff;
+}
+
+html body .lp-pfoto-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+html body .lp-pfoto {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+}
+html body .lp-pfoto.is-kosong {
+  border: 2px dashed #e3a9a9;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--map-maroon, #7b0d0d);
+  background: var(--map-pink-tint, #fbeeee);
+}
+html body .lp-pfoto.is-kosong svg {
+  width: 26px;
+  height: 26px;
+}
+html body .lp-pfoto.is-kosong:disabled {
+  opacity: 0.6;
+}
+html body .lp-pfoto.is-isi {
+  border: 2px solid #16a34a;
+}
+html body .lp-pfoto.is-isi img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+html body .lp-pfoto-no {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fff;
+  background: #16a34a;
+}
+html body .lp-pfoto-hapus {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  font-size: 16px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(220, 38, 38, 0.92);
+}
+html body .lp-pfoto-putar {
+  animation: lp-pfoto-putar 0.9s linear infinite;
+}
+@keyframes lp-pfoto-putar {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------- Terkirim ---------- */
+html body .lp-pdone {
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  text-align: center;
+}
+html body .lp-pdone-ikon svg {
+  width: 88px;
+  height: 88px;
+  color: #16a34a;
+  animation: lp-pscan-muncul 0.4s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+html body .lp-pdone h1 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+html body .lp-pdone p {
+  margin: 0;
+  font-size: 0.88rem;
+}
+html body .lp-pdone-progres {
+  color: var(--pf-ink-soft, #7a6262);
+}
+html body .lp-pdone .lp-patrol-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 360px;
+}
+html body .lp-pdone .lp-patrol-submit svg {
+  width: 18px;
+  height: 18px;
+}
+html body .lp-pdone-beranda {
+  padding: 10px;
+  border: 0;
+  font-weight: 600;
+  color: var(--map-maroon, #7b0d0d);
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body .lp-pscan *,
+  html body .lp-pscan::after,
+  html body .lp-pdone-ikon svg {
+    animation: none !important;
+  }
+}
+
+html body .lp-pscan-round.is-offline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  background: rgba(180, 110, 0, 0.75);
+}
+html body .lp-pscan-round.is-offline svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}

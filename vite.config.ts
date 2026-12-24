@@ -9,6 +9,17 @@ import {defineConfig} from 'vite';
 // Butuh Node 20.11+ — lihat prasyarat di README.
 const rootDir = import.meta.dirname;
 
+/**
+ * Id bundel web = waktu build (ms). HP membandingkannya dengan
+ * dist-apk/versi-web.json di VPS untuk tahu ada tampilan baru (server/pembaruan.ts).
+ * MIN_NATIVE_CODE: versionCode APK minimal yang cocok dengan bundel ini.
+ */
+const WEB_BUILD_ID = Date.now();
+function bacaKonstanta(nama: string): string {
+  const isi = fs.readFileSync(path.resolve(rootDir, 'src/lib/app-version.ts'), 'utf8');
+  return new RegExp(`export const ${nama}\\s*=\\s*"?([^";]+)"?`).exec(isi)?.[1] ?? '';
+}
+
 export default defineConfig(({ mode }) => {
   // Vite 6 memblokir Host yang tidak dikenal (403 "Blocked request"). Saat
   // aplikasi diakses lewat domain di belakang Nginx, daftarkan host dari env.
@@ -35,10 +46,22 @@ export default defineConfig(({ mode }) => {
     ),
   );
 
+  // Folder keluaran mengikuti --outDir (dist/ atau dist-apk/ untuk bundel OTA).
+  let outDir = path.resolve(rootDir, 'dist');
+
   return {
+    define: {
+      __WEB_BUILD_ID__: JSON.stringify(WEB_BUILD_ID),
+    },
     // Gunakan path relatif agar hasil build dapat di-host di root maupun subfolder cPanel.
     base: './',
     plugins: [
+      {
+        name: 'catat-outdir',
+        configResolved(config) {
+          outDir = path.resolve(config.root, config.build.outDir);
+        },
+      },
       react(),
       tailwindcss(),
       // Nama aplikasi di index.html hanya diganti pada build APK.
@@ -60,7 +83,7 @@ export default defineConfig(({ mode }) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(rootDir, 'dist');
+          const distDir = outDir;
           const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
@@ -75,7 +98,7 @@ export default defineConfig(({ mode }) => {
         apply: 'build',
         closeBundle(): void {
           if (mode !== 'android') return;
-          const assetsDir = path.resolve(rootDir, 'dist/assets');
+          const assetsDir = path.resolve(outDir, 'assets');
           if (!fs.existsSync(assetsDir)) return;
           for (const file of fs.readdirSync(assetsDir)) {
             // `landing-art` dipakai ilustrasi login, jangan dihapus.
@@ -83,6 +106,21 @@ export default defineConfig(({ mode }) => {
               fs.unlinkSync(path.join(assetsDir, file));
             }
           }
+        },
+      },
+      // Penanda versi bundel APK — dibaca server untuk pembaruan web otomatis.
+      {
+        name: 'versi-web',
+        apply: 'build',
+        closeBundle(): void {
+          if (mode !== 'android' || !fs.existsSync(outDir)) return;
+          const info = {
+            id: WEB_BUILD_ID,
+            versi: bacaKonstanta('APP_VERSION'),
+            minNative: Number(bacaKonstanta('MIN_NATIVE_CODE')) || 0,
+            dibuat: new Date(WEB_BUILD_ID).toISOString(),
+          };
+          fs.writeFileSync(path.join(outDir, 'versi-web.json'), JSON.stringify(info, null, 2));
         },
       },
     ],

@@ -67,6 +67,20 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Server tidak terjangkau (offline, sinyal lemah, waktu habis). Dipakai
+ * antrean offline untuk membedakan "simpan dulu, kirim nanti" dari
+ * penolakan server (ApiError) yang tidak akan berhasil bila diulang.
+ */
+export class GalatJaringan extends Error {}
+
+/** True bila galat ini berarti server belum terjangkau (boleh dicoba lagi nanti). */
+export function apakahGalatJaringan(error: unknown): boolean {
+  if (error instanceof GalatJaringan) return true;
+  if (error instanceof ApiError) return error.status === 502 || error.status === 503 || error.status === 504;
+  return false;
+}
+
 // Endpoint yang tidak boleh memicu refresh otomatis (agar tidak rekursif
 // atau menutupi pesan kesalahan kredensial/OTP yang sebenarnya).
 const NO_REFRESH_PATHS = [
@@ -241,13 +255,13 @@ export async function apiFetch<T = unknown>(
     if (htmlError) throw htmlError;
     void networkError;
     if (waktuHabis) {
-      throw new Error(
+      throw new GalatJaringan(
         options.body instanceof FormData
           ? "Unggahan terlalu lama karena sinyal lemah. Coba lagi di tempat dengan sinyal lebih baik."
           : "Server terlalu lama merespons karena sinyal lemah. Coba lagi.",
       );
     }
-    throw new Error(
+    throw new GalatJaringan(
       API_BASE_URL
         ? `Tidak dapat menjangkau server di ${API_BASE_URL}. Pastikan server menyala dan HP terhubung Wi-Fi yang sama.`
         : "Tidak dapat menjangkau server. Periksa koneksi internet Anda.",
@@ -286,7 +300,7 @@ export async function apiFetch<T = unknown>(
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("auth:offline"));
         }
-        throw new Error(
+        throw new GalatJaringan(
           "Tidak dapat menjangkau server untuk memperbarui sesi. Periksa koneksi internet Anda.",
         );
       }

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import "@/absen-offline.css";
 import {
   ArrowLeft,
   CalendarClock,
@@ -26,7 +27,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
-import { apiFetch } from "@/lib/api";
+import { apakahGalatJaringan, apiFetch } from "@/lib/api";
+import {
+  hapusGalatAntrean,
+  simpanFotoLokal,
+  simpanStatusAbsen,
+  sinkronkanAntrean,
+  statusAbsenEfektif,
+  tambahAbsenTertunda,
+  useAntreanOffline,
+} from "@/lib/antrean-offline";
 import { kompresFoto, namaFotoJpg } from "@/lib/kompres-foto";
 import { mediaUrl } from "@/lib/api-base";
 import { useAuth } from "@/lib/auth-context";
@@ -47,6 +57,7 @@ import { useBahasa, type KunciTeks } from "@/lib/bahasa";
 import { detectFacePresence, preloadFaceModels, validateFaceFrame } from "@/lib/face-scan";
 import { bolehBukaKameraOtomatis } from "@/lib/absen-kamera";
 import PilihShift, { type ShiftPilihan } from "@/components/absensi/pilih-shift";
+import JadwalAbsenSaya, { useJadwalSaya } from "@/components/absensi/jadwal-absen-saya";
 
 interface AttendanceResponse {
   logs: Array<{
@@ -438,27 +449,93 @@ export default function AttendancePage() {
 
       // convert to blob
       const blob = await (await fetch(dataUrl)).blob();
-      const formData = new FormData();
-      formData.append("photos", blob, "selfie.jpg");
-      const up = await apiFetch<{ urls: string[] }>("/api/uploads", { method: "POST", body: formData });
-      const selfieUrlVal = up.urls?.[0];
-      if (!selfieUrlVal) throw new Error(t("kehadiran.tanpaUrlFoto"));
-
       const site = siteId || String(selectedSiteId ?? sites[0]?.id ?? "");
+      const waktuAbsen = new Date();
+
+      /*
+        Absen offline: tanpa sinyal, absen disimpan di HP beserta selfie,
+        embedding wajah, GPS, dan WAKTU ASLI-nya, lalu dikirim otomatis saat
+        online. Server tetap memverifikasi wajah, shift, dan umur absen.
+      */
+      const simpanOffline = async (selfieRef: string | null) => {
+        if (mode === "out" && !hasActiveSession) throw new Error(t("kehadiran.keluarHanyaSetelahMasuk"));
+        if (mode === "in") {
+          if (hasActiveSession || hasCheckedOutToday) throw new Error(t("kehadiran.masukSudahTercatat"));
+          if (!Number(site)) throw new Error(t("kehadiran.siteBelumTersedia"));
+          if (!shiftTerpilih) throw new Error(t("kehadiran.pilihShiftSebelumMasuk"));
+        }
+        const ref = selfieRef ?? (await simpanFotoLokal(blob));
+        tambahAbsenTertunda({
+          id: `absen-${waktuAbsen.getTime()}-${Math.random().toString(36).slice(2, 8)}`,
+          userId: user!.id,
+          jenis: mode === "in" ? "masuk" : "pulang",
+          waktu: waktuAbsen.toISOString(),
+          siteId: Number(site) || 0,
+          shiftId: mode === "in" ? shiftTerpilih?.id ?? null : null,
+          shiftNama: mode === "in" ? shiftTerpilih?.nama ?? null : null,
+          lat: loc!.lat,
+          lng: loc!.lng,
+          accuracyM: loc!.accuracyM,
+          biometricConsent: locationConsent,
+          faceEmbedding: embedding,
+          selfie: ref,
+        });
+        const jam = waktuAbsen.toLocaleTimeString(locale === "en" ? "en-GB" : "id-ID", {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        setCheckInNotice(
+          mode === "in"
+            ? t("kehadiran.masukOffline", { shift: shiftTerpilih?.nama ?? "", jam })
+            : t("kehadiran.pulangOffline", { jam }),
+        );
+        setAbsenIntent(null);
+        setShiftTerpilih(null);
+        stopCamera();
+        window.dispatchEvent(new Event("attendance:changed"));
+      };
+
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        await simpanOffline(null);
+        return;
+      }
+
+      let selfieUrlVal: string | undefined;
+      try {
+        const formData = new FormData();
+        formData.append("photos", blob, "selfie.jpg");
+        const up = await apiFetch<{ urls: string[] }>("/api/uploads", { method: "POST", body: formData });
+        selfieUrlVal = up.urls?.[0];
+      } catch (error) {
+        if (apakahGalatJaringan(error)) {
+          await simpanOffline(null);
+          return;
+        }
+        throw error;
+      }
+      if (!selfieUrlVal) throw new Error(t("kehadiran.tanpaUrlFoto"));
 
       if (mode === "out") {
         if (!hasActiveSession) {
           throw new Error(t("kehadiran.keluarHanyaSetelahMasuk"));
         }
-        await apiFetch("/api/attendance/check-out", {
-          method: "POST",
-          body: JSON.stringify({
-            lat: loc.lat,
-            lng: loc.lng,
-            accuracyM: loc.accuracyM,
-            selfieUrl: selfieUrlVal,
-          }),
-        });
+        try {
+          await apiFetch("/api/attendance/check-out", {
+            method: "POST",
+            body: JSON.stringify({
+              lat: loc.lat,
+              lng: loc.lng,
+              accuracyM: loc.accuracyM,
+              selfieUrl: selfieUrlVal,
+            }),
+          });
+        } catch (error) {
+          if (apakahGalatJaringan(error)) {
+            await simpanOffline(selfieUrlVal);
+            return;
+          }
+          throw error;
+        }
         setCheckInNotice(
           t("absen.pulangTercatat"),
         );
@@ -481,14 +558,16 @@ export default function AttendancePage() {
         throw new Error(t("kehadiran.pilihShiftSebelumMasuk"));
       }
       // Embedding dicocokkan dengan biometrik terdaftar di server.
-      const result = await apiFetch<{
+      let result: {
         distanceM: number;
         isGeofenceValid: boolean;
         warning: string | null;
         status?: string;
         menitTerlambat?: number;
         shift?: { kode: string; nama: string; jamMulai: string; jamSelesai: string };
-      }>("/api/attendance/check-in", {
+      };
+      try {
+        result = await apiFetch<typeof result>("/api/attendance/check-in", {
         method: "POST",
         body: JSON.stringify({
           siteId: Number(site),
@@ -500,7 +579,14 @@ export default function AttendancePage() {
           selfieUrl: selfieUrlVal,
           faceEmbedding: embedding,
         }),
-      });
+        });
+      } catch (error) {
+        if (apakahGalatJaringan(error)) {
+          await simpanOffline(selfieUrlVal);
+          return;
+        }
+        throw error;
+      }
       // Status terlambat/hadir dihitung SERVER terhadap jam shift; ditampilkan
       // apa adanya supaya petugas tahu sejak awal, bukan baru tahu di slip gaji.
       const labelShift = result.shift
@@ -639,9 +725,44 @@ export default function AttendancePage() {
   const todayStr = jakartaDateIso();
   const {
     log: myTodayLog,
-    hasActiveSession,
-    hasCheckedOutToday,
+    hasActiveSession: sesiAktifServer,
+    hasCheckedOutToday: sudahPulangServer,
   } = findMyAttendance(data?.logs, user?.id);
+
+  /*
+    Absen offline: status tombol masuk/pulang harus tetap benar walau server
+    tidak terjangkau. Urutan sumber: absen yang masih di antrean HP → data
+    server → status terakhir yang tersimpan di HP.
+  */
+  const antreanOffline = useAntreanOffline();
+  const absenTertundaSaya = antreanOffline.absen.filter((a) => a.userId === user?.id);
+  const statusLokal = statusAbsenEfektif(user?.id, todayStr);
+  const pakaiLokal = absenTertundaSaya.length > 0 || (!data && statusLokal);
+  const hasActiveSession = pakaiLokal && statusLokal ? statusLokal.aktif : sesiAktifServer;
+  const hasCheckedOutToday = pakaiLokal && statusLokal ? statusLokal.pulang : sudahPulangServer;
+
+  // Begitu absen tertunda terkirim (sinkron dari layout), muat ulang data
+  // server supaya tombol & kartu shift menampilkan hasil sebenarnya.
+  const jumlahTertunda = absenTertundaSaya.length;
+  const jumlahTertundaSebelum = useRef(jumlahTertunda);
+  useEffect(() => {
+    if (jumlahTertunda < jumlahTertundaSebelum.current) {
+      qc.invalidateQueries({ queryKey: ["attendance"] });
+      qc.invalidateQueries({ queryKey: ["shift-pilihan"] });
+    }
+    jumlahTertundaSebelum.current = jumlahTertunda;
+  }, [jumlahTertunda, qc]);
+
+  // Simpan status terakhir dari server agar tetap tersedia saat offline.
+  useEffect(() => {
+    if (!data || !user?.id) return;
+    simpanStatusAbsen({
+      userId: user.id,
+      aktif: sesiAktifServer,
+      pulang: sudahPulangServer,
+      tanggal: todayStr,
+    });
+  }, [data, user?.id, sesiAktifServer, sudahPulangServer, todayStr]);
 
   // Deep-link dari Beranda/Peta: /dashboard/attendance?absen=in|out.
   // Hanya menandai niat absen; kamera tetap dibuka lewat tombol Face ID
@@ -670,11 +791,20 @@ export default function AttendancePage() {
     staleTime: 60000,
   });
 
-  const myTodayRoster = (shiftsData?.rosters || []).find(
-    (r) =>
-      r.user_id === user?.id &&
-      r.roster_date === todayStr,
-  );
+  const jadwalSaya = useJadwalSaya(user?.id);
+  const jadwalSayaHariIni = (jadwalSaya.data?.jadwal ?? []).find((j) => j.roster_date === todayStr);
+  const myTodayRoster =
+    (shiftsData?.rosters || []).find((r) => r.user_id === user?.id && r.roster_date === todayStr) ??
+    (jadwalSayaHariIni
+      ? {
+          user_id: user?.id ?? 0,
+          shift_name: jadwalSayaHariIni.shift_name,
+          start_time: jadwalSayaHariIni.start_time,
+          end_time: jadwalSayaHariIni.end_time,
+          roster_date: jadwalSayaHariIni.roster_date,
+          site_name: jadwalSayaHariIni.site_name ?? "",
+        }
+      : undefined);
 
   const checkInMutation = useMutation({
     mutationFn: () => {
@@ -936,6 +1066,53 @@ export default function AttendancePage() {
               ) : null}
             </div>
           </div>
+
+          {/* Jadwal absen saya: hasil import / jadwal + tukar shift yang disetujui. */}
+          <JadwalAbsenSaya
+            userId={user?.id}
+            onLihatSemua={
+              can("shifts.view") || can("shifts.swap") || can("shifts.manage")
+                ? () => navigate("/dashboard/shifts")
+                : undefined
+            }
+          />
+
+          {/* Absen offline yang menunggu dikirim / ditolak server. */}
+          {absenTertundaSaya.length > 0 && (
+            <div className="lp-absen-antrean" role="status">
+              <span>
+                {t("kehadiran.antreanAbsen", { jumlah: absenTertundaSaya.length })}
+              </span>
+              <button
+                type="button"
+                disabled={antreanOffline.sedangSinkron}
+                onClick={() =>
+                  void sinkronkanAntrean(user?.id).then(() =>
+                    qc.invalidateQueries({ queryKey: ["attendance"] }),
+                  )
+                }
+              >
+                {t("kehadiran.kirimSekarang")}
+              </button>
+            </div>
+          )}
+          {antreanOffline.galat.length > 0 && (
+            <div className="lp-absen-antrean is-galat" role="alert">
+              <div>
+                <strong>{t("kehadiran.galatAntrean")}</strong>
+                <ul>
+                  {antreanOffline.galat.slice(0, 5).map((g) => (
+                    <li key={g.waktu + g.judul}>
+                      {g.judul}: {g.pesan}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <button type="button" onClick={hapusGalatAntrean}>
+                {t("kehadiran.tutup")}
+              </button>
+            </div>
+          )}
 
           {/* Modul 3 — shift WAJIB dipilih sebelum absen masuk. */}
           {!hasActiveSession && !hasCheckedOutToday && (

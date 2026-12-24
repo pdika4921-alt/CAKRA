@@ -57,8 +57,21 @@ interface PeriodPatrol {
   scanned_at: string;
   distance_m: number;
   photo_url: string | null;
+  /** JSON array hingga 3 foto kondisi (laporan patroli baru). */
+  photo_urls?: string | null;
   notes: string | null;
   status: string;
+}
+
+/** Semua foto satu scan patroli; data lama hanya punya photo_url. */
+function fotoPatroli(p: { photo_url: string | null; photo_urls?: string | null }): string[] {
+  try {
+    const list = JSON.parse(p.photo_urls || "[]");
+    if (Array.isArray(list) && list.length) return list.filter((u): u is string => typeof u === "string");
+  } catch {
+    /* data lama */
+  }
+  return p.photo_url ? [p.photo_url] : [];
 }
 interface PeriodRound {
   id: number;
@@ -345,7 +358,7 @@ export default function ReportsPage() {
     const incidentsOpen = incidents.filter((i) => i.status !== "selesai" && i.status !== "ditutup").length;
     const sosResolved = sosAlerts.filter((s) => s.status === "resolved").length;
     const evidenceCount =
-      patrols.filter((p) => p.photo_url).length + incidents.reduce((sum, i) => sum + i.photos.length, 0);
+      patrols.reduce((sum, p) => sum + fotoPatroli(p).length, 0) + incidents.reduce((sum, i) => sum + i.photos.length, 0);
     return { late, inRadius, patrolPoints, outRadius, roundsDone, roundsMissed, incidentsOpen, sosResolved, evidenceCount };
   }, [attendance, patrols, rounds, incidents, sosAlerts, offsetH]);
 
@@ -482,7 +495,7 @@ export default function ReportsPage() {
           `${x.checkpoint_code} - ${x.checkpoint_name}`,
           PATROL_STATUS[x.status] ?? x.status,
           x.notes || "-",
-          x.photo_url ? "Ada" : "-",
+          fotoPatroli(x).length ? `${fotoPatroli(x).length} foto` : "-",
         ]),
       },
       {
@@ -536,15 +549,16 @@ export default function ReportsPage() {
           caption: `Insiden #${i.id} - ${i.title} - ${i.reporter_name} - ${formatTimestampTz(i.occurred_at, tz, "id-ID")}`,
         })),
       ),
-      ...patrols
-        .filter((p) => p.photo_url)
-        .map((p) => ({
-          url: p.photo_url!,
+      ...patrols.flatMap((p) => {
+        const fotos = fotoPatroli(p);
+        return fotos.map((url, i) => ({
+          url,
           group: "Patroli",
-          caption: `Pos ${p.checkpoint_code} ${p.checkpoint_name} - ${p.guard_name} - ${formatTimestampTz(p.scanned_at, tz, "id-ID")}${
+          caption: `Pos ${p.checkpoint_code} ${p.checkpoint_name}${fotos.length > 1 ? ` (foto ${i + 1}/${fotos.length})` : ""} - ${p.guard_name} - ${formatTimestampTz(p.scanned_at, tz, "id-ID")}${
             p.notes ? ` - ${p.notes}` : ""
           }`,
-        })),
+        }));
+      }),
     ];
 
     return {

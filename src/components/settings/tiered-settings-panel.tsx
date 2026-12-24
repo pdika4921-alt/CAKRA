@@ -39,6 +39,7 @@ interface SettingItem {
   max: number | null;
   help: string | null;
   perSite: boolean;
+  superAdminOnly?: boolean;
   factoryDefault: unknown;
   value: unknown;
   origin: SettingOrigin;
@@ -370,6 +371,8 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
         <div className={isAndroidNilai ? "lp-nilai-list" : "space-y-2"}>
           {itemsTampil.map((item) => {
             const bisaDiaturDiSini = scope !== "site" || item.perSite;
+            // Pengaturan khusus Super Admin: admin PT hanya melihat.
+            const bolehUbah = canManage && (!item.superAdminOnly || isSuperAdmin);
             const berubah = draft[item.key] !== undefined;
             const batasText = (item.min !== null || item.max !== null)
               ? t("pengaturan.tierBatas", { rentang: `${item.min ?? 0}${item.max !== null ? ` - ${item.max}` : "+"}${item.unit ? ` ${item.unit}` : ""}` })
@@ -380,7 +383,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
               <Select
                 className={isAndroidNilai ? "lp-nilai-input" : "max-w-[160px]"}
                 value={nilaiTampil(item) === "true" ? "true" : "false"}
-                disabled={!canManage}
+                disabled={!bolehUbah}
                 onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
               >
                 <option value="true">{t("pengaturan.ya")}</option>
@@ -390,7 +393,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
               <Select
                 className={isAndroidNilai ? "lp-nilai-input" : "max-w-[340px]"}
                 value={nilaiTampil(item)}
-                disabled={!canManage}
+                disabled={!bolehUbah}
                 onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
               >
                 {PILIHAN_TETAP[item.key].map((o) => (
@@ -406,7 +409,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
                   min={item.min ?? undefined}
                   max={item.max ?? undefined}
                   value={nilaiTampil(item)}
-                  disabled={!canManage}
+                  disabled={!bolehUbah}
                   aria-label={item.label}
                   onChange={(e) => setDraft((p) => ({ ...p, [item.key]: e.target.value }))}
                 />

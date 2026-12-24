@@ -422,6 +422,8 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
         title: string;
         detail: string | null;
         photo: string | null;
+        /** Semua foto (laporan patroli bisa 3 foto kondisi). */
+        photos?: string[];
         tone: "ok" | "warn" | "danger" | "info";
       };
       const items: Item[] = [];
@@ -473,7 +475,7 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
 
       const scans = db
         .prepare(
-          `SELECT p.scanned_at, p.status, p.photo_url, p.notes, p.distance_m, c.code, c.name
+          `SELECT p.scanned_at, p.status, p.photo_url, p.photo_urls, p.notes, p.distance_m, c.code, c.name
              FROM patrol_logs p LEFT JOIN checkpoints c ON c.id = p.checkpoint_id
             WHERE p.user_id = ? AND p.scanned_at BETWEEN ? AND ? ORDER BY p.scanned_at`,
         )
@@ -481,6 +483,7 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
         scanned_at: string;
         status: string;
         photo_url: string | null;
+        photo_urls: string | null;
         notes: string | null;
         distance_m: number | null;
         code: string | null;
@@ -495,6 +498,7 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
           title: `Scan pos ${s.code ?? ""}${s.name ? ` · ${s.name}` : ""}`.trim(),
           detail: [statusLabel, s.notes].filter(Boolean).join(" · ") || null,
           photo: s.photo_url,
+          photos: bacaDaftarFoto(s.photo_urls, s.photo_url),
           tone: s.status === "on_time" ? "ok" : "warn",
         });
       }
@@ -614,4 +618,15 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
       points: points.map((p) => [Number(p.lat), Number(p.lng)]),
     });
   });
+}
+
+/** photo_urls (JSON array) → daftar; jatuh ke photo_url tunggal untuk data lama. */
+function bacaDaftarFoto(json: string | null, satu: string | null): string[] {
+  try {
+    const list = JSON.parse(json || "[]");
+    if (Array.isArray(list) && list.length) return list.filter((u): u is string => typeof u === "string");
+  } catch {
+    /* data lama */
+  }
+  return satu ? [satu] : [];
 }

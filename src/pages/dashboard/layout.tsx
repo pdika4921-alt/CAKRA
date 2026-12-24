@@ -33,6 +33,7 @@ import {
 } from "@/lib/use-approval-summary";
 import { useGuardTracking } from "@/lib/use-guard-tracking";
 import { useHeartbeat } from "@/lib/use-heartbeat";
+import { mulaiSinkronOtomatis } from "@/lib/antrean-offline";
 import { PatrolRoundCenter } from "@/components/patrol/patrol-round-center";
 import { useSosAlarmSound } from "@/lib/use-sos-alarm";
 import { useWs } from "@/lib/ws-context";
@@ -131,6 +132,11 @@ export default function DashboardLayout() {
   // Modul 1.4: heartbeat berkala selagi pengguna masuk, agar dashboard tidak
   // salah menandai petugas sebagai "Tidak terhubung". Jeda diatur admin.
   useHeartbeat(Boolean(user));
+  // Absen & laporan patroli yang dibuat saat offline dikirim otomatis dari
+  // sini (bukan hanya dari halaman patroli), begitu sinyal kembali.
+  const userIdRef = useRef<number | undefined>(user?.id);
+  userIdRef.current = user?.id;
+  useEffect(() => mulaiSinkronOtomatis(() => userIdRef.current), []);
   const isSosMapPage = IS_ANDROID_BUILD && location.pathname === "/dashboard/monitoring";
   // Langganan habis (lewat masa tenggang): seluruh konten diganti layar kunci,
   // kecuali halaman langganan untuk Owner/Admin perusahaan.
@@ -258,7 +264,7 @@ export default function DashboardLayout() {
     if (!canRespondSos || sosAlarm) return;
     let batal = false;
     void apiFetch<{ items?: Array<{ id: number; escalation_level?: number }> }>(
-      "/api/sos/alerts?status=active&page_size=1",
+      "/api/sos/alerts?status=active&page_size=1&penerima=1",
     )
       .then((data) => {
         const aktif = data.items?.[0];

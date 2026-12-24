@@ -11,7 +11,8 @@
 import React, { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CalendarCheck, Clock, Moon, Sun, Sunset } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apakahGalatJaringan, apiFetch } from "@/lib/api";
+import { bacaCache, simpanCache } from "@/lib/antrean-offline";
 import { useBahasa } from "@/lib/bahasa";
 
 export interface ShiftPilihan {
@@ -42,6 +43,36 @@ interface ShiftPilihanResponse {
   tanggal: string;
   items: ShiftPilihan[];
   wajibPilih: boolean;
+  /** True bila daftar berasal dari data terakhir di HP (server tak terjangkau). */
+  offline?: boolean;
+}
+
+/**
+ * Daftar dari cache dipakai saat offline. Jendela waktu absen tidak bisa
+ * dihitung tanpa server, jadi semua shift boleh dipilih — server tetap
+ * memvalidasi pilihan terhadap waktu absen asli saat antrean terkirim.
+ */
+function dariCache(c: ShiftPilihanResponse, tanggalHariIni: string): ShiftPilihanResponse {
+  const hariSama = c.tanggal === tanggalHariIni;
+  return {
+    ...c,
+    offline: true,
+    // Jadwal kemarin tidak berlaku hari ini; tampilkan semua shift.
+    mode: hariSama ? c.mode : "BEBAS",
+    items: c.items.map((i) => ({
+      ...i,
+      terjadwal: hariSama ? i.terjadwal : false,
+      bolehDipilih: true,
+      alasan: null,
+      akanTerlambatMenit: 0,
+      menitTerlambatDariMulai: 0,
+    })),
+  };
+}
+
+function tanggalLokalIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** Ikon mengikuti jam mulai, bukan nama shift (nama bisa apa saja per PT). */
@@ -57,7 +88,19 @@ export function useShiftPilihan(siteId: number | null | undefined, aktif = true)
     queryKey: ["shift-pilihan", siteId],
     enabled: aktif && Boolean(siteId),
     queryFn: () =>
-      apiFetch<ShiftPilihanResponse>(`/api/attendance/shift-pilihan?siteId=${siteId}`),
+      apiFetch<ShiftPilihanResponse>(`/api/attendance/shift-pilihan?siteId=${siteId}`).then(
+        (hasil) => {
+          simpanCache(`shift-pilihan:${siteId}`, hasil);
+          return hasil;
+        },
+        (error) => {
+          const cache = apakahGalatJaringan(error)
+            ? bacaCache<ShiftPilihanResponse>(`shift-pilihan:${siteId}`)
+            : null;
+          if (cache?.nilai?.items) return dariCache(cache.nilai, tanggalLokalIso());
+          throw error;
+        },
+      ),
     // Jendela absen bergeser menurut waktu; disegarkan agar tombol tidak
     // menampilkan status lama.
     refetchInterval: 60_000,
@@ -79,7 +122,11 @@ export default function PilihShift({
   const { t } = useBahasa();
   const { data, isLoading, error } = useShiftPilihan(siteId, aktif);
 
-  const items = data?.items ?? [];
+  // Mode SESUAI JADWAL: hanya shift jadwal hari ini yang ditampilkan — shift
+  // lain toh tidak bisa dipilih dan hanya membingungkan petugas.
+  const terjadwalSaja = data?.mode === "TERJADWAL";
+  const items = (data?.items ?? []).filter((i) => !terjadwalSaja || i.terjadwal);
+  const tidakAdaJadwal = terjadwalSaja && !isLoading && (data?.items?.length ?? 0) > 0 && items.length === 0;
   const adaYangBoleh = items.some((i) => i.bolehDipilih);
 
   /**
@@ -128,17 +175,25 @@ export default function PilihShift({
         </p>
       )}
 
+      {data?.offline && (
+        <p className="lp-pilihshift-catatan">{t("shift.offlineCache")}</p>
+      )}
+
       {data?.mode === "TERJADWAL" && (
         <p className="lp-pilihshift-catatan">
           {t("shift.hanyaTerjadwal")}
         </p>
       )}
 
-      {!isLoading && !error && items.length === 0 && (
+      {tidakAdaJadwal ? (
+        <p className="lp-pilihshift-galat" role="alert">
+          {t("shift.tidakAdaJadwalHariIni")}
+        </p>
+      ) : !isLoading && !error && items.length === 0 ? (
         <p className="lp-pilihshift-galat" role="alert">
           {t("shift.belumAdaAktif")}
         </p>
-      )}
+      ) : null}
 
       {!isLoading && items.length > 0 && !adaYangBoleh && (
         <p className="lp-pilihshift-galat" role="alert">

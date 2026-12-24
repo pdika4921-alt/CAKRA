@@ -29,13 +29,13 @@ import {
 } from "./shifts-master.ts";
 
 /** Tanggal YYYY-MM-DD menurut zona waktu lokasi. */
-export function tanggalDiZona(zona: string, geserHari = 0): string {
+export function tanggalDiZona(zona: string, geserHari = 0, basisMs = Date.now()): string {
   const bagian = new Intl.DateTimeFormat("en-CA", {
     timeZone: zona,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date(Date.now() + geserHari * 86_400_000));
+  }).formatToParts(new Date(basisMs + geserHari * 86_400_000));
   const ambil = (tipe: string) => bagian.find((p) => p.type === tipe)?.value ?? "";
   return `${ambil("year")}-${ambil("month")}-${ambil("day")}`;
 }
@@ -130,6 +130,8 @@ export function registerAttendanceShift(deps: {
     siteId: number;
     userId: number;
     zona: string;
+    /** Waktu absen sebenarnya (absen offline yang baru terkirim). Bawaan: sekarang. */
+    saat?: Date;
   }): {
     mode: string;
     tanggal: string;
@@ -138,9 +140,10 @@ export function registerAttendanceShift(deps: {
   } {
     const { companyId, siteId, userId, zona } = params;
     const mode = String(settings.str("absen.mode_pilih_shift", companyId, siteId)).toUpperCase();
-    const tanggal = tanggalDiZona(zona);
-    const kemarin = tanggalDiZona(zona, -1);
-    const menitSekarang = menitSekarangDiZona(zona);
+    const basis = params.saat ?? new Date();
+    const tanggal = tanggalDiZona(zona, 0, basis.getTime());
+    const kemarin = tanggalDiZona(zona, -1, basis.getTime());
+    const menitSekarang = menitSekarangDiZona(zona, basis);
 
     // Shift milik PT ini yang berlaku untuk lokasinya (site_id NULL = semua
     // lokasi). Shift nonaktif tidak ditawarkan.
@@ -245,6 +248,7 @@ export function registerAttendanceShift(deps: {
     userId: number;
     zona: string;
     shiftId: unknown;
+    saat?: Date;
   }):
     | {
         ok: true;
@@ -265,7 +269,7 @@ export function registerAttendanceShift(deps: {
       }
     | { ok: false; status: number; pesan: string; kode: string } {
     const { companyId, siteId, userId, zona } = params;
-    const daftar = shiftUntukAbsen({ companyId, siteId, userId, zona });
+    const daftar = shiftUntukAbsen({ companyId, siteId, userId, zona, saat: params.saat });
 
     let shiftId = Number(params.shiftId);
     let sumber: "dipilih" | "jadwal" = "dipilih";

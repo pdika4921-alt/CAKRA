@@ -78,6 +78,11 @@ npm install
 echo "==> Build frontend (dist/)"
 npm run build
 
+# Bundel tampilan APK. HP yang sudah memasang APK 1.4.0+ mengambilnya sendiri
+# saat aplikasi dibuka — perubahan tampilan/logika tidak perlu APK baru.
+echo "==> Build bundel tampilan APK (dist-apk/) untuk pembaruan otomatis"
+npm run build:ota
+
 echo "==> Jalankan / restart PM2"
 mkdir -p logs
 if command -v pm2 >/dev/null 2>&1; then

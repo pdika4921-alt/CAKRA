@@ -29,6 +29,11 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PluginTugas.class);
         // Deteksi Fake GPS / HP root (dipakai saat absen & scan patroli).
         registerPlugin(PluginIntegritas.class);
+        // Pembaruan tampilan dari VPS + tombol Update APK.
+        registerPlugin(PluginPembaruan.class);
+        // Bundel tampilan baru yang gagal tampil dikembalikan ke versi sebelumnya
+        // SEBELUM Bridge memuatnya.
+        PluginPembaruan.periksaPengaman(this);
 
         super.onCreate(savedInstanceState);
 

@@ -354,6 +354,37 @@ cekSama(
 );
 await setelPengaturan(superTok, "checkpoint.radius_meter", 35, "company", PT);
 
+// 4b. Laporan patroli 3 foto kondisi (1 barcode, 1 caption, 3 foto).
+const tigaFoto = await api(guardTok, "/api/patrols/sync", {
+  method: "POST",
+  body: JSON.stringify({
+    checkpointId: cpId,
+    idempotencyKey: "uji-cp-tiga-foto",
+    qrPayload: qrSecret,
+    lat: LAT,
+    lng: LNG,
+    accuracyM: 8,
+    photoUrl: "/uploads/uji-1.jpg",
+    photoUrls: ["/uploads/uji-1.jpg", "/uploads/uji-2.jpg", "https://jahat.example/x.jpg", "/uploads/uji-3.jpg", "/uploads/uji-4.jpg"],
+    notes: "Aman. Satu caption untuk tiga foto",
+    scannedAt: new Date().toISOString().replace("T", " ").slice(0, 19),
+  }),
+});
+cekSama("scan 3 foto tersimpan", tigaFoto.body?.results?.[0]?.inserted, true);
+const barisTiga = db
+  .prepare("SELECT photo_url, photo_urls FROM patrol_logs WHERE idempotency_key = 'uji-cp-tiga-foto'")
+  .get() as { photo_url: string; photo_urls: string } | undefined;
+cekSama("  photo_url = foto pertama", barisTiga?.photo_url, "/uploads/uji-1.jpg");
+cekSama(
+  "  photo_urls maks 3, URL luar dibuang",
+  barisTiga?.photo_urls,
+  JSON.stringify(["/uploads/uji-1.jpg", "/uploads/uji-2.jpg", "/uploads/uji-3.jpg"]),
+);
+const barisLama = db
+  .prepare("SELECT photo_urls FROM patrol_logs WHERE idempotency_key = 'uji-cp-radius-1'")
+  .get() as { photo_urls: string } | undefined;
+cekSama("APK lama (photoUrl saja) tetap tercatat di photo_urls", barisLama?.photo_urls, JSON.stringify(["/uploads/uji.jpg"]));
+
 // ---------------------------------------------------------------------------
 console.log("\n--- 5. QR tetap wajib & isolasi multi-PT ---");
 // ---------------------------------------------------------------------------
@@ -473,7 +504,11 @@ cek(
 );
 cek(
   "  efek kamera dijalankan ulang ketika kamera berubah",
-  layar.includes("data?.checkpoints, kamera, formatAktif]"),
+  layar.includes("data?.checkpoints, kamera, formatAktif, tahap, cobaKamera]"),
+);
+cek(
+  "  kamera scan hanya menyala di tahap scan (tidak bentrok dengan kamera foto)",
+  layar.includes('barcodeMode || tahap !== "scan") return;'),
 );
 cek("pilihan kamera petugas diingat di perangkat", layar.includes("lp-patrol-kamera"));
 cek(

@@ -15,6 +15,7 @@ import PenjagaIdle from "@/components/auth/penjaga-idle";
 import PenjagaWajah from "@/components/auth/penjaga-wajah";
 import PenjagaGantiSandi from "@/components/auth/penjaga-ganti-sandi";
 import { LayarMuat } from "@/components/ui/morph-loader";
+import PembaruanAplikasi from "@/components/pembaruan/pembaruan-aplikasi";
 
 // Judul WebView APK mengikuti nama aplikasi; web tetap memakai judul index.html.
 if (IS_ANDROID_BUILD && typeof document !== "undefined") {
@@ -237,6 +238,8 @@ export default function App() {
               </Routes>
             </Suspense>
           </AppRouter>
+          {/* APK: tombol Update & pembaruan tampilan otomatis dari VPS. */}
+          {isNativeApp ? <PembaruanAplikasi /> : null}
         </WsProvider>
       </AuthProvider>
     </QueryClientProvider>

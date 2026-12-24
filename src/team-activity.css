@@ -993,3 +993,18 @@
     transition: none !important;
   }
 }
+
+/* Laporan patroli dengan 3 foto kondisi: tampil berjajar. */
+.lp-ta-tl-photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+  max-width: 260px;
+}
+.lp-ta-tl-photos .lp-ta-tl-photo {
+  margin-top: 0;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}

@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { APP_VERSION_LABEL } from "@/lib/app-version";
+import { EVENT_CEK_MANUAL, pembaruanTersedia } from "@/lib/pembaruan";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 import {
   BadgeCheck,
@@ -374,7 +375,21 @@ export default function ProfilePage() {
         <button className="pf-logout" type="button" onClick={() => void handleLogout()}>
           <LogOut aria-hidden="true" /> {t("profil.keluar")}
         </button>
-        <footer className="pf-footer">Cakra Guard™ · {APP_VERSION_LABEL}</footer>
+        <footer className="pf-footer">
+          Cakra Guard™ · {APP_VERSION_LABEL}
+          {pembaruanTersedia() ? (
+            <>
+              {" · "}
+              <button
+                type="button"
+                className="pf-cek-pembaruan"
+                onClick={() => window.dispatchEvent(new Event(EVENT_CEK_MANUAL))}
+              >
+                {t("pembaruan.cekTombol")}
+              </button>
+            </>
+          ) : null}
+        </footer>
       </div>
     );
   }

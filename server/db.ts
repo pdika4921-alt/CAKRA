@@ -47,6 +47,15 @@ function ensureRealLocationSchema() {
   ensureColumn("incidents", "location_source", "TEXT");
   ensureColumn("patrol_logs", "accuracy_m", "REAL");
   ensureColumn("patrol_logs", "location_source", "TEXT");
+  // Laporan patroli: hingga 3 foto kondisi per scan (JSON array). photo_url = foto pertama.
+  ensureColumn("patrol_logs", "photo_urls", "TEXT");
+  // Absen yang dilakukan tanpa sinyal lalu dikirim belakangan.
+  ensureColumn("attendance_logs", "is_offline", "INTEGER NOT NULL DEFAULT 0");
+  // Tukar shift: salinan shift kedua pihak saat diajukan (siapa dengan siapa).
+  ensureColumn("shift_swaps", "requester_shift", "TEXT");
+  ensureColumn("shift_swaps", "target_shift", "TEXT");
+  ensureColumn("shift_swaps", "decided_at", "TEXT");
+  ensureColumn("attendance_logs", "check_out_offline", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn("checkpoints", "accuracy_m", "REAL");
   ensureColumn("checkpoints", "location_source", "TEXT");
   ensureColumn("sites", "accuracy_m", "REAL");

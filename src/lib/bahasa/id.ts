@@ -21,6 +21,7 @@ import { pengaturanId } from "./modul/pengaturan";
 import { landingId } from "./modul/landing";
 import { dasborId } from "./modul/dasbor";
 import { umumId } from "./modul/umum";
+import { pembaruanId } from "./modul/pembaruan";
 
 export const id = {
   // Umum
@@ -309,6 +310,7 @@ export const id = {
   ...landingId,
   ...dasborId,
   ...umumId,
+  ...pembaruanId,
 } as const;
 
 export type KunciTeks = keyof typeof id;
