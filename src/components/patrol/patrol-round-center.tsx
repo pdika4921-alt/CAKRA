@@ -45,6 +45,11 @@ function playPatrolChime() {
 }
 
 const ESCALATION_KINDS = new Set(["patrol_escalation", "patrol_reminder", "patrol_command"]);
+/** Atensi dari Danru/Admin/Pemantau: tampil sebagai live pill + bunyi + notifikasi Android. */
+const ATENSI_KIND = "chat_attention";
+const TAMPIL_KINDS = new Set([...ESCALATION_KINDS, ATENSI_KIND]);
+/** Batas umur notifikasi lama yang masih ditampilkan saat aplikasi baru dibuka. */
+const umurMaksMenit = (kind: string) => (kind === ATENSI_KIND ? 12 * 60 : 30);
 
 /**
  * Dipasang sekali di layout dashboard:
@@ -95,19 +100,31 @@ export function PatrolRoundCenter() {
       // Muat awal: hanya tampilkan yang belum dibaca dan masih baru (≤ 30 menit).
       seenNotifRef.current = new Set(notifications.map((n) => n.id));
       const fresh = notifications.filter(
-        (n) => !n.read && ESCALATION_KINDS.has(n.kind) && Date.now() - Date.parse(n.createdAt) < 30 * 60_000,
+        (n) =>
+          !n.read && TAMPIL_KINDS.has(n.kind) && Date.now() - Date.parse(n.createdAt) < umurMaksMenit(n.kind) * 60_000,
       );
       setToasts(fresh.slice(0, 3));
+      // Atensi yang belum dibaca saat aplikasi dibuka tetap dibunyikan sekali.
+      if (fresh.some((n) => n.kind === ATENSI_KIND)) playPatrolChime();
       return;
     }
     const incoming = notifications.filter((n) => !seenNotifRef.current!.has(n.id));
     incoming.forEach((n) => seenNotifRef.current!.add(n.id));
-    const relevant = incoming.filter((n) => !n.read && ESCALATION_KINDS.has(n.kind));
+    const relevant = incoming.filter((n) => !n.read && TAMPIL_KINDS.has(n.kind));
     if (!relevant.length) return;
     setToasts((prev) => [...relevant, ...prev].slice(0, 3));
-    if (relevant.some((n) => n.kind === "patrol_command" || n.kind === "patrol_escalation")) playPatrolChime();
-    if (IS_NATIVE_APP && document.visibilityState !== "visible") {
-      relevant.forEach((n) => void showNowNotification(n.id, n.title, n.body, n.link));
+    if (relevant.some((n) => n.kind === "patrol_command" || n.kind === "patrol_escalation" || n.kind === ATENSI_KIND)) {
+      playPatrolChime();
+    }
+    if (IS_NATIVE_APP) {
+      relevant.forEach((n) => {
+        // Atensi SELALU masuk ke bilah notifikasi Android (berbunyi lewat
+        // kanal notifikasi), juga saat aplikasi sedang dibuka; notifikasi
+        // patroli lain hanya bila aplikasi di latar.
+        if (n.kind === ATENSI_KIND || document.visibilityState !== "visible") {
+          void showNowNotification(n.id, n.title, n.body, n.link);
+        }
+      });
     }
   }, [notifications]);
 
@@ -170,7 +187,9 @@ export function PatrolRoundCenter() {
         return (
           <section
             key={n.id}
-            className={`lp-live-pill lp-live-pill-masuk ${n.kind === "patrol_escalation" ? "is-danger" : ""} ${
+            className={`lp-live-pill lp-live-pill-masuk ${
+              n.kind === "patrol_escalation" || (n.kind === ATENSI_KIND && /PENTING/i.test(n.title)) ? "is-danger" : ""
+            } ${
               terbuka ? "is-terbuka" : ""
             }`}
             role="status"

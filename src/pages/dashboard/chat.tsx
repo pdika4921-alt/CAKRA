@@ -257,6 +257,8 @@ export default function ChatPage() {
     };
 
     // Daftarkan listener hardware back button Capacitor
+    // Di luar APK (pratinjau browser) objek Capacitor tidak punya addListener.
+    if (typeof (Capacitor as unknown as { addListener?: unknown }).addListener !== "function") return;
     // @ts-ignore — Capacitor menambahkan addListener/removeListener secara dinamis
     Capacitor.addListener("backButton", handleBackButton);
 

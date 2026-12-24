@@ -204,6 +204,8 @@ export default function IncidentsPage() {
       navigate(MENU_HOME_PATH);
       event.preventDefault();
     };
+    // Di luar APK (pratinjau browser) objek Capacitor tidak punya addListener.
+    if (typeof (Capacitor as unknown as { addListener?: unknown }).addListener !== "function") return;
     // @ts-ignore — Capacitor menambahkan addListener/removeListener secara dinamis
     Capacitor.addListener("backButton", handleBackButton);
     return () => {

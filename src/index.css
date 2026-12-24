@@ -314,6 +314,32 @@ html.is-apk {
   padding-top: calc(64px + var(--app-safe-top));
 }
 
+/* Isi grup chat (thread). <main> halaman chat tidak punya padding (lihat
+   --penuh di atas), jadi tanpa aturan ini kartu pesan mulai di y=0 dan
+   tertutup bar judul yang fixed — makin parah di HP karena inset status
+   bar ikut menambah tinggi bar. Thread disusun flex column setinggi layar:
+   bar judul (fixed) - kartu pesan (hanya daftar pesan yang menggulir). */
+.lp-android-dashboard .lp-chat-thread {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+  padding: calc(64px + var(--app-safe-top) + 10px) 12px calc(12px + var(--app-safe-bottom, 0px));
+}
+
+.lp-android-dashboard .lp-chat-thread .lp-chat-thread-card {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.lp-android-dashboard .lp-chat-thread .lp-chat-thread-messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .lp-android-dashboard .lp-chat-listview .lp-chat-filters {
   position: static;
   top: auto;

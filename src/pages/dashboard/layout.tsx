@@ -17,6 +17,7 @@ import { Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { lintasPt } from "@/lib/rbac";
+import { TarikSegarkan } from "@/components/dashboard/tarik-segarkan";
 import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS, canSeeNavItem } from "@/lib/dashboard-nav";
 import { SubscriptionBanner, SubscriptionLockScreen } from "@/components/subscription/subscription-gate";
 import { BILLING_ROLES, SUBSCRIPTION_PATH } from "@/lib/subscription";
@@ -867,6 +868,7 @@ export default function DashboardLayout() {
 
         {/* Pengingat ronde patroli & notifikasi eskalasi. */}
         <PatrolRoundCenter />
+        {IS_ANDROID_BUILD ? <TarikSegarkan /> : null}
 
         {/* Popup SOS aktif dari WebSocket — wajib direspons untuk peran yang
             berwenang. Tidak bisa ditutup dengan klik latar atau tombol silang:
