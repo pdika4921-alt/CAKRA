@@ -317,6 +317,32 @@
   height: 15px;
 }
 
+/* Tombol hapus barcode: kecil, merah, tidak bersaing dengan Simpan/Bagikan. */
+.lp-barcode-hapus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid #e5b4b4;
+  border-radius: 10px;
+  background: transparent;
+  color: #b42318;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-barcode-hapus:disabled {
+  opacity: 0.6;
+}
+
+.lp-barcode-hapus svg {
+  width: 14px;
+  height: 14px;
+}
+
 .lp-barcode-empty {
   display: flex;
   flex-direction: column;

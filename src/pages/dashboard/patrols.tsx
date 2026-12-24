@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
-import { ArrowLeft, Camera, CheckCircle2, Loader2, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, SwitchCamera, Wifi, WifiOff, XCircle } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, Loader2, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, SwitchCamera, Trash2, Wifi, WifiOff, XCircle } from "lucide-react";
 import "@/patroli-langkah.css";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { saveAndShareFile } from "@/lib/file-export";
@@ -453,6 +453,22 @@ export default function PatrolsPage() {
     onError: (error) =>
       setLocationError(error instanceof Error ? error.message : t("patroli.gagalSimpanCheckpoint")),
   });
+
+  const bolehHapusCp = can("patrols.manage");
+  const hapusCpMutation = useMutation({
+    mutationFn: (id: number) => apiFetch(`/api/checkpoints/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setLocationError(null);
+      qc.invalidateQueries({ queryKey: ["patrols"] });
+    },
+    onError: (error) =>
+      setLocationError(error instanceof Error ? error.message : t("patroli.gagalHapusCheckpoint")),
+  });
+  const hapusCheckpoint = (cp: { id: number; code: string; name: string }) => {
+    if (window.confirm(t("patroli.konfirmasiHapusCp", { kode: cp.code, nama: cp.name }))) {
+      hapusCpMutation.mutate(cp.id);
+    }
+  };
 
   const syncOfflineMutation = useMutation({
     mutationFn: async () => {
@@ -996,6 +1012,19 @@ export default function PatrolsPage() {
                     <Share2 aria-hidden="true" />
                     {sharingQrId === cp.id ? t("patroli.menyiapkan") : t("patroli.simpanBagikanQr")}
                   </button>
+                  {bolehHapusCp ? (
+                    <button
+                      type="button"
+                      className="lp-barcode-hapus"
+                      onClick={() => hapusCheckpoint(cp)}
+                      disabled={hapusCpMutation.isPending && hapusCpMutation.variables === cp.id}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      {hapusCpMutation.isPending && hapusCpMutation.variables === cp.id
+                        ? t("patroli.menghapus")
+                        : t("patroli.hapusBarcode")}
+                    </button>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -1740,6 +1769,17 @@ export default function PatrolsPage() {
                   <div className="h-32 w-32 rounded-lg bg-[var(--lp-line)] " />
                 )}
                 <span className="font-mono text-sm text-[var(--lp-ink-soft)]">{cp.qr_secret}</span>
+                {bolehHapusCp ? (
+                  <button
+                    type="button"
+                    className="lp-barcode-hapus"
+                    onClick={() => hapusCheckpoint(cp)}
+                    disabled={hapusCpMutation.isPending && hapusCpMutation.variables === cp.id}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    {t("patroli.hapusBarcode")}
+                  </button>
+                ) : null}
               </CardContent>
             </Card>
           ))}

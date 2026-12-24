@@ -2182,7 +2182,7 @@ async function startServer() {
 
     const checkpoints = db
       .prepare(
-        `SELECT * FROM checkpoints WHERE (? IS NULL OR company_id = ?) ${siteId ? "AND site_id = ?" : ""} AND location_source = 'device_gps' ORDER BY sequence_order ASC`,
+        `SELECT * FROM checkpoints WHERE (? IS NULL OR company_id = ?) ${siteId ? "AND site_id = ?" : ""} AND location_source = 'device_gps' AND is_active = 1 ORDER BY sequence_order ASC`,
       )
       .all(...args);
 
@@ -4014,7 +4014,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     const checkpoints = db
       .prepare(
         `SELECT c.*, s.name as site_name FROM checkpoints c JOIN sites s ON s.id = c.site_id
-         WHERE c.company_id = ? ${siteId ? "AND c.site_id = ?" : ""} ORDER BY c.site_id, c.sequence_order`,
+         WHERE c.company_id = ? AND c.is_active = 1 ${siteId ? "AND c.site_id = ?" : ""} ORDER BY c.site_id, c.sequence_order`,
       )
       .all(...args);
 
@@ -4107,6 +4107,35 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     },
   );
 
+  /**
+   * Hapus barcode checkpoint. Riwayat scan lama tetap utuh, jadi barcode
+   * hanya dinonaktifkan (is_active = 0) dan kodenya diberi akhiran supaya
+   * kode yang sama bisa dipakai lagi untuk barcode baru. QR yang sudah
+   * tercetak tidak bisa dipakai scan lagi.
+   */
+  app.delete(
+    "/api/checkpoints/:id",
+    requireAuth,
+    requirePermission("patrols.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const id = Number(req.params.id);
+      const cp = db
+        .prepare(`SELECT id, company_id, code, name, is_active FROM checkpoints WHERE id = ?`)
+        .get(id) as { id: number; company_id: number; code: string; name: string; is_active: number } | undefined;
+      // Peran selain Super Admin hanya boleh menghapus barcode PT-nya sendiri;
+      // barcode PT lain diperlakukan seperti tidak ada.
+      if (!cp || cp.is_active !== 1 || (req.user!.role !== "super_admin" && cp.company_id !== req.user!.company_id)) {
+        return res.status(404).json({ error: "Barcode checkpoint tidak ditemukan." });
+      }
+      db.prepare(`UPDATE checkpoints SET is_active = 0, code = ? WHERE id = ?`).run(
+        `${cp.code} (dihapus #${cp.id})`,
+        cp.id,
+      );
+      logAudit(cp.company_id, req.user, "CHECKPOINT_DELETED", "checkpoint", cp.id, `Menghapus checkpoint ${cp.code} (${cp.name})`);
+      res.json({ ok: true });
+    },
+  );
+
   app.post(
     "/api/patrols/sync",
     requireAuth,
@@ -4147,6 +4176,10 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
           }
         | undefined;
       if (!cp) continue;
+      if (Number((cp as { is_active?: number }).is_active ?? 1) !== 1) {
+        results.push({ idempotencyKey: String(item.idempotencyKey), status: "checkpoint_dihapus", inserted: false });
+        continue;
+      }
 
       // Checkpoint hanya sah jika payload QR benar-benar berasal dari scan
       // dan cocok dengan kode/secret checkpoint. Foto saja tidak cukup.

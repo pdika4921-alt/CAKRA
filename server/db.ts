@@ -700,6 +700,28 @@ function ensureOwnerRoleSupport() {
  * ulang dari definisinya SENDIRI (semua kolom yang ada tetap dipakai), lalu
  * indeks/trigger dibuat lagi. Berjalan sekali; berikutnya langsung keluar.
  */
+/**
+ * Barcode checkpoint yang dibuat Super Admin untuk site PT lain SEBELUM
+ * perbaikan "pilih PT -> site" tercatat di PT Super Admin, bukan PT pemilik
+ * site. Petugas site itu tidak pernah menerima barcode tersebut di HP-nya,
+ * sehingga setiap scan dijawab "Barcode tidak dikenali". Perbaikan ini
+ * memindahkan barcode ke PT pemilik site-nya. Idempoten.
+ */
+function perbaikiPtCheckpoint() {
+  const hasil = db
+    .prepare(
+      `UPDATE checkpoints
+          SET company_id = (SELECT s.company_id FROM sites s WHERE s.id = checkpoints.site_id)
+        WHERE EXISTS (
+          SELECT 1 FROM sites s WHERE s.id = checkpoints.site_id AND s.company_id <> checkpoints.company_id
+        )`,
+    )
+    .run();
+  if (hasil.changes > 0) {
+    console.log(`[db] ${hasil.changes} barcode checkpoint dipindah ke PT pemilik site-nya.`);
+  }
+}
+
 function ensurePemantauRoleSupport() {
   const schema = db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
@@ -1091,6 +1113,7 @@ export function initDatabase() {
   ensurePemantauRoleSupport();
   // Akun "absen bebas": absen di lokasi mana saja & kapan saja (diatur Super Admin).
   ensureColumn("users", "absen_bebas", "INTEGER NOT NULL DEFAULT 0");
+  perbaikiPtCheckpoint();
   ensureDurableSessionSchema();
   ensureShiftMasterSchema();
   // Harus SETELAH ensureShiftMasterSchema: backfill-nya membaca shift_versions.
