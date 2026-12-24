@@ -27,7 +27,7 @@ import {
 } from "recharts";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { ALL_ROLES } from "@/lib/dashboard-nav";
+import { ALL_ROLES, menuTersembunyi } from "@/lib/dashboard-nav";
 import { downloadCsv } from "@/lib/file-export";
 import { formatRupiah, formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
@@ -106,7 +106,7 @@ function AndroidOverview({ data }: { data?: OverviewResponse }) {
       iconImage: "/gambar/ICONMENU/ikon_pengaturan.png",
       roles: ["super_admin", "owner", "company_admin", "supervisor"],
     },
-  ].filter((action) => !user || action.roles.includes(user.role));
+  ].filter((action) => !user || (action.roles.includes(user.role) && !menuTersembunyi(user.role, action.to)));
 
   return (
     <div

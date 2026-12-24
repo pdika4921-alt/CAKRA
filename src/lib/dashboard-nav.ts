@@ -201,12 +201,29 @@ for (const item of NAV_ITEMS) {
   }
 }
 
+/**
+ * Menu yang DISEMBUNYIKAN dari akun petugas/karyawan (guard), walau izinnya
+ * ada: Statistik, Laporan, Kasbon, Payroll. Permintaan PT: tampilan akun
+ * karyawan dibuat ringkas.
+ */
+export const MENU_TERSEMBUNYI_PETUGAS = new Set([
+  "/dashboard/summary",
+  "/dashboard/reports",
+  "/dashboard/kasbon",
+  "/dashboard/payroll",
+]);
+
+export function menuTersembunyi(role: string | null | undefined, to: string): boolean {
+  return role === "guard" && MENU_TERSEMBUNYI_PETUGAS.has(to.split("?")[0]);
+}
+
 /** Cek apakah pengguna boleh melihat sebuah menu. */
 export function canSeeNavItem(
   item: DashboardNavItem,
   role: string,
   permissions?: Record<string, boolean> | null,
 ): boolean {
+  if (menuTersembunyi(role, item.to)) return false;
   if (!item.permissions.length) return item.roles.includes(role);
   if (permissions) {
     if (item.to === "/dashboard") return permissions["dashboard.view"] !== false;

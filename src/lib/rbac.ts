@@ -193,6 +193,8 @@ export const IZIN_PEMANTAU = [
   "shifts.view",
   "reports.view",
   "cs.use",
+  // Chat semua anggota & kirim atensi seperti Danru, di PT mana pun.
+  "chat.use",
 ] as const;
 
 function permissionsOnly(enabled: readonly string[]): PermissionMap {

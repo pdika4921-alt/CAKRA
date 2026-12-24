@@ -27,7 +27,7 @@ import { AttentionPanel } from "@/components/chat/attention-panel";
 import { useBahasa } from "@/lib/bahasa";
 import "@/chat-attention.css";
 
-const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "supervisor"];
+const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "supervisor", "pemantau"];
 
 interface ChatRoom {
   id: number;

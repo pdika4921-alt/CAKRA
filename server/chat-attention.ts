@@ -8,7 +8,8 @@
  *    terlihat karena semua query dibatasi company_id.
  *
  * Atensi
- *  - Hanya Danru (supervisor), Admin, Owner, Super Admin yang boleh mengirim.
+ *  - Hanya Danru (supervisor), Admin, Owner, Super Admin, dan Pemantau (semua
+ *    PT, ke site mana pun) yang boleh mengirim.
  *  - Sasaran: seluruh site PT atau satu site.
  *  - Masa berlaku: 1 shift (12 jam), 24 jam, atau sampai dicabut manual.
  *  - Tetap tersemat sampai kedaluwarsa/dicabut; tidak tergeser chat biasa.
@@ -32,7 +33,7 @@ export interface ChatAttentionDeps {
   broadcastToCompany: (companyId: number, event: string, payload: unknown) => void;
 }
 
-export const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "supervisor"];
+export const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "supervisor", "pemantau"];
 const DURATIONS: Record<string, number | null> = { shift: 12, "24h": 24, manual: null };
 
 const toSql = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 19);

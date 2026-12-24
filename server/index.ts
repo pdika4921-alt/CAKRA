@@ -430,9 +430,13 @@ function cekIkatanPerangkat(opts: {
 
 function resolveCompanyScope(req: AuthenticatedRequest): number {
   const user = req.user!;
-  // Pemantau boleh memilih PT lain HANYA untuk membaca (GET). Permintaan yang
-  // mengubah data selalu terkunci ke PT akunnya sendiri.
-  if (user.role === "super_admin" || (user.role === "pemantau" && req.method === "GET")) {
+  // Pemantau boleh memilih PT lain untuk membaca (GET) dan untuk chat/atensi
+  // (/api/chat/*, dibatasi izin chat.use di tiap rute). Perubahan data lain
+  // selalu terkunci ke PT akunnya sendiri.
+  const pemantauBolehPilihPt =
+    user.role === "pemantau" &&
+    (req.method === "GET" || String(req.originalUrl || req.path || "").startsWith("/api/chat/"));
+  if (user.role === "super_admin" || pemantauBolehPilihPt) {
     const q = Number(req.query.companyId || req.body?.companyId);
     if (Number.isInteger(q) && q > 0) return q;
   }

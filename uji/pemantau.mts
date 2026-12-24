@@ -70,7 +70,7 @@ try {
     const izin = r.body?.user?.permissions ?? {};
     cek("izin melihat monitoring aktif", izin["monitoring.view"] === true);
     const izinUbah = ["users.manage", "settings.manage", "patrols.manage", "shifts.manage", "sos.trigger", "sos.respond",
-      "attendance.approve", "incidents.manage", "payroll.manage", "kasbon.approve", "chat.use", "rbac.manage"];
+      "attendance.approve", "incidents.manage", "payroll.manage", "kasbon.approve", "chat.moderate", "chat.manage_rooms", "rbac.manage"];
     const bocor = izinUbah.filter((k) => izin[k] === true);
     cek("TIDAK punya satu pun izin mengubah", bocor.length === 0, bocor.join(","));
 
@@ -96,6 +96,27 @@ try {
     }
     const cpBocor = db.prepare(`SELECT COUNT(*) AS n FROM checkpoints WHERE code = 'UJIPMT'`).get() as any;
     cek("  tidak ada data yang terlanjur tertulis", Number(cpBocor.n) === 0);
+
+    console.log("--- Chat semua anggota & atensi seperti Danru (PT lain) ---");
+    let rr = await api(tok, `/api/chat/rooms?companyId=${ptLain.id}`);
+    const ruang = (rr.body?.rooms ?? []).find((x: any) => x.site_id === null) ?? rr.body?.rooms?.[0];
+    cek("daftar ruang chat PT lain bisa dibuka", rr.status === 200 && Boolean(ruang), `status=${rr.status}`);
+    if (ruang) {
+      rr = await api(tok, `/api/chat/rooms/${ruang.id}/messages?companyId=${ptLain.id}`, {
+        method: "POST",
+        body: JSON.stringify({ body: "UJI-PEMANTAU-CHAT" }),
+      });
+      cek("Pemantau BISA kirim chat ke anggota PT lain", rr.status === 200 || rr.status === 201, `status=${rr.status} ${rr.body?.error || ""}`);
+    }
+    rr = await api(tok, `/api/chat/attentions?companyId=${ptLain.id}`, {
+      method: "POST",
+      body: JSON.stringify({ body: "UJI-PEMANTAU-ATENSI", duration: "shift", siteId: siteLain.id }),
+    });
+    cek("Pemantau BISA kirim atensi ke site PT lain", rr.status === 200 || rr.status === 201, `status=${rr.status} ${rr.body?.error || ""}`);
+    const atensi = db.prepare(`SELECT company_id, site_id FROM chat_attentions WHERE body = 'UJI-PEMANTAU-ATENSI' ORDER BY id DESC LIMIT 1`).get() as any;
+    cek("  atensi tercatat di PT & site tujuan", Number(atensi?.company_id) === ptLain.id && Number(atensi?.site_id) === Number(siteLain.id));
+    rr = await api(tok, `/api/chat/attentions?companyId=${ptLain.id}`);
+    cek("  panel atensi menandai Pemantau sebagai pengirim", rr.status === 200 && rr.body?.canSend === true, `canSend=${rr.body?.canSend}`);
   }
 
   console.log("--- Siapa yang boleh menjadikan Pemantau ---");
@@ -125,6 +146,15 @@ try {
   }
 } finally {
   db.prepare(`DELETE FROM sessions WHERE device_fingerprint = ?`).run(FP);
+  try {
+    const ids = (db.prepare(`SELECT id FROM chat_attentions WHERE body = 'UJI-PEMANTAU-ATENSI'`).all() as any[]).map((x) => x.id);
+    for (const id of ids) {
+      db.prepare(`DELETE FROM app_notifications WHERE kind = 'chat_attention' AND ref_id = ?`).run(id);
+      try { db.prepare(`DELETE FROM chat_attention_acks WHERE attention_id = ?`).run(id); } catch { /* tabel opsional */ }
+      db.prepare(`DELETE FROM chat_attentions WHERE id = ?`).run(id);
+    }
+    db.prepare(`DELETE FROM chat_messages WHERE body LIKE '%UJI-PEMANTAU-%'`).run();
+  } catch (e) { console.log("bersih chat:", String(e)); }
   if (idPemantau) db.prepare(`DELETE FROM users WHERE id = ?`).run(idPemantau);
 }
 console.log(`\n${gagal === 0 ? "SEMUA UJI PEMANTAU LULUS" : `${gagal} UJI GAGAL`}`);

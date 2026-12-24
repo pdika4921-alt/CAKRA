@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { menuTersembunyi } from "@/lib/dashboard-nav";
 import { findMyAttendance } from "@/lib/format";
 import { useApprovalSummary } from "@/lib/use-approval-summary";
 import { currentRound, hhmm, nextRound, roundTitle, useMyPatrolRounds } from "@/lib/patrol-rounds";
@@ -226,6 +227,7 @@ export default function AndroidBerandaPage() {
     // Izin yang sama dengan penjaga rute di App.tsx, sehingga menu yang
     // tampil selalu bisa dibuka (tidak dialihkan kembali ke Peta).
     const key = item.to.split("?")[0];
+    if (menuTersembunyi(role, key)) return false;
     const required = MENU_PERMISSIONS[key];
     if (!required) return item.roles.includes(role);
     return required.some((permission) => can(permission));
