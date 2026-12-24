@@ -169,13 +169,24 @@ export default function PatrolsPage() {
   const navigate = useNavigate();
   const { t } = useBahasa();
   const [searchParams] = useSearchParams();
-  const { user, sites, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
+  const { user, sites, companies, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
   const qc = useQueryClient();
 
   const [qrImages, setQrImages] = useState<Record<number, string>>({});
   const [printQrModal, setPrintQrModal] = useState(false);
   const [newCpOpen, setNewCpOpen] = useState(false);
   const [cpSiteId, setCpSiteId] = useState("1");
+  /*
+    Buat Barcode: pilih PT dulu, lalu site milik PT itu, supaya barcode
+    tercatat di PT & site yang benar. Selain Super Admin, PT terkunci ke PT
+    akunnya sendiri.
+  */
+  const cpSuperAdmin = user?.role === "super_admin";
+  const [cpCompanyId, setCpCompanyId] = useState<number | null>(null);
+  const cpPt = cpSuperAdmin ? cpCompanyId : user?.company_id ?? null;
+  const cpSites = sites.filter((s) => !cpPt || s.company_id === cpPt);
+  const cpNamaPt = companies.find((c) => c.id === cpPt)?.name;
+  const cpNamaSite = cpSites.find((s) => String(s.id) === cpSiteId)?.name;
   const [cpCode, setCpCode] = useState("");
   const [cpName, setCpName] = useState("");
   const [cpRadius, setCpRadius] = useState("35");
@@ -362,7 +373,11 @@ export default function PatrolsPage() {
 
   useEffect(() => {
     if (newCpOpen && !cpLocation && !cpLocationLoading) void captureCheckpointLocation();
-    if (newCpOpen) setCpSiteId(String(selectedSiteId ?? sites[0]?.id ?? 1));
+    if (newCpOpen) {
+      const awal = sites.find((s) => s.id === selectedSiteId) ?? sites.find((s) => s.company_id === selectedCompanyId) ?? sites[0];
+      setCpCompanyId(selectedCompanyId ?? awal?.company_id ?? null);
+      setCpSiteId(String(awal?.id ?? ""));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newCpOpen]);
 
@@ -417,6 +432,7 @@ export default function PatrolsPage() {
       return apiFetch("/api/checkpoints", {
         method: "POST",
         body: JSON.stringify({
+          companyId: cpSuperAdmin ? cpPt ?? undefined : undefined,
           siteId: Number(cpSiteId),
           code: cpCode,
           name: cpName,
@@ -776,16 +792,46 @@ export default function PatrolsPage() {
         title={IS_ANDROID_BUILD ? t("patroli.buatBarcodeJudul") : t("patroli.buatBarcodeQr")}
       >
         <div className="space-y-3 text-sm">
-          <div>
-            <label className="mb-1 block font-medium">Site</label>
-            <Select value={cpSiteId} onChange={(e) => setCpSiteId(e.target.value)}>
-              {sites.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
+          {/* 1. PT → 2. Site milik PT itu, agar barcode tepat sasaran. */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block font-medium">{t("patroli.cpPt")}</label>
+              {cpSuperAdmin ? (
+                <Select
+                  value={cpPt ?? ""}
+                  onChange={(e) => {
+                    const id = Number(e.target.value);
+                    setCpCompanyId(id);
+                    setCpSiteId(String(sites.find((s) => s.company_id === id)?.id ?? ""));
+                  }}
+                >
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <p className="rounded-lg border border-[var(--lp-line)] px-3 py-2 font-semibold">{cpNamaPt ?? "-"}</p>
+              )}
+            </div>
+            <div>
+              <label className="mb-1 block font-medium">{t("patroli.cpSite")}</label>
+              <Select value={cpSiteId} onChange={(e) => setCpSiteId(e.target.value)}>
+                {cpSites.length === 0 ? <option value="">{t("patroli.cpTanpaSite")}</option> : null}
+                {cpSites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
           </div>
+          {cpNamaPt && cpNamaSite ? (
+            <p className="rounded-lg bg-[var(--lp-paper)] px-3 py-2 text-xs font-semibold text-[var(--lp-ink)]">
+              {t("patroli.cpTujuan", { pt: cpNamaPt, site: cpNamaSite })}
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block font-medium">
@@ -859,7 +905,7 @@ export default function PatrolsPage() {
             <Button
               size="sm"
               onClick={() => createCpMutation.mutate()}
-              disabled={!cpCode || !cpName || !cpLocation || createCpMutation.isPending}
+              disabled={!cpCode || !cpName || !cpLocation || !cpSiteId || createCpMutation.isPending}
             >
               {t("patroli.buatBarcodeSimpan")}
             </Button>

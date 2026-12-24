@@ -4036,11 +4036,26 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     // Pembuatan barcode/QR checkpoint hanya untuk peran dengan izin kelola patroli.
     requirePermission("patrols.manage"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req);
       const { siteId, code, name, radiusM, sequenceOrder } = req.body || {};
       const location = readDeviceLocation(req.body);
       if (!code || !name || !siteId) {
         return res.status(400).json({ error: "Kode, nama, dan site checkpoint wajib diisi." });
+      }
+      /*
+        Barcode harus tercatat di PT PEMILIK site. Super Admin memilih PT di
+        dialog (companyId); bila tidak dikirim, PT diambil dari site. Peran
+        lain terkunci ke PT-nya sendiri dan tidak boleh memakai site PT lain.
+      */
+      const pemilikSite = db.prepare(`SELECT company_id FROM sites WHERE id = ?`).get(Number(siteId)) as
+        | { company_id: number }
+        | undefined;
+      if (!pemilikSite) return res.status(400).json({ error: "Site tidak ditemukan." });
+      const companyId =
+        req.user!.role === "super_admin" && !req.body?.companyId
+          ? Number(pemilikSite.company_id)
+          : resolveCompanyScope(req);
+      if (Number(pemilikSite.company_id) !== companyId) {
+        return res.status(400).json({ error: "Site yang dipilih bukan milik PT ini. Pilih PT dan site yang sesuai." });
       }
       if (!location) {
         return res
