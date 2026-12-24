@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
+import "@/beranda-avatar.css";
 import {
   ArrowRight,
   Bell,
@@ -275,12 +276,21 @@ export default function AndroidBerandaPage() {
           >
             <img className="lp-beranda-cs-img" src="/gambar/ICONMENU/menu_cs.png" alt="" />
           </button>
-          <FotoPengguna
-            className="lp-beranda-avatar"
-            nama={user?.full_name || firstName}
-            foto={user?.profile_photo_url}
-            inisial={firstName.slice(0, 1).toUpperCase()}
-          />
+          {/* Foto ditekan → langsung ke halaman Profil. */}
+          <button
+            type="button"
+            className="lp-beranda-avatar-tombol"
+            onClick={(e) => { e.stopPropagation(); navigate("/dashboard/profile"); }}
+            aria-label={t("beranda.bukaProfil")}
+            title={t("beranda.bukaProfil")}
+          >
+            <FotoPengguna
+              className="lp-beranda-avatar"
+              nama={user?.full_name || firstName}
+              foto={user?.profile_photo_url}
+              inisial={firstName.slice(0, 1).toUpperCase()}
+            />
+          </button>
         </div>
       </header>
 

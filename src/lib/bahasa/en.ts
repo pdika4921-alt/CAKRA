@@ -83,6 +83,7 @@ export const en: Record<KunciTeks, string> = {
   "beranda.halo": "Hello, {nama}",
   "beranda.sub": "All operational menus are here.",
   "beranda.cs": "Customer Service",
+  "beranda.bukaProfil": "Open profile",
   "beranda.pengumuman": "Announcement",
   "beranda.apelSore": "Today's Summary",
   "beranda.onlineKepatuhan": "Online {online} · Patrol compliance {kepatuhan}",

@@ -85,6 +85,7 @@ export const id = {
   "beranda.halo": "Halo, {nama}",
   "beranda.sub": "Semua menu operasional ada di sini.",
   "beranda.cs": "Customer Service",
+  "beranda.bukaProfil": "Buka profil",
   "beranda.pengumuman": "Pengumuman",
   "beranda.apelSore": "Ringkasan Hari Ini",
   "beranda.onlineKepatuhan": "Online {online} · Kepatuhan patroli {kepatuhan}",
