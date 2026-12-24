@@ -2,18 +2,18 @@
  * Kartu pembaruan di APK (dipasang sekali di App.tsx).
  *
  * - Saat dibuka / kembali ke depan (maks. tiap 30 menit) mengecek VPS.
- * - Tampilan baru diunduh diam-diam (hanya berkas yang berubah), lalu muncul
- *   kartu "Tampilan baru siap" → Muat ulang / Nanti.
- * - APK baru (perubahan native) → kartu dengan tombol "Update": unduh APK
- *   lalu membuka pemasang Android. Tidak perlu lagi membagikan APK lewat WA.
+ * - Semua kabar tampil sebagai "live pill" di atas header.
+ * - Tampilan baru diunduh diam-diam (hanya berkas yang berubah), lalu pill
+ *   "Tampilan baru siap" → Muat ulang / tutup.
+ * - APK baru (perubahan native) → pill "Update x tersedia" dengan tombol
+ *   Update: unduh APK (persen tampil di pill) lalu membuka pemasang Android.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Download, RefreshCw, X } from "lucide-react";
 import { useBahasa } from "@/lib/bahasa";
 import {
   EVENT_CEK_MANUAL,
   cekPembaruan,
-  formatUkuran,
   infoNative,
   konfirmasiBundel,
   pasangApkTerunduh,
@@ -23,6 +23,7 @@ import {
   unduhDanPasangApk,
   type TawaranApk,
 } from "@/lib/pembaruan";
+import "@/pembaruan-pill.css";
 
 const JEDA_CEK_MS = 30 * 60 * 1000;
 
@@ -154,76 +155,74 @@ export default function PembaruanAplikasi() {
 
   if (!tampilApk && !tampilWeb && !kabar) return null;
 
-  const tombolUtama =
-    "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60";
-  const tombolKedua = "shrink-0 rounded-full px-3 py-2 text-sm font-semibold text-slate-500";
-  const baris =
-    "pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-slate-900 shadow-2xl";
+  /*
+    "Live pill": satu kapsul melayang di atas header (dekat status bar) agar
+    pembaruan langsung terlihat di halaman mana pun, tanpa menutupi konten.
+  */
+  let isi: React.ReactNode = null;
+  let catatan: React.ReactNode = null;
+  let nada = "is-info";
+  let persen: number | null = null;
+
+  if (tampilApk && apk) {
+    nada = statusApk.tahap === "gagal" ? "is-galat" : "is-apk";
+    const judul =
+      statusApk.tahap === "unduh"
+        ? t("pembaruan.mengunduh", { persen: statusApk.persen })
+        : t("pembaruan.apkJudul", { versi: apk.versionName });
+    if (statusApk.tahap === "unduh") persen = statusApk.persen;
+    isi = (
+      <>
+        <span className="lp-upd-titik" aria-hidden="true" />
+        <Download className="lp-upd-ikon" aria-hidden="true" />
+        <span className="lp-upd-teks">{judul}</span>
+        {statusApk.tahap === "izin" ? (
+          <button type="button" className="lp-upd-tombol" onClick={() => void pasangLagi(statusApk.jalur)}>
+            {t("pembaruan.pasang")}
+          </button>
+        ) : statusApk.tahap !== "unduh" ? (
+          <button type="button" className="lp-upd-tombol" onClick={() => void mulaiUpdateApk()}>
+            {t("pembaruan.update")}
+          </button>
+        ) : null}
+        {!apk.wajib && statusApk.tahap !== "unduh" ? (
+          <button type="button" aria-label={t("pembaruan.nanti")} className="lp-upd-tutup" onClick={() => setApkDitunda(true)}>
+            <X aria-hidden="true" />
+          </button>
+        ) : null}
+      </>
+    );
+    if (statusApk.tahap === "izin") catatan = t("pembaruan.izinDesk");
+    else if (statusApk.tahap === "gagal") catatan = t("pembaruan.gagal", { pesan: statusApk.pesan });
+    else if (apk.wajib) catatan = t("pembaruan.apkWajibSingkat");
+  } else if (tampilWeb) {
+    nada = "is-web";
+    isi = (
+      <>
+        <span className="lp-upd-titik" aria-hidden="true" />
+        <RefreshCw className="lp-upd-ikon" aria-hidden="true" />
+        <span className="lp-upd-teks">{t("pembaruan.webSiapJudul")}</span>
+        <button type="button" className="lp-upd-tombol" onClick={() => void terapkanWeb().catch(() => setWebDitunda(true))}>
+          {t("pembaruan.muatUlang")}
+        </button>
+        <button type="button" aria-label={t("pembaruan.nanti")} className="lp-upd-tutup" onClick={() => setWebDitunda(true)}>
+          <X aria-hidden="true" />
+        </button>
+      </>
+    );
+  } else if (kabar) {
+    isi = <span className="lp-upd-teks">{kabar.teks}</span>;
+  }
 
   return (
     <>
-      {tampilApk && apk?.wajib ? <div className="fixed inset-0 z-[9998] bg-black/50" aria-hidden="true" /> : null}
-      <div
-        className="pointer-events-none fixed inset-x-0 z-[9999] flex justify-center px-4"
-        style={{ bottom: "calc(var(--app-safe-bottom, 0px) + 84px)" }}
-        role="status"
-      >
-        {tampilApk && apk ? (
-          <div className="pointer-events-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-3 text-slate-900 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="shrink-0 rounded-xl bg-blue-50 p-2 text-blue-600">
-                <Download className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{t("pembaruan.apkJudul", { versi: apk.versionName })}</p>
-                <p className="text-xs text-slate-500">
-                  {apk.wajib ? t("pembaruan.apkWajibSingkat") : formatUkuran(apk.ukuran)}
-                </p>
-              </div>
-              {statusApk.tahap === "izin" ? (
-                <button type="button" className={tombolUtama} onClick={() => void pasangLagi(statusApk.jalur)}>
-                  {t("pembaruan.pasang")}
-                </button>
-              ) : (
-                <button type="button" className={tombolUtama} disabled={statusApk.tahap === "unduh"} onClick={() => void mulaiUpdateApk()}>
-                  {statusApk.tahap === "unduh" ? `${statusApk.persen}%` : t("pembaruan.update")}
-                </button>
-              )}
-              {!apk.wajib && statusApk.tahap !== "unduh" ? (
-                <button type="button" aria-label={t("pembaruan.nanti")} className="shrink-0 p-1 text-slate-400" onClick={() => setApkDitunda(true)}>
-                  <X className="h-4 w-4" />
-                </button>
-              ) : null}
-            </div>
-            {apk.catatan ? <p className="mt-2 line-clamp-2 text-xs text-slate-600">{apk.catatan}</p> : null}
-            {statusApk.tahap === "unduh" ? (
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full bg-blue-600 transition-all" style={{ width: `${statusApk.persen}%` }} />
-              </div>
-            ) : null}
-            {statusApk.tahap === "izin" ? (
-              <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">{t("pembaruan.izinDesk")}</p>
-            ) : null}
-            {statusApk.tahap === "gagal" ? (
-              <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-800">
-                {t("pembaruan.gagal", { pesan: statusApk.pesan })}
-              </p>
-            ) : null}
-          </div>
-        ) : tampilWeb ? (
-          <div className={baris}>
-            <RefreshCw className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
-            <p className="min-w-0 flex-1 text-sm font-semibold">{t("pembaruan.webSiapJudul")}</p>
-            <button type="button" className={tombolKedua} onClick={() => setWebDitunda(true)}>
-              {t("pembaruan.nanti")}
-            </button>
-            <button type="button" className={tombolUtama} onClick={() => void terapkanWeb().catch(() => setWebDitunda(true))}>
-              {t("pembaruan.muatUlang")}
-            </button>
-          </div>
-        ) : kabar ? (
-          <div className="pointer-events-auto rounded-full bg-slate-900/90 px-4 py-2 text-sm text-white shadow-lg">{kabar.teks}</div>
-        ) : null}
+      {tampilApk && apk?.wajib ? <div className="lp-upd-tirai" aria-hidden="true" /> : null}
+      <div className="lp-upd-wadah" role="status" aria-live="polite">
+        <div className={"lp-upd-pill " + nada}>
+          {persen !== null ? <span className="lp-upd-progres" style={{ width: `${persen}%` }} aria-hidden="true" /> : null}
+          {isi}
+        </div>
+        {catatan ? <p className={"lp-upd-catatan " + nada}>{catatan}</p> : null}
       </div>
     </>
   );

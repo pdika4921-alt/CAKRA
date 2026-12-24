@@ -418,6 +418,75 @@ cek(
   sumber.includes('timeZone: "Asia/Jakarta"') && sumber.includes("SOS-"),
 );
 
+// ---------------------------------------------------------------------------
+console.log("\n--- 7. Super Admin menangani SOS dari PT lain ---");
+// ---------------------------------------------------------------------------
+/*
+  Super Admin menerima SOS dari SEMUA PT. Dulu setiap rute tangani SOS
+  mencari tiket memakai PT milik akun Super Admin sendiri, sehingga SOS dari
+  PT lain dijawab 404 "SOS tidak ditemukan" saat ditekan "Tangani".
+*/
+{
+  const sa = db.prepare(`SELECT id, company_id FROM users WHERE role = 'super_admin' AND is_active = 1 ORDER BY id LIMIT 1`).get() as any;
+  const lain = sa
+    ? (db.prepare(
+        `SELECT s.id AS site_id, s.company_id, u.id AS user_id FROM sites s JOIN users u ON u.company_id = s.company_id
+          WHERE s.company_id <> ? AND u.is_active = 1 ORDER BY s.id LIMIT 1`,
+      ).get(sa.company_id) as any)
+    : null;
+  cek("database uji punya Super Admin dan PT lain", Boolean(sa && lain));
+  if (sa && lain) {
+    const buat = () =>
+      Number(
+        db.prepare(
+          `INSERT INTO sos_alerts (company_id, site_id, user_id, lat, lng, accuracy_m, location_source, status, escalation_level, note, ticket_no, emergency_type, dispatch_mode)
+           VALUES (?, ?, ?, -6.2, 106.8, 10, 'device_gps', 'active', 1, 'uji-sos-lintas-pt', ?, 'Darurat Umum', 'targeted')`,
+        ).run(lain.company_id, lain.site_id, lain.user_id, `UJI-SOSX-${crypto.randomUUID().slice(0, 8)}`).lastInsertRowid,
+      );
+    const bersih = (id: number) => {
+      for (const t of ["sos_location_trail", "sos_responders", "sos_recipients"]) db.prepare(`DELETE FROM ${t} WHERE sos_id = ?`).run(id);
+      db.prepare(`DELETE FROM sos_alerts WHERE id = ?`).run(id);
+    };
+    const tokSa = sesiUntuk(sa.id);
+    const a = buat();
+    cekSama("Super Admin BOLEH membuka detail SOS PT lain", (await api(tokSa, `/api/sos/${a}`)).status, 200);
+    const r = await api(tokSa, `/api/sos/${a}/respond`, { method: "POST", body: JSON.stringify({ action: "menuju" }) });
+    cekSama("Super Admin BOLEH menangani (menuju) SOS PT lain", r.status, 200);
+    cekSama("  responder tercatat di PT SOS, bukan PT Super Admin",
+      (db.prepare(`SELECT company_id FROM sos_responders WHERE sos_id = ? LIMIT 1`).get(a) as any)?.company_id, lain.company_id);
+    const tutup = await api(tokSa, `/api/sos/${a}/close`, { method: "POST", body: JSON.stringify({ closureStatus: "handled", note: "aman" }) });
+    cekSama("Super Admin BOLEH menutup SOS PT lain", tutup.status, 200);
+    cekSama("  status SOS menjadi resolved", (db.prepare(`SELECT status FROM sos_alerts WHERE id = ?`).get(a) as any)?.status, "resolved");
+    bersih(a);
+
+    const b = buat();
+    const st = await api(tokSa, `/api/sos/${b}/status`, { method: "PATCH", body: JSON.stringify({ status: "acknowledged" }) });
+    cekSama("Super Admin BOLEH ubah status SOS PT lain (monitoring)", st.status, 200);
+    const selesai = await api(tokSa, `/api/sos/${b}/status`, { method: "PATCH", body: JSON.stringify({ status: "resolved" }) });
+    cekSama("Super Admin BOLEH menyelesaikan SOS PT lain (monitoring)", selesai.status, 200);
+    bersih(b);
+
+    // Alarm yang dipulihkan saat aplikasi dibuka ulang (?penerima=1) harus
+    // menemukan SOS PT lain yang memang dikirim ke Super Admin.
+    const d = buat();
+    db.prepare(`INSERT INTO sos_recipients (company_id, sos_id, user_id, user_name, user_role, reason, escalation_level, was_online) VALUES (?, ?, ?, 'SA', 'super_admin', 'super_admin', 1, 1)`)
+      .run(lain.company_id, d, sa.id);
+    const daftar = await api(tokSa, `/api/sos/alerts?status=active&page_size=5&penerima=1`);
+    const isiDaftar = JSON.stringify(daftar.body ?? {});
+    cek("alarm Super Admin (penerima=1) memuat SOS PT lain", daftar.status === 200 && isiDaftar.includes(`"id":${d},`), `status=${daftar.status}`);
+    bersih(d);
+
+    // Isolasi tetap: admin PT biasa tetap tidak boleh menyentuh SOS PT lain.
+    const adm = db.prepare(`SELECT id FROM users WHERE company_id = ? AND role IN ('company_admin','supervisor') AND is_active = 1 LIMIT 1`).get(sa.company_id) as any;
+    if (adm) {
+      const c = buat();
+      const tokAdm = sesiUntuk(adm.id);
+      cekSama("admin/komandan PT lain TETAP ditolak menangani SOS PT lain", (await api(tokAdm, `/api/sos/${c}/respond`, { method: "POST", body: JSON.stringify({ action: "menuju" }) })).status, 404);
+      bersih(c);
+    }
+  }
+}
+
 console.log(`\n${gagal === 0 ? "SEMUA UJI SOS LULUS" : `${gagal} UJI GAGAL`}`);
 db.prepare("DELETE FROM sessions WHERE device_fingerprint = 'uji-sos'").run();
 process.exit(gagal === 0 ? 0 : 1);

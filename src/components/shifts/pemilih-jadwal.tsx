@@ -14,7 +14,7 @@
  */
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, CheckCircle2, FileSpreadsheet, Layers } from "lucide-react";
+import { CalendarRange, CheckCircle2, FileSpreadsheet } from "lucide-react";
 import { Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { useBahasa } from "@/lib/bahasa";
@@ -121,14 +121,10 @@ export function PemilihJadwal(props: {
   };
 
   return (
-    <section className="lp-pjadwal" aria-labelledby="lp-pjadwal-judul">
-      <h2 id="lp-pjadwal-judul" className="lp-pjadwal-judul">
-        <Layers aria-hidden="true" /> {t("shift.pilih.judul")}
-      </h2>
-
+    <section className="lp-pjadwal" aria-label={t("shift.pilih.judul")}>
       <div className="lp-pjadwal-target">
         <label>
-          <span>{t("shift.pilih.langkah1Pt")}</span>
+          <span>{t("shift.pilih.labelPt")}</span>
           {props.isSuperAdmin ? (
             <Select
               value={props.companyId ?? ""}
@@ -146,7 +142,7 @@ export function PemilihJadwal(props: {
           )}
         </label>
         <label>
-          <span>{t("shift.pilih.langkah1Site")}</span>
+          <span>{t("shift.pilih.labelSite")}</span>
           <Select
             value={props.siteId ?? ""}
             onChange={(e) => props.onPilihSite(Number(e.target.value))}
@@ -162,55 +158,47 @@ export function PemilihJadwal(props: {
         </label>
       </div>
 
-      <p className="lp-pjadwal-langkah">{t("shift.pilih.langkah2")}</p>
-      <div className="lp-pjadwal-opsi">
+      {/* Dua tombol ringkas; yang dipakai site ini ditandai centang. */}
+      <div className="lp-pjadwal-opsi" role="group" aria-label={t("shift.pilih.langkah2")}>
         <button
           type="button"
-          className={`lp-pjadwal-kartu ${metodeAktif === "berpola" ? "is-aktif" : ""}`}
+          className={`lp-pjadwal-tombol ${metodeAktif === "berpola" ? "is-aktif" : ""}`}
+          aria-pressed={metodeAktif === "berpola"}
+          title={t("shift.pilih.berpolaDesk")}
           disabled={!props.siteId || simpanMode.isPending}
           onClick={() => void pilih("berpola")}
         >
-          <CalendarRange aria-hidden="true" />
-          <strong>{t("shift.buatJadwalBerpola")}</strong>
-          <small>{t("shift.pilih.berpolaDesk")}</small>
-          {metodeAktif === "berpola" ? (
-            <em>
-              <CheckCircle2 aria-hidden="true" /> {t("shift.pilih.dipakai")}
-            </em>
-          ) : null}
+          {metodeAktif === "berpola" ? <CheckCircle2 aria-hidden="true" /> : <CalendarRange aria-hidden="true" />}
+          {t("shift.pilih.tBerpola")}
         </button>
         <button
           type="button"
-          className={`lp-pjadwal-kartu ${metodeAktif === "import" ? "is-aktif" : ""}`}
+          className={`lp-pjadwal-tombol ${metodeAktif === "import" ? "is-aktif" : ""}`}
+          aria-pressed={metodeAktif === "import"}
+          title={t("shift.pilih.importDesk")}
           disabled={!props.siteId || simpanMode.isPending}
           onClick={() => void pilih("import")}
         >
-          <FileSpreadsheet aria-hidden="true" />
-          <strong>{t("shift.imp.tombol")}</strong>
-          <small>{t("shift.pilih.importDesk")}</small>
-          {metodeAktif === "import" ? (
-            <em>
-              <CheckCircle2 aria-hidden="true" /> {t("shift.pilih.dipakai")}
-            </em>
-          ) : null}
+          {metodeAktif === "import" ? <CheckCircle2 aria-hidden="true" /> : <FileSpreadsheet aria-hidden="true" />}
+          {t("shift.pilih.tImport")}
         </button>
       </div>
 
-      {props.siteId ? (
-        <p className="lp-pjadwal-mode">
-          {t(mode === "TERJADWAL" ? "shift.pilih.statusImport" : "shift.pilih.statusBerpola", { site: namaSite })}
-          {!props.isSuperAdmin ? ` ${t("shift.mode.hanyaSuper")}` : ""}
-        </p>
-      ) : null}
-
-      <button
-        type="button"
-        className="lp-pjadwal-standar"
-        disabled={standar.isPending || !props.companyId}
-        onClick={() => standar.mutate()}
-      >
-        {t("shift.mode.pasangStandar")}
-      </button>
+      <div className="lp-pjadwal-bawah">
+        {props.siteId ? (
+          <span className="lp-pjadwal-mode">
+            {t(mode === "TERJADWAL" ? "shift.pilih.statusImport" : "shift.pilih.statusBerpola", { site: namaSite })}
+          </span>
+        ) : <span />}
+        <button
+          type="button"
+          className="lp-pjadwal-standar"
+          disabled={standar.isPending || !props.companyId}
+          onClick={() => standar.mutate()}
+        >
+          {t("shift.pilih.standarSingkat")}
+        </button>
+      </div>
 
       {pesan ? (
         <p role={pesan.ok ? "status" : "alert"} className={`lp-pjadwal-pesan ${pesan.ok ? "is-ok" : "is-galat"}`}>

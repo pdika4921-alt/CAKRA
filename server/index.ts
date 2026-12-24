@@ -2327,13 +2327,20 @@ async function startServer() {
     const pageSize = Math.min(100, Math.max(1, Number(page_size) || 10));
     const offset = (pageNum - 1) * pageSize;
 
-    let siteIdNum = site_id ? Number(site_id) : (req.user!.site_id || null);
+    const modePenerima = String(req.query.penerima || "") === "1";
+    // Mode penerima: penyaringan utama adalah sos_recipients milik pengguna ini,
+    // jadi site bawaan akun tidak dipakai (SOS site lain yang memang dikirim
+    // ke pengguna ini tetap harus berbunyi).
+    let siteIdNum = site_id ? Number(site_id) : modePenerima ? null : (req.user!.site_id || null);
     if (req.user!.role === "client" && req.user!.site_id) {
       siteIdNum = req.user!.site_id;
     }
 
-    const conditions: string[] = ["sa.company_id = ?"];
-    const params: any[] = [companyId];
+    // Super Admin menerima SOS dari semua PT: di mode penerima tanpa PT
+    // pilihan, jangan kunci ke PT akunnya sendiri.
+    const lintasPt = modePenerima && req.user!.role === "super_admin" && !req.query.companyId;
+    const conditions: string[] = lintasPt ? ["1 = 1"] : ["sa.company_id = ?"];
+    const params: any[] = lintasPt ? [] : [companyId];
 
     if (siteIdNum) {
       conditions.push("sa.site_id = ?");
@@ -2342,7 +2349,7 @@ async function startServer() {
 
     // ?penerima=1: hanya SOS yang memang dikirim ke pengguna ini (alarm di HP
     // saat aplikasi dibuka tidak boleh berbunyi untuk SOS site lain).
-    if (String(req.query.penerima || "") === "1") {
+    if (modePenerima) {
       conditions.push("EXISTS (SELECT 1 FROM sos_recipients rr WHERE rr.sos_id = sa.id AND rr.user_id = ?)");
       params.push(req.user!.id);
     }
@@ -2690,6 +2697,20 @@ async function startServer() {
     }
   }
 
+  /*
+    PT pemilik tiket SOS untuk rute /api/sos/:id/*. Super Admin menerima SOS
+    dari SEMUA PT, jadi tiket harus dicari di PT tiket itu sendiri — memakai PT
+    akun Super Admin membuat SOS PT lain dijawab 404 saat ditekan "Tangani".
+    Peran lain tetap terkunci di PT-nya sendiri (isolasi multi-PT).
+  */
+  function ptTiketSos(req: AuthenticatedRequest, sosId: number): number {
+    if (req.user!.role === "super_admin") {
+      const row = db.prepare(`SELECT company_id FROM sos_alerts WHERE id = ?`).get(sosId) as { company_id: number } | undefined;
+      if (row) return Number(row.company_id);
+    }
+    return resolveCompanyScope(req);
+  }
+
   function getSosAlert(companyId: number, sosId: number) {
     return db.prepare(`SELECT sa.*, u.full_name as guard_name, u.phone as guard_phone, s.name as site_name
       FROM sos_alerts sa JOIN users u ON u.id = sa.user_id JOIN sites s ON s.id = sa.site_id WHERE sa.id = ? AND sa.company_id = ?`).get(sosId, companyId) as any;
@@ -2970,8 +2991,8 @@ async function startServer() {
      dulu) menelan GET /api/sos/alarm-settings dan membalas 404 "SOS tidak
      ditemukan", sehingga nada alarm pilihan Super Admin tidak pernah dipakai. */
   app.get("/api/sos/:id(\\d+)", requireAuth, requirePermission("monitoring.view", "sos.respond", "sos.trigger"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
     const sosId = Number(req.params.id);
+    const companyId = ptTiketSos(req, sosId);
     const detail = sosDetailPayload(companyId, sosId);
     if (!detail) return res.status(404).json({ error: "SOS tidak ditemukan." });
     const user = req.user!;
@@ -2982,7 +3003,7 @@ async function startServer() {
   });
 
   app.post("/api/sos/:id/location", requireAuth, requirePermission("sos.trigger", "sos.respond"), rateLimit(120, 60_000), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sosId = Number(req.params.id); const companyId = ptTiketSos(req, sosId);
     const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
     if (String(sos.status) === "resolved") return res.status(409).json({ error: "SOS sudah ditutup." });
     const isSender = Number(sos.user_id) === Number(req.user!.id);
@@ -3000,7 +3021,7 @@ async function startServer() {
   });
 
   app.post("/api/sos/:id/respond", requireAuth, requirePermission("sos.respond"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sosId = Number(req.params.id); const companyId = ptTiketSos(req, sosId);
     const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
     if (String(sos.status) === "resolved") return res.status(409).json({ error: "SOS sudah ditutup." });
     const action = String(req.body?.action || "melihat"); if (!["melihat", "menuju", "selesai"].includes(action)) return res.status(400).json({ error: "Aksi respons tidak valid." });
@@ -3024,7 +3045,7 @@ async function startServer() {
   });
 
   app.post("/api/sos/:id/cancel", requireAuth, requirePermission("sos.trigger", "sos.respond"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sosId = Number(req.params.id); const companyId = ptTiketSos(req, sosId);
     const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
     const canManage = izinPengguna(req, "sos.respond");
     if (Number(sos.user_id) !== Number(req.user!.id) && !canManage) return res.status(403).json({ error: "Hanya pengirim atau admin yang dapat membatalkan SOS." });
@@ -3039,7 +3060,7 @@ async function startServer() {
   });
 
   app.post("/api/sos/:id/evidence", requireAuth, requirePermission("sos.trigger","sos.respond"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sosId = Number(req.params.id); const companyId = ptTiketSos(req, sosId);
     const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
     const isSender = Number(sos.user_id) === Number(req.user!.id);
     const canManage = izinPengguna(req, "sos.respond");
@@ -3062,7 +3083,7 @@ async function startServer() {
   });
 
   app.post("/api/sos/:id/close", requireAuth, requirePermission("sos.respond", "sos.trigger"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+    const sosId = Number(req.params.id); const companyId = ptTiketSos(req, sosId);
     const sos = getSosAlert(companyId, sosId); if (!sos) return res.status(404).json({ error: "SOS tidak ditemukan." });
     const canManage = izinPengguna(req, "sos.respond");
     const isSender = Number(sos.user_id) === Number(req.user!.id);
@@ -3087,7 +3108,7 @@ async function startServer() {
     requireAuth,
     requirePermission("sos.respond"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req); const sosId = Number(req.params.id);
+      const sosId = Number(req.params.id); const companyId = ptTiketSos(req, sosId);
       const { status, resolutionNote } = req.body || {};
       if (!["acknowledged", "en_route", "resolved"].includes(status)) return res.status(400).json({ error: "Status SOS tidak valid." });
       if (status === "resolved") {

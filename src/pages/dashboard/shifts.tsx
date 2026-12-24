@@ -154,7 +154,6 @@ export default function ShiftsPage() {
   const isSuperAdmin = user?.role === "super_admin";
   // PT yang sedang dikelola: Super Admin memakai PT pilihan di header.
   const ptAktif = isSuperAdmin ? selectedCompanyId ?? null : user?.company_id ?? null;
-  const namaPtAktif = companies.find((c) => c.id === ptAktif)?.name;
   const sitePt = sites.filter((s) => !ptAktif || s.company_id === ptAktif);
   /*
     Site sasaran jadwal: dipilih di langkah awal (PT → site → berpola/import),
@@ -249,6 +248,8 @@ export default function ShiftsPage() {
     for (const r of rosters) jumlahPerHari.set(r.roster_date, (jumlahPerHari.get(r.roster_date) ?? 0) + 1);
     const hariIni = jakartaDateIso();
     const namaSiteTerpilih = sitePt.find((s) => s.id === siteTerpilih)?.name;
+    // Jam shift per kode, ditampilkan di bawah nama petugas (pengganti legend).
+    const jamShift = new Map(shifts.map((sh) => [sh.code, `${sh.start_time}–${sh.end_time}`]));
     const shiftClass = (code: string) => {
       const c = (code || "").toUpperCase();
       if (c.includes("PAGI") || c === "P12") return "amber";
@@ -285,11 +286,10 @@ export default function ShiftsPage() {
               <strong>
                 {namaSiteTerpilih ? t("shift.pilih.rosterSite", { site: namaSiteTerpilih }) : t("shift.judulAndroid")}
               </strong>
-              {namaPtAktif ? <span>{namaPtAktif}</span> : null}
             </div>
             {canManage ? (
               <button type="button" className="lp-jr-tambah" onClick={() => setRosterOpen(true)} aria-label={t("shift.tambahRosterAria")}>
-                <Plus aria-hidden="true" /> {t("shift.rosterPlus")}
+                <Plus aria-hidden="true" /> Roster
               </button>
             ) : null}
           </div>
@@ -332,16 +332,6 @@ export default function ShiftsPage() {
             })}
           </div>
 
-          {shifts.length ? (
-            <div className="lp-shift-legend lp-jr-legend">
-              {shifts.map((sh) => (
-                <div key={sh.id} className={"lp-shift-legend-pill is-" + shiftClass(sh.code)}>
-                  <span>{sh.code} · {sh.start_time}–{sh.end_time}</span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
           <div className="lp-jr-daftar">
             <p className="lp-jr-tanggal">
               {locale === "id-ID"
@@ -355,7 +345,7 @@ export default function ShiftsPage() {
                   <div key={r.id} className="lp-shift-roster-card">
                     <div className="lp-shift-roster-info">
                       <span className="lp-shift-roster-name">{r.full_name}</span>
-                      <span className="lp-shift-roster-meta">{r.site_name}</span>
+                      {jamShift.get(r.shift_code) ? <span className="lp-shift-roster-meta">{jamShift.get(r.shift_code)}</span> : null}
                     </div>
                     <span className={"lp-shift-badge is-" + shiftClass(r.shift_code)}>{r.shift_name}</span>
                   </div>
@@ -364,7 +354,6 @@ export default function ShiftsPage() {
             ) : (
               <div className="lp-shift-empty lp-jr-kosong">
                 <p>{t("shift.belumAdaRosterTanggal")}</p>
-                {canManage ? <button type="button" className="lp-shift-btn-outline" onClick={() => setRosterOpen(true)}>{t("shift.tambahRosterTanggal")}</button> : null}
               </div>
             )}
           </div>
