@@ -200,6 +200,25 @@ if (!superUser || !adminPt1 || !satpam) {
   await hapusSetting("absen.mode_pilih_shift");
 
   // -------------------------------------------------------------------------
+  console.log("--- Mode JADWAL BERPOLA: pilihan absen = kode PT (S, M, 12P, 12M) ---");
+  // -------------------------------------------------------------------------
+  r = await api(tokSatpam, `/api/attendance/shift-pilihan?siteId=${satpam.site_id}`);
+  const kodeBerpola: string[] = (r.body?.items ?? []).map((i: any) => String(i.kode));
+  cek("mode bawaan = BEBAS (berpola)", r.body?.mode === "BEBAS", r.body?.mode);
+  cek(
+    "kode PT S/M/12P/12M ditawarkan",
+    ["SIANG", "MALAM", "P12", "M12"].every((k) => kodeBerpola.includes(k)),
+    kodeBerpola.join(","),
+  );
+  cek(
+    "shift bawaan non-kode (PAGI 07–15, P reguler, REG) TIDAK ditawarkan",
+    !kodeBerpola.some((k) => ["PAGI", "PREG", "REG"].includes(k)),
+    kodeBerpola.join(","),
+  );
+  const nama12p = (r.body?.items ?? []).find((i: any) => i.kode === "P12")?.nama;
+  cek("nama tampil memakai kode jadwal (12P · ...)", String(nama12p).startsWith("12P"), String(nama12p));
+
+  // -------------------------------------------------------------------------
   console.log("--- Absen OFFLINE (waktu asli dari HP) ---");
   // -------------------------------------------------------------------------
   const jamServer = String(

@@ -12,7 +12,10 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   CUSTOM_PATTERN_ID,
+  KODE_BERPOLA_PT,
+  POLA_KODE_PT,
   SHIFT_PATTERNS,
+  slotLabel,
   generatePlan,
   periodDates,
   type PatternSlot,
@@ -431,6 +434,20 @@ for (const bulan of ["2026-09", "2026-11", "2026-12", "2027-02", "2027-08"]) {
 }
 cek("September = nama bulan terpanjang 9 huruf", "September".length, 9);
 cek("jumlahHariBulan Feb 2028", jumlahHariBulan(2028, 2), 29);
+
+// ---------------------------------------------------------------------------
+console.log("--- Generator berpola memakai kode jadwal PT (S, M, 12P, 12M, O) ---");
+// ---------------------------------------------------------------------------
+cek("ada pola bawaan yang memakai kode PT", POLA_KODE_PT.length > 0, true);
+cek(
+  "semua slot pola generator hanya kode PT atau off",
+  POLA_KODE_PT.every((p) => [...(p.cycle ?? []), ...(p.weekday ?? [])].every((x) => x === null || KODE_BERPOLA_PT.includes(x))),
+  true,
+);
+cek("pola dengan Pagi 8 jam (07–15) tidak ditawarkan", POLA_KODE_PT.some((p) => (p.cycle ?? []).includes("PAGI")), false);
+cek("label off = O", slotLabel(null), "O");
+cek("label 12 jam pagi = 12P", slotLabel("P12"), "12P");
+cek("label 12 jam malam = 12M", slotLabel("M12"), "12M");
 
 console.log(`\n${gagal === 0 ? "SEMUA UJI JADWAL BERPOLA LULUS" : `${gagal} UJI GAGAL`}`);
 process.exit(gagal === 0 ? 0 : 1);

@@ -106,6 +106,25 @@ export interface ShiftTersedia {
   toleransiTerlambatMenit: number;
 }
 
+/**
+ * Kode jadwal Cakra yang ditawarkan saat site memakai JADWAL BERPOLA (absen
+ * pilih shift sendiri): S, M, 12P, 12M. "O" = off, jadi tidak ada di pilihan.
+ * Label dipakai sebagai nama tampilan agar karyawan melihat kode yang sama
+ * dengan keterangan jadwal PT.
+ */
+export const KODE_PILIH_BERPOLA = new Map<string, string>([
+  ["SIANG", "S · Sore"],
+  ["MALAM", "M · Malam"],
+  ["P12", "12P · Pagi 12 Jam"],
+  ["M12", "12M · Malam 12 Jam"],
+]);
+/**
+ * Shift bawaan aplikasi yang bukan kode jadwal PT. Di mode berpola tidak
+ * ditawarkan, supaya pilihan absen punya patokan yang sama untuk semua
+ * karyawan. Shift buatan admin sendiri (kode lain) tetap tampil.
+ */
+export const KODE_TIDAK_DITAWARKAN_BERPOLA = new Set(["PAGI", "REG", "PREG"]);
+
 export function registerAttendanceShift(deps: {
   app: express.Express;
   db: Database.Database;
@@ -114,6 +133,8 @@ export function registerAttendanceShift(deps: {
   requireAuth: Handler;
   requirePermission: (...permissions: string[]) => Handler;
   resolveCompanyScope: (req: AuthenticatedRequest) => number;
+  /** Memastikan kode S/M/12P/12M ada di PT (idempoten; tidak mengubah yang sudah ada). */
+  pastikanKodeBerpola?: (companyId: number) => void;
 }) {
   const { app, db, settings, pembacaShift, requireAuth, requirePermission, resolveCompanyScope } =
     deps;
@@ -144,16 +165,21 @@ export function registerAttendanceShift(deps: {
     const tanggal = tanggalDiZona(zona, 0, basis.getTime());
     const kemarin = tanggalDiZona(zona, -1, basis.getTime());
     const menitSekarang = menitSekarangDiZona(zona, basis);
+    const berpola = mode !== "TERJADWAL";
+    if (berpola) deps.pastikanKodeBerpola?.(companyId);
 
     // Shift milik PT ini yang berlaku untuk lokasinya (site_id NULL = semua
     // lokasi). Shift nonaktif tidak ditawarkan.
-    const shifts = db
+    const semuaShift = db
       .prepare(
         `SELECT * FROM shifts
           WHERE company_id = ? AND is_active = 1 AND (site_id IS NULL OR site_id = ?)
           ORDER BY start_time ASC`,
       )
       .all(companyId, siteId) as ShiftRow[];
+    const shifts = berpola
+      ? semuaShift.filter((s) => !KODE_TIDAK_DITAWARKAN_BERPOLA.has(String(s.code).toUpperCase()))
+      : semuaShift;
 
     // Jadwal petugas hari ini DAN kemarin: shift malam yang mulai kemarin
     // masih berjalan lewat tengah malam, jadi tetap terjadwal.
@@ -200,7 +226,7 @@ export function registerAttendanceShift(deps: {
       return {
         id: shift.id,
         kode: shift.code,
-        nama: shift.name,
+        nama: KODE_PILIH_BERPOLA.get(String(shift.code).toUpperCase()) ?? shift.name,
         jamMulai: jam.mulai,
         jamSelesai: jam.selesai,
         durasiJam: jamKerjaBersih(jam.mulai, jam.selesai, jam.istirahatMenit),

@@ -35,7 +35,7 @@ import {
   melewatiTengahMalam,
   registerShiftMaster,
 } from "./shifts-master.ts";
-import { registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
+import { KODE_PILIH_BERPOLA, registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
 import { registerCustomerService } from "./cs-service.ts";
 import { registerPersonel } from "./personel.ts";
 import { registerPerbaikan } from "./perbaikan.ts";
@@ -1359,6 +1359,14 @@ async function startServer() {
     requireAuth,
     requirePermission,
     resolveCompanyScope,
+    // Mode jadwal berpola: kode S/M/12P/12M PT dipasang otomatis bila belum ada.
+    pastikanKodeBerpola: (companyId) => {
+      pastikanShiftPt(
+        companyId,
+        new Map([...SHIFT_STANDAR_CAKRA].filter(([kode]) => KODE_PILIH_BERPOLA.has(kode))),
+        "Sistem",
+      );
+    },
   });
 
   // Langganan per perusahaan + registrasi perusahaan baru (trial).

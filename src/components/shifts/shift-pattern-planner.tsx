@@ -5,7 +5,7 @@ import { jakartaDateIso } from "@/lib/format";
 import {
   CUSTOM_PATTERN_ID,
   SHIFT_DEFS,
-  SHIFT_PATTERNS,
+  POLA_KODE_PT,
   addDaysIso,
   generatePlan,
   mondayOf,
@@ -50,7 +50,6 @@ const MAKS_SIKLUS_KUSTOM = 31;
 
 /** Label diterjemahkan saat render (kunci kamus, bukan teks). */
 const CUSTOM_CHOICES: Array<{ slot: PatternSlot; label: KunciTeks }> = [
-  { slot: "PAGI", label: "shift.pagi8" },
   { slot: "SIANG", label: "shift.siang8" },
   { slot: "MALAM", label: "shift.malam8" },
   { slot: "P12", label: "shift.pagi12" },
@@ -136,8 +135,8 @@ export function ShiftPatternPlanner({
   const [mode, setMode] = useState<"week" | "month">("month");
   const [weekAnchor, setWeekAnchor] = useState(() => addDaysIso(mondayOf(today), 7));
   const [monthAnchor, setMonthAnchor] = useState(() => today.slice(0, 7));
-  const [patternId, setPatternId] = useState(SHIFT_PATTERNS[0].id);
-  const [customCycle, setCustomCycle] = useState<PatternSlot[]>(["PAGI", "PAGI", "SIANG", "SIANG", "MALAM", "MALAM", null, null]);
+  const [patternId, setPatternId] = useState(POLA_KODE_PT[0]?.id ?? CUSTOM_PATTERN_ID);
+  const [customCycle, setCustomCycle] = useState<PatternSlot[]>(["P12", "P12", "M12", "M12", null, null]);
   const [siteId, setSiteId] = useState<number>(defaultSiteId ?? sites[0]?.id ?? 0);
   const [showAllPersonnel, setShowAllPersonnel] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -169,7 +168,7 @@ export function ShiftPatternPlanner({
     };
   }, [open]);
 
-  const pattern = SHIFT_PATTERNS.find((p) => p.id === patternId);
+  const pattern = POLA_KODE_PT.find((p) => p.id === patternId);
   const cycle = patternId === CUSTOM_PATTERN_ID ? customCycle : pattern?.cycle;
   const weekday = patternId === CUSTOM_PATTERN_ID ? undefined : pattern?.weekday;
   const idealCrew = pattern?.idealCrew ?? Math.max(1, new Set(customCycle.filter(Boolean)).size + 1);
@@ -309,7 +308,8 @@ export function ShiftPatternPlanner({
         <section className="lp-planner-section">
           <h2><span>2</span> {t("shift.polaShift")}</h2>
           <div className="lp-planner-patterns" role="radiogroup" aria-label={t("shift.polaShiftAria")}>
-            {SHIFT_PATTERNS.map((p) => {
+            {/* Hanya pola yang memakai kode jadwal PT (S, M, 12P, 12M, O). */}
+            {POLA_KODE_PT.map((p) => {
               const teks = TEKS_POLA[p.id];
               return (
               <button
@@ -592,7 +592,7 @@ export function ShiftPatternPlanner({
                   {t(TEKS_SHIFT_DEF[code])} {SHIFT_DEFS[code].start}–{SHIFT_DEFS[code].end}
                 </span>
               ))}
-            <span><i className="is-libur">L</i>{t("shift.libur")}</span>
+            <span><i className="is-libur">O</i>{t("shift.libur")}</span>
           </div>
         </section>
 

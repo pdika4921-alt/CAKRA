@@ -22,12 +22,20 @@ export interface ShiftDef {
 
 export const SHIFT_DEFS: Record<ShiftCode, ShiftDef> = {
   PAGI: { code: "PAGI", name: "Shift Pagi", short: "P", start: "07:00", end: "15:00", hours: 8 },
-  SIANG: { code: "SIANG", name: "Shift Siang / Sore", short: "S", start: "15:00", end: "23:00", hours: 8 },
-  MALAM: { code: "MALAM", name: "Shift Malam", short: "M", start: "23:00", end: "07:00", hours: 8 },
-  P12: { code: "P12", name: "Pagi 12 Jam", short: "P", start: "07:00", end: "19:00", hours: 12 },
-  M12: { code: "M12", name: "Malam 12 Jam", short: "M", start: "19:00", end: "07:00", hours: 12 },
+  // Empat kode di bawah = kode jadwal PT (sama dengan keterangan PDF Cakra).
+  SIANG: { code: "SIANG", name: "S · Sore (15.00–23.00)", short: "S", start: "15:00", end: "23:00", hours: 8 },
+  MALAM: { code: "MALAM", name: "M · Malam (23.00–07.00)", short: "M", start: "23:00", end: "07:00", hours: 8 },
+  P12: { code: "P12", name: "12P · Pagi 12 Jam (07.00–19.00)", short: "12P", start: "07:00", end: "19:00", hours: 12 },
+  M12: { code: "M12", name: "12M · Malam 12 Jam (19.00–07.00)", short: "12M", start: "19:00", end: "07:00", hours: 12 },
   REG: { code: "REG", name: "Reguler (Non-Shift)", short: "R", start: "08:00", end: "17:00", hours: 8 },
 };
+
+/**
+ * Kode jadwal PT yang dipakai "Buat jadwal berpola": S, M, 12P, 12M (+ O = off).
+ * Harus sama dengan KODE_PILIH_BERPOLA di server/attendance-shift.ts, karena
+ * pilihan shift di absen karyawan memakai kode yang sama.
+ */
+export const KODE_BERPOLA_PT: ShiftCode[] = ["SIANG", "MALAM", "P12", "M12"];
 
 export interface ShiftPattern {
   id: string;
@@ -62,7 +70,7 @@ export const SHIFT_PATTERNS: ShiftPattern[] = [
   {
     id: "12j-ppmmll",
     name: "2 Shift 12 Jam · Pola 2-2-2",
-    tagline: "P P M M L L",
+    tagline: "12P 12P 12M 12M O O",
     description:
       "2 hari pagi 12 jam, 2 malam 12 jam, 2 libur. Cocok bila personel terbatas: 3 orang sudah menutup 24 jam.",
     cycle: ["P12", "P12", "M12", "M12", L, L],
@@ -72,7 +80,7 @@ export const SHIFT_PATTERNS: ShiftPattern[] = [
   {
     id: "12j-221",
     name: "2 Shift 12 Jam · Pola 2-2-1",
-    tagline: "P P M M L",
+    tagline: "12P 12P 12M 12M O",
     description:
       "2 pagi, 2 malam, 1 libur (12 jam). Jam kerja tinggi, wajib dihitung lembur. Pakai untuk pos yang butuh 2 orang per shift.",
     cycle: ["P12", "P12", "M12", "M12", L],
@@ -107,6 +115,11 @@ export const SHIFT_PATTERNS: ShiftPattern[] = [
 ];
 
 export const CUSTOM_PATTERN_ID = "custom";
+
+/** Pola bawaan yang seluruh slotnya memakai kode jadwal PT (untuk generator berpola). */
+export const POLA_KODE_PT: ShiftPattern[] = SHIFT_PATTERNS.filter((p) =>
+  [...(p.cycle ?? []), ...(p.weekday ?? [])].every((slot) => slot === null || KODE_BERPOLA_PT.includes(slot)),
+);
 
 /** Tanggal jangkar rotasi agar jadwal antarbulan menyambung. */
 const ROTATION_EPOCH = Date.UTC(2026, 0, 5); // Senin, 5 Jan 2026
@@ -216,7 +229,8 @@ export function patternWeeklyHours(pattern: { cycle?: PatternSlot[]; weekday?: P
 }
 
 export function slotLabel(slot: PatternSlot): string {
-  return slot ? SHIFT_DEFS[slot].short : "L";
+  // "O" = off, sesuai keterangan jadwal PT.
+  return slot ? SHIFT_DEFS[slot].short : "O";
 }
 
 /** Kelas warna sel: pagi, siang, malam, reguler, libur. */
