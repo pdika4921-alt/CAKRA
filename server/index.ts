@@ -5069,7 +5069,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     const swaps = db
       .prepare(
         `SELECT sw.*, req.full_name as requester_name, tgt.full_name as target_name, sr.roster_date, sh.name as shift_name,
-                si.name as site_name
+                sr.site_id as site_id, si.name as site_name
          FROM shift_swaps sw
          JOIN users req ON req.id = sw.requester_id
          JOIN users tgt ON tgt.id = sw.target_user_id

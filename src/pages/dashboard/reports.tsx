@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
+import { lintasPt } from "@/lib/rbac";
 import { useAuth } from "@/lib/auth-context";
 import { downloadExcel, downloadPdf } from "@/lib/file-export";
 import { formatRupiah, formatTimestampTz, type IndonesiaTimezone } from "@/lib/format";
@@ -295,7 +296,18 @@ function formatPeriodLabelIntl(mode: ReportMode, start: string, end: string, mon
 // Halaman
 // ---------------------------------------------------------------------------
 export default function ReportsPage() {
-  const { selectedCompanyId, selectedSiteId, timezone, sites } = useAuth();
+  const { user, selectedCompanyId: ptHeader, selectedSiteId: siteHeader, timezone, sites, companies } = useAuth();
+  /*
+    Saringan PT & site laporan agar pemantauan lebih teliti. Akun lintas PT
+    (Super Admin, Pemantau) memilih PT dan site; peran lain memilih site di
+    PT-nya sendiri. Server tetap mengunci PT untuk akun PT.
+  */
+  const saringPtBoleh = lintasPt(user?.role);
+  const [saringPt, setSaringPt] = useState<number | null>(null);
+  const [saringSite, setSaringSite] = useState<number | null>(siteHeader);
+  const selectedCompanyId = saringPtBoleh ? saringPt ?? ptHeader : ptHeader;
+  const selectedSiteId = saringSite;
+  const siteSaringan = sites.filter((st) => !selectedCompanyId || st.company_id === selectedCompanyId);
   const { t, bahasa, locale } = useBahasa();
   const [mode, setMode] = useState<ReportMode>("daily");
   const [selectedDate, setSelectedDate] = useState(toIsoDate(new Date()));
@@ -727,6 +739,43 @@ export default function ReportsPage() {
           </div>
         </div>
       )}
+
+      <section className="lp-saring-ptsite" aria-label={t("laporan.saringPtSite")}>
+        {saringPtBoleh ? (
+          <label>
+            <span>{t("patroli.cpPt")}</span>
+            <select
+              value={selectedCompanyId ?? ""}
+              onChange={(e) => {
+                setSaringPt(Number(e.target.value) || null);
+                setSaringSite(null);
+              }}
+            >
+              {[...companies]
+                .sort((a, b) => a.name.localeCompare(b.name, "id"))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        ) : null}
+        <label>
+          <span>{t("patroli.cpSite")}</span>
+          <select
+            value={selectedSiteId ?? ""}
+            onChange={(e) => setSaringSite(Number(e.target.value) || null)}
+          >
+            <option value="">{t("peta.semuaSite")}</option>
+            {siteSaringan.map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
 
       <section className="lp-report-type-toggle">
         <button className={reportType === "operational" ? "active" : ""} onClick={() => setReportType("operational")}>

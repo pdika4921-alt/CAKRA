@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
+import { SaringPtSite, useSaringPtSite } from "@/components/saring-pt-site";
 import { useAuth } from "@/lib/auth-context";
 import { formatRupiah } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
@@ -51,7 +52,11 @@ function ProgressRing({ value }: { value: number }) {
 
 export default function OperationalSummaryPage() {
   const { t } = useBahasa();
-  const { selectedCompanyId, selectedSiteId } = useAuth();
+  // Saringan PT & site halaman ini (Super Admin: PT+site, Supervisor: site).
+  const saring = useSaringPtSite();
+  const selectedCompanyId = saring.pt;
+  const selectedSiteId = saring.site;
+  const saringan = <SaringPtSite saring={saring} label={t("umum.saringPtSite")} />;
   const { data, isLoading, error } = useQuery({
     queryKey: ["overview", selectedCompanyId, selectedSiteId],
     queryFn: () => {
@@ -74,12 +79,13 @@ export default function OperationalSummaryPage() {
     { day: t("dasbor.hariKam"), kepatuhan: 0, kehadiran: 0 }, { day: t("dasbor.hariJum"), kepatuhan: 0, kehadiran: 0 }, { day: t("dasbor.hariSab"), kepatuhan: 0, kehadiran: 0 }, { day: t("dasbor.hariMin"), kepatuhan: 0, kehadiran: 0 },
   ];
 
-  if (!IS_ANDROID_BUILD) return <div className="space-y-4 pb-28"><h1 className="font-display text-lg font-bold text-[var(--lp-ink)]">{t("dasbor.judulOperasional")}</h1><p className="text-sm text-[var(--lp-ink-soft)]">{t("dasbor.subOperasional")}</p><div className="grid grid-cols-2 gap-3"><Card><CardHeader><CardDescription>{t("dasbor.petugasOnline")}</CardDescription><CardTitle>{online}</CardTitle></CardHeader></Card><Card><CardHeader><CardDescription>{t("dasbor.kepatuhanPatroli")}</CardDescription><CardTitle>{kpis.patrolCompliancePct}%</CardTitle></CardHeader></Card></div></div>;
+  if (!IS_ANDROID_BUILD) return <div className="space-y-4 pb-28"><h1 className="font-display text-lg font-bold text-[var(--lp-ink)]">{t("dasbor.judulOperasional")}</h1><p className="text-sm text-[var(--lp-ink-soft)]">{t("dasbor.subOperasional")}</p>{saringan}<div className="grid grid-cols-2 gap-3"><Card><CardHeader><CardDescription>{t("dasbor.petugasOnline")}</CardDescription><CardTitle>{online}</CardTitle></CardHeader></Card><Card><CardHeader><CardDescription>{t("dasbor.kepatuhanPatroli")}</CardDescription><CardTitle>{kpis.patrolCompliancePct}%</CardTitle></CardHeader></Card></div></div>;
 
   return (
     <>
     <AndroidTopBar title={t("dasbor.statistikOperasional")} subtitle={t("dasbor.subStatistik")} />
     <div className="lp-operational-dashboard lp-operational-dashboard--topbar lp-so pb-28">
+      {saringan}
       <section className="lp-so-card lp-so-hero">
         <ProgressRing value={kpis.patrolCompliancePct} />
         <div className="lp-so-hero-copy">

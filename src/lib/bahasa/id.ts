@@ -26,6 +26,7 @@ import { pembaruanId } from "./modul/pembaruan";
 export const id = {
   // Umum
   "umum.kembali": "Kembali",
+  "umum.saringPtSite": "Saring per PT dan site",
   "umum.menyimpan": "Menyimpan…",
   "bahasa.judul": "Bahasa",
 

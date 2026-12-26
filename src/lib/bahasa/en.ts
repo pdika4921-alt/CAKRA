@@ -24,6 +24,7 @@ import { pembaruanEn } from "./modul/pembaruan";
 export const en: Record<KunciTeks, string> = {
   // Common
   "umum.kembali": "Back",
+  "umum.saringPtSite": "Filter by company and site",
   "umum.menyimpan": "Saving…",
   "bahasa.judul": "Language",
 

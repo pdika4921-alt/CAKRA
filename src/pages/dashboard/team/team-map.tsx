@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { mediaUrl } from "@/lib/api-base";
+import { SaringPtSite, useSaringPtSite } from "@/components/saring-pt-site";
 import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
@@ -265,7 +266,11 @@ function StatCard({
 export default function TeamMapPage() {
   const navigate = useNavigate();
   const { t } = useBahasa();
-  const { user, can, selectedCompanyId, selectedSiteId } = useAuth();
+  const { user, can } = useAuth();
+  // Saringan PT & site halaman ini (Super Admin: PT+site, Supervisor: site).
+  const saring = useSaringPtSite();
+  const selectedCompanyId = saring.pt;
+  const selectedSiteId = saring.site;
   const [view, setView] = useState<"members" | "heatmap">("members");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
@@ -406,6 +411,7 @@ export default function TeamMapPage() {
       )}
 
       <div className="lp-ta-body">
+        <SaringPtSite saring={saring} label={t("umum.saringPtSite")} onUbah={() => setTimelineFor(null)} />
         <section className="lp-ta-stats" aria-label={t("peta.ringkasanTim")}>
           <StatCard
             icon={<ShieldAlert />}

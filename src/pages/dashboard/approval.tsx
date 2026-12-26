@@ -61,6 +61,7 @@ interface LeaveRow {
 
 interface SwapRow {
   id: number;
+  site_id?: number | null;
   requester_name: string;
   target_name: string;
   roster_date: string;
@@ -153,7 +154,19 @@ export default function ApprovalPage() {
     return kunci ? t(kunci) : jenis;
   };
   const navigate = useNavigate();
-  const { user, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
+  const { user, selectedCompanyId: ptHeader, selectedSiteId: siteHeader, sites, companies, timezone, can } = useAuth();
+  /*
+    Saringan PT & site Approval. Super Admin memilih PT dan site; Supervisor
+    memilih site di PT-nya sendiri. Peran lain mengikuti pilihan header.
+    Tanpa saringan ini Super Admin melihat pengajuan satu PT saja dari header
+    dan tidak bisa memilah per site.
+  */
+  const saringPtBoleh = user?.role === "super_admin";
+  const saringSiteBoleh = saringPtBoleh || user?.role === "supervisor";
+  const [saringPt, setSaringPt] = useState<number | null>(null);
+  const [saringSite, setSaringSite] = useState<number | null>(siteHeader);
+  const selectedCompanyId = saringPtBoleh ? saringPt ?? ptHeader : ptHeader;
+  const selectedSiteId = saringSiteBoleh ? saringSite : siteHeader;
   const qc = useQueryClient();
   const [category, setCategory] = useState<Category>("all");
   const [incidentView, setIncidentView] = useState<IncidentRow | null>(null);
@@ -214,8 +227,11 @@ export default function ApprovalPage() {
     [attendanceQuery.data],
   );
   const pendingSwaps = useMemo(
-    () => (shiftsQuery.data?.swaps || []).filter((s) => s.status === "pending"),
-    [shiftsQuery.data],
+    () =>
+      (shiftsQuery.data?.swaps || []).filter(
+        (s) => s.status === "pending" && (!selectedSiteId || s.site_id === selectedSiteId),
+      ),
+    [shiftsQuery.data, selectedSiteId],
   );
   const openIncidents = useMemo(
     () =>
@@ -450,6 +466,46 @@ export default function ApprovalPage() {
       ) : null}
 
       {/* Kategori */}
+      {saringSiteBoleh ? (
+        <div className="lp-saring-ptsite" aria-label={t("admin.saringPtSite")}>
+          {saringPtBoleh ? (
+            <label>
+              <span>{t("patroli.cpPt")}</span>
+              <select
+                value={selectedCompanyId ?? ""}
+                onChange={(e) => {
+                  setSaringPt(Number(e.target.value) || null);
+                  setSaringSite(null);
+                }}
+              >
+                {[...companies]
+                  .sort((a, b) => a.name.localeCompare(b.name, "id"))
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          ) : null}
+          <label>
+            <span>{t("patroli.cpSite")}</span>
+            <select
+              value={selectedSiteId ?? ""}
+              onChange={(e) => setSaringSite(Number(e.target.value) || null)}
+            >
+              <option value="">{t("peta.semuaSite")}</option>
+              {sites
+                .filter((st) => !selectedCompanyId || st.company_id === selectedCompanyId)
+                .map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {catButton(
           "all",

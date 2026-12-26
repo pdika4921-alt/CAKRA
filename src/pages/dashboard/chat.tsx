@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
+import { lintasPt } from "@/lib/rbac";
 import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { ROLE_LABELS, formatTimestampRingkasTz, formatTimestampTz } from "@/lib/format";
@@ -31,6 +32,7 @@ const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "superv
 
 interface ChatRoom {
   id: number;
+  site_id?: number | null;
   room_type: string;
   name: string;
   last_message?: string;
@@ -56,17 +58,28 @@ interface ChatMessage {
 }
 
 export default function ChatPage() {
-  const { user, selectedCompanyId, timezone, can } = useAuth();
+  const { user, selectedCompanyId: ptHeader, sites, companies, timezone, can } = useAuth();
   const { lastEvent } = useWs();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { t } = useBahasa();
 
+  /*
+    Saringan PT & site khusus akun lintas PT (Super Admin, Pemantau). Akun
+    PT tetap memakai PT-nya sendiri; server pun mengunci PT untuk mereka.
+    Saringan ini tidak mengubah pilihan PT di header aplikasi.
+  */
+  const bolehSaringPt = lintasPt(user?.role);
+  const [saringPt, setSaringPt] = useState<number | null>(null);
+  const [saringSite, setSaringSite] = useState<number | null>(null);
+  const ptChat = bolehSaringPt ? saringPt ?? ptHeader : ptHeader;
+  const siteSaring = bolehSaringPt ? saringSite : null;
+
   const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
   const [threadRoomId, setThreadRoomId] = useState<number | null>(null);
   const [chatFilter, setChatFilter] = useState<"all" | "group" | "danru">("all");
   const [composerOpen, setComposerOpen] = useState(false);
-  const scope = selectedCompanyId ? `?companyId=${selectedCompanyId}` : "";
+  const scope = ptChat ? `?companyId=${ptChat}` : "";
   const [chatSearch, setChatSearch] = useState("");
   const [body, setBody] = useState("");
   const [locationError, setLocationError] = useState<string | null>(null);
@@ -99,7 +112,7 @@ export default function ChatPage() {
   }, [grupOpen]);
 
   const { data: calonAnggota } = useQuery({
-    queryKey: ["chat-anggota-tersedia", selectedCompanyId],
+    queryKey: ["chat-anggota-tersedia", ptChat],
     enabled: bolehBuatGrup && grupOpen,
     queryFn: () =>
       apiFetch<{ users: Array<{ id: number; full_name: string; role: string }> }>(
@@ -125,21 +138,26 @@ export default function ChatPage() {
   });
 
   const { data: roomsData } = useQuery({
-    queryKey: ["chat-rooms", selectedCompanyId],
+    queryKey: ["chat-rooms", ptChat],
     queryFn: () =>
       apiFetch<{ rooms: ChatRoom[] }>(
-        `/api/chat/rooms?companyId=${selectedCompanyId || ""}`,
+        `/api/chat/rooms?companyId=${ptChat || ""}`,
       ),
   });
 
+  // Saringan site: hanya ruang milik site itu. "Semua site" = semua ruang PT.
+  const roomsSaring = (roomsData?.rooms || []).filter(
+    (r) => !siteSaring || r.site_id === siteSaring,
+  );
+
   useEffect(() => {
-    if (!activeRoomId && roomsData?.rooms?.length) {
-      setActiveRoomId(roomsData.rooms[0].id);
+    if (!activeRoomId && roomsSaring.length) {
+      setActiveRoomId(roomsSaring[0].id);
     }
-  }, [activeRoomId, roomsData]);
+  }, [activeRoomId, roomsSaring]);
 
   const { data: msgsData, refetch: refetchMsgs } = useQuery({
-    queryKey: ["chat-messages", activeRoomId, selectedCompanyId],
+    queryKey: ["chat-messages", activeRoomId, ptChat],
     enabled: Boolean(activeRoomId),
     queryFn: () =>
       apiFetch<{ messages: ChatMessage[] }>(`/api/chat/rooms/${activeRoomId}/messages${scope}`),
@@ -191,11 +209,11 @@ export default function ChatPage() {
   const activeRoom = roomsData?.rooms.find((room) => room.id === activeRoomId);
 
   const { data: monitoringData } = useQuery({
-    queryKey: ["monitoring-for-chat", selectedCompanyId],
+    queryKey: ["monitoring-for-chat", ptChat],
     enabled: IS_ANDROID_BUILD,
     queryFn: () => {
       const params = new URLSearchParams();
-      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
+      if (ptChat) params.set("companyId", String(ptChat));
       return apiFetch<{ guards: Array<{ is_online: number }> }>(
         `/api/monitoring/live?${params.toString()}`,
       );
@@ -205,7 +223,52 @@ export default function ChatPage() {
   const siagaCount =
     monitoringData?.guards?.filter((g) => g.is_online === 1).length ?? 0;
 
-  const filteredRooms = (roomsData?.rooms || []).filter((r) => {
+  const saringanPtSite = bolehSaringPt ? (
+    <div className="lp-chat-saring" aria-label={t("chat.saringPtSite")}>
+      <label>
+        <span>{t("patroli.cpPt")}</span>
+        <select
+          value={ptChat ?? ""}
+          onChange={(e) => {
+            setSaringPt(Number(e.target.value) || null);
+            setSaringSite(null);
+            setActiveRoomId(null);
+            setThreadRoomId(null);
+          }}
+        >
+          {[...companies]
+            .sort((a, b) => a.name.localeCompare(b.name, "id"))
+            .map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label>
+        <span>{t("patroli.cpSite")}</span>
+        <select
+          value={siteSaring ?? ""}
+          onChange={(e) => {
+            setSaringSite(Number(e.target.value) || null);
+            setActiveRoomId(null);
+            setThreadRoomId(null);
+          }}
+        >
+          <option value="">{t("peta.semuaSite")}</option>
+          {sites
+            .filter((st) => !ptChat || st.company_id === ptChat)
+            .map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.name}
+              </option>
+            ))}
+        </select>
+      </label>
+    </div>
+  ) : null;
+
+  const filteredRooms = roomsSaring.filter((r) => {
     const q = chatSearch.trim().toLowerCase();
     if (q && !r.name.toLowerCase().includes(q) && !(r.last_message || "").toLowerCase().includes(q)) {
       return false;
@@ -531,6 +594,8 @@ export default function ChatPage() {
           </div>
         ) : null}
 
+        {saringanPtSite}
+
         <div className="lp-chat-filters">
           {[
             { id: "all", label: t("chat.filterSemua") },
@@ -550,7 +615,7 @@ export default function ChatPage() {
 
         <div className="lp-chat-scroll">
           <AttentionPanel
-            companyId={selectedCompanyId}
+            companyId={ptChat}
             composerOpen={composerOpen}
             onComposerOpenChange={setComposerOpen}
           />
@@ -651,14 +716,15 @@ export default function ChatPage() {
       </div>
     ) : null}
     {dialogGrup}
+    {saringanPtSite}
     <AttentionPanel
-      companyId={selectedCompanyId}
+      companyId={ptChat}
       composerOpen={composerOpen}
       onComposerOpenChange={setComposerOpen}
     />
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[540px]">
       <Card className="lg:col-span-4 overflow-y-auto divide-y divide-[var(--lp-line)]">
-        {roomsData?.rooms.map((r) => (
+        {roomsSaring.map((r) => (
           <button
             key={r.id}
             type="button"

@@ -169,7 +169,28 @@ export default function PatrolsPage() {
   const navigate = useNavigate();
   const { t } = useBahasa();
   const [searchParams] = useSearchParams();
-  const { user, sites, companies, selectedCompanyId, selectedSiteId, timezone, can } = useAuth();
+  const {
+    user,
+    sites,
+    companies,
+    selectedCompanyId,
+    selectedSiteId,
+    setSelectedCompanyId,
+    setSelectedSiteId,
+    timezone,
+    can,
+  } = useAuth();
+  /*
+    Halaman Barcode Checkpoint (APK) punya saringan PT & site sendiri:
+    daftar barcode mengikuti saringan ini dan dialog Buat Barcode memakai
+    PT & site yang sedang disaring, supaya barcode tepat sasaran tanpa
+    mengubah pilihan PT/site di header aplikasi.
+  */
+  const halamanBarcode = IS_ANDROID_BUILD && searchParams.get("barcode") === "1";
+  const [saringPt, setSaringPt] = useState<number | null>(selectedCompanyId);
+  const [saringSite, setSaringSite] = useState<number | null>(selectedSiteId);
+  const ptDaftar = halamanBarcode ? saringPt ?? selectedCompanyId : selectedCompanyId;
+  const siteDaftar = halamanBarcode ? saringSite : selectedSiteId;
   const qc = useQueryClient();
 
   const [qrImages, setQrImages] = useState<Record<number, string>>({});
@@ -374,25 +395,27 @@ export default function PatrolsPage() {
   useEffect(() => {
     if (newCpOpen && !cpLocation && !cpLocationLoading) void captureCheckpointLocation();
     if (newCpOpen) {
-      const awal = sites.find((s) => s.id === selectedSiteId) ?? sites.find((s) => s.company_id === selectedCompanyId) ?? sites[0];
-      setCpCompanyId(selectedCompanyId ?? awal?.company_id ?? null);
+      const ptAwal = halamanBarcode ? ptDaftar : selectedCompanyId;
+      const siteAwal = halamanBarcode ? siteDaftar : selectedSiteId;
+      const awal = sites.find((s) => s.id === siteAwal) ?? sites.find((s) => s.company_id === ptAwal) ?? sites[0];
+      setCpCompanyId(ptAwal ?? awal?.company_id ?? null);
       setCpSiteId(String(awal?.id ?? ""));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newCpOpen]);
 
   const { data } = useQuery({
-    queryKey: ["patrols", selectedCompanyId, selectedSiteId],
+    queryKey: ["patrols", ptDaftar, siteDaftar],
     queryFn: () => {
       const params = new URLSearchParams();
-      if (selectedCompanyId) params.set("companyId", String(selectedCompanyId));
-      if (selectedSiteId) params.set("siteId", String(selectedSiteId));
+      if (ptDaftar) params.set("companyId", String(ptDaftar));
+      if (siteDaftar) params.set("siteId", String(siteDaftar));
       /*
         Daftar checkpoint disimpan di HP agar barcode tetap bisa dicocokkan
         saat offline (termasuk setelah aplikasi ditutup lalu dibuka tanpa
         sinyal). Server tetap memeriksa ulang QR saat laporan terkirim.
       */
-      const kunciCache = `patrols:${selectedCompanyId ?? 0}:${selectedSiteId ?? 0}`;
+      const kunciCache = `patrols:${ptDaftar ?? 0}:${siteDaftar ?? 0}`;
       return apiFetch<PatrolResponse>(`/api/patrols?${params.toString()}`).then(
         (hasil) => {
           simpanCache(kunciCache, { checkpoints: hasil.checkpoints, logs: [] });
@@ -444,10 +467,31 @@ export default function PatrolsPage() {
       });
     },
     onSuccess: () => {
+      /*
+        Daftar barcode hanya memuat PT & site yang dipilih di header. Super
+        Admin bisa membuat barcode untuk PT/site lain lewat dialog, sehingga
+        barcode baru tersimpan tetapi tidak terlihat. Pindahkan tampilan ke
+        PT & site tempat barcode itu dibuat.
+      */
+      const siteBaru = Number(cpSiteId) || null;
+      if (halamanBarcode) {
+        if (cpPt && cpPt !== ptDaftar) {
+          setSaringPt(cpPt);
+          setSaringSite(siteBaru);
+        } else if (saringSite && siteBaru && saringSite !== siteBaru) {
+          setSaringSite(siteBaru);
+        }
+      } else if (cpPt && cpPt !== selectedCompanyId) {
+        setSelectedCompanyId(cpPt);
+        setSelectedSiteId(siteBaru);
+      } else if (selectedSiteId && siteBaru && selectedSiteId !== siteBaru) {
+        setSelectedSiteId(siteBaru);
+      }
       setNewCpOpen(false);
       setCpCode("");
       setCpName("");
       setCpLocation(null);
+      setLocationError(null);
       qc.invalidateQueries({ queryKey: ["patrols"] });
     },
     onError: (error) =>
@@ -1002,6 +1046,45 @@ export default function PatrolsPage() {
             <strong>{t("patroli.nCheckpoint", { jumlah: checkpoints.length })}</strong>
             <small>{t("patroli.tempelQr")}</small>
           </div>
+        </section>
+
+        <section className="lp-barcode-saring" aria-label={t("patroli.saringBarcode")}>
+          {cpSuperAdmin ? (
+            <label>
+              <span>{t("patroli.cpPt")}</span>
+              <select
+                value={ptDaftar ?? ""}
+                onChange={(e) => {
+                  setSaringPt(Number(e.target.value) || null);
+                  setSaringSite(null);
+                }}
+              >
+                {[...companies]
+                  .sort((a, b) => a.name.localeCompare(b.name, "id"))
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          ) : null}
+          <label>
+            <span>{t("patroli.cpSite")}</span>
+            <select
+              value={siteDaftar ?? ""}
+              onChange={(e) => setSaringSite(Number(e.target.value) || null)}
+            >
+              <option value="">{t("peta.semuaSite")}</option>
+              {sites
+                .filter((st) => !ptDaftar || st.company_id === ptDaftar)
+                .map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.name}
+                  </option>
+                ))}
+            </select>
+          </label>
         </section>
 
         {locationError && !newCpOpen ? (

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { ApiError, apiFetch } from "@/lib/api";
+import { SaringPtSite, useSaringPtSite } from "@/components/saring-pt-site";
 import { useAuth } from "@/lib/auth-context";
 import { jakartaDateIso } from "@/lib/format";
 import { hhmm, labelStatusRonde, roundTitle, type PatrolRound } from "@/lib/patrol-rounds";
@@ -90,6 +91,8 @@ export default function PatrolControlPage() {
   const { t } = useBahasa();
   const qc = useQueryClient();
   const { selectedSiteId, can } = useAuth();
+  // Super Admin memilih PT; pilihan site sudah berupa tombol per site di bawah.
+  const saring = useSaringPtSite({ tanpaSite: true });
   const { lastEvent } = useWs();
   const canManage = can("patrols.manage");
   const today = jakartaDateIso();
@@ -102,8 +105,11 @@ export default function PatrolControlPage() {
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
   const plansQuery = useQuery({
-    queryKey: ["patrol-plans"],
-    queryFn: () => apiFetch<{ plans: PlanInfo[] }>("/api/patrol-plans"),
+    queryKey: ["patrol-plans", saring.pt],
+    queryFn: () =>
+      apiFetch<{ plans: PlanInfo[] }>(
+        `/api/patrol-plans${saring.bolehPt && saring.pt ? `?companyId=${saring.pt}` : ""}`,
+      ),
   });
   const plans = plansQuery.data?.plans ?? [];
   useEffect(() => {
@@ -198,6 +204,8 @@ export default function PatrolControlPage() {
           <p className="text-sm text-[var(--lp-ink-soft)]">{t("patroli.kendaliSubWeb")}</p>
         </div>
       )}
+
+      <SaringPtSite saring={saring} label={t("umum.saringPtSite")} onUbah={() => setSiteId(null)} />
 
       <nav className="lp-pc-sites" aria-label={t("patroli.pilihSite")}>
         {plans.map((p) => (
