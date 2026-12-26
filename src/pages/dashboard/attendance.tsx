@@ -912,9 +912,13 @@ export default function AttendancePage() {
   const myWeekRosters = (shiftsData?.rosters || []).filter((r) => r.user_id === user?.id);
 
 
-  /** Jam "07:02 WIB" dari timestamp absensi, mengikuti zona waktu site. */
+  /**
+   * Jam "07:02 WIB" dari timestamp absensi, mengikuti zona waktu site.
+   * Server menyimpan "YYYY-MM-DD HH:MM:SS" dalam UTC tanpa penanda zona;
+   * tanpa "Z", browser membacanya sebagai jam lokal HP (meleset 7 jam di WIB).
+   */
   const jamLokal = (iso: string) =>
-    `${new Date(iso).toLocaleTimeString(locale, {
+    `${new Date(iso.includes("T") ? iso : iso.replace(" ", "T") + "Z").toLocaleTimeString(locale, {
       hour: "2-digit",
       minute: "2-digit",
       timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
