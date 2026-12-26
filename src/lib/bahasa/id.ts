@@ -234,6 +234,9 @@ export const id = {
   "profil.menyinkronkan": "Menyinkronkan…",
   "profil.sinkronData": "Sinkronisasi & Segarkan Data",
   "profil.keluar": "Keluar dari Akun",
+  "profil.pengaturanHp": "Pengaturan HP",
+  "profil.pengaturanHpSub": "Kesiapan HP & SOS tanpa buka aplikasi",
+  "profil.kembaliProfil": "Kembali ke Profil",
 
   // Absensi
   "absen.judul": "Absensi & Jadwal Shift",
@@ -277,7 +280,7 @@ export const id = {
   "absen.verifikasiWajah": "{shift} · verifikasi wajah",
   "absen.hariIniSelesai": "Absensi hari ini selesai",
   "absen.aktifDimana": "Aktif · bisa di mana saja",
-  "absen.ajukanIzin": "Ajukan Izin / Tukar Shift",
+  "absen.ajukanIzin": "Ajukan Izin / Cuti",
   "absen.jadwalSepekan": "Jadwal Shift Sepekan",
   "absen.menyiapkanFace": "Menyiapkan Face ID…",
   "absen.wajahTerdeteksi": "Wajah terdeteksi — siap absen.",

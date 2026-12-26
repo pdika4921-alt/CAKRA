@@ -114,9 +114,8 @@ export const PENGETAHUAN_BAWAAN: ItemPengetahuan[] = [
     id: -8,
     question: "Bagaimana cara mengajukan kasbon?",
     answer:
-      "Buka menu Kasbon, tekan ajukan kasbon, isi nominal dan alasan, lalu kirim. " +
-      "Status persetujuan dapat dipantau di menu yang sama; pencairan mengikuti " +
-      "kebijakan perusahaan.",
+      "Fitur kasbon saat ini tidak tersedia di aplikasi. Untuk kebutuhan kasbon, " +
+      "silakan hubungi admin atau HRD perusahaan Anda secara langsung.",
   },
   {
     id: -9,

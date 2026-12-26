@@ -1,3 +1,4 @@
+import { FITUR_KASBON } from "@/lib/fitur";
 import { useMemo, useState } from "react";
 import { AlertTriangle, BarChart3, ChevronDown, Eye, Footprints, Images, Route, Siren, UserCheck, Wallet } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -589,18 +590,21 @@ export default function ReportsPage() {
   const kasbonLimit = Math.round(Number(payrollData?.baseSalary || 0) * 0.4);
 
   const buildPayrollDoc = (): ReportDocument => ({
-    title: `Laporan Payroll & Kasbon ${MODE_LABELS[mode]}`,
+    title: `${FITUR_KASBON ? "Laporan Payroll & Kasbon" : "Laporan Payroll"} ${MODE_LABELS[mode]}`,
     period: periodLabel,
     organization: siteName,
     generatedAt: formatTimestampTz(new Date().toISOString(), tz, "id-ID"),
-    summary: [
+    summary: !FITUR_KASBON ? [
+      { label: "Slip Gaji", value: String(slips.length) },
+      { label: "Total THP", value: formatRupiah(slips.reduce((s, x) => s + Number(x.net_salary || 0), 0)) },
+    ] : [
       { label: "Pengajuan Kasbon", value: formatRupiah(usedKasbon), detail: `${kasbons.length} transaksi` },
       { label: "Kasbon Disetujui", value: formatRupiah(approvedKasbon) },
       { label: "Batas Kasbon", value: formatRupiah(kasbonLimit), detail: "40% gaji pokok" },
       { label: "Sisa Batas", value: formatRupiah(Math.max(0, kasbonLimit - usedKasbon)) },
     ],
     sections: [
-      {
+      ...(FITUR_KASBON ? [{
         title: "Rincian Kasbon",
         headers: ["Nama", "Pengajuan", "Disetujui", "Tenor", "Status", "Tanggal"],
         weights: [1.5, 1.1, 1.1, 0.7, 1, 1.3],
@@ -612,11 +616,11 @@ export default function ReportsPage() {
           capitalize(x.status),
           formatTimestampTz(x.created_at, tz, "id-ID"),
         ]),
-      },
+      }] : []),
       {
         title: "Rekap Slip Gaji",
-        headers: ["Nama", "NIK", "Pokok", "Tunjangan", "Lembur", "BPJS", "PPh 21", "Kasbon", "THP"],
-        weights: [1.5, 1.1, 1, 1, 0.9, 0.9, 0.9, 0.9, 1.2],
+        headers: ["Nama", "NIK", "Pokok", "Tunjangan", "Lembur", "BPJS", "PPh 21", ...(FITUR_KASBON ? ["Kasbon"] : []), "THP"],
+        weights: [1.5, 1.1, 1, 1, 0.9, 0.9, 0.9, ...(FITUR_KASBON ? [0.9] : []), 1.2],
         rows: slips.map((x) => [
           x.full_name,
           x.nik,
@@ -625,7 +629,7 @@ export default function ReportsPage() {
           formatRupiah(x.overtime_pay),
           formatRupiah(x.bpjs_employee + x.late_deduction),
           formatRupiah(x.pph21_ter),
-          formatRupiah(x.kasbon_deduction),
+          ...(FITUR_KASBON ? [formatRupiah(x.kasbon_deduction)] : []),
           formatRupiah(x.net_salary),
         ]),
       },
@@ -729,7 +733,7 @@ export default function ReportsPage() {
           {t("laporan.operasional")}
         </button>
         <button className={reportType === "payroll" ? "active" : ""} onClick={() => setReportType("payroll")}>
-          {t("laporan.payrollKasbon")}
+          {FITUR_KASBON ? t("laporan.payrollKasbon") : t("menu.payroll")}
         </button>
       </section>
       <section className="lp-reports-controls">
@@ -936,7 +940,7 @@ export default function ReportsPage() {
             </AndroidCompactCard>
           </>
         )}
-        {logsOpen && reportType === "payroll" && (
+        {FITUR_KASBON && logsOpen && reportType === "payroll" && (
           <AndroidCompactCard title={t("laporan.kasbon")} description={t("laporan.transaksiPeriode", { n: kasbons.length })}>
             {kasbons.length ? (
               <AndroidCompactList label={t("laporan.logKasbon")}>

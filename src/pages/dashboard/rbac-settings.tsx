@@ -1,3 +1,4 @@
+import { FITUR_KASBON } from "@/lib/fitur";
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, Save, ShieldCheck } from "lucide-react";
@@ -88,7 +89,7 @@ export default function RbacSettingsPanel() {
     return PERMISSION_GROUPS.map((group) => ({
       group,
       items: catalog.filter((item) => item.group === group),
-    })).filter((entry) => entry.items.length > 0);
+    })).filter((entry) => entry.items.length > 0 && (FITUR_KASBON || entry.group !== "Kasbon"));
   }, [catalog]);
 
   const active = roles.find((item) => item.role === activeRole) ?? roles[0] ?? null;

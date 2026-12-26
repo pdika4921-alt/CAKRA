@@ -174,10 +174,14 @@ export default function PanelKesiapanHp({
       </header>
 
       {/* Diagnosa inset status bar — angka ini yang dilaporkan saat tampilan
-          halaman terlihat tertutup status bar. */}
-      <p className="lp-kesiapan-diag">
-        <strong>Inset status bar:</strong> {diagInset}
-      </p>
+          halaman terlihat tertutup status bar. Dilipat agar tidak mengganggu
+          petugas; diketuk hanya saat diminta tim teknis. */}
+      <details className="lp-kesiapan-diag-lipat">
+        <summary>Info teknis</summary>
+        <p className="lp-kesiapan-diag">
+          <strong>Inset status bar:</strong> {diagInset}
+        </p>
+      </details>
 
       {pesan && (
         <p className="lp-kesiapan-pesan" role="status">

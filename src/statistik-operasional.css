@@ -1,0 +1,242 @@
+/* ===========================================================================
+   Statistik Operasional (APK) — tampilan polos tanpa ikon.
+
+   Kartu putih bergaris tipis, angka sebagai fokus, warna hanya untuk status
+   (hijau = aman, merah = perlu perhatian). Kelas lp-so-* sengaja baru supaya
+   tidak tertimpa lapisan tema lama (theme-pages, retheme-ops, apk-kaca).
+   =========================================================================== */
+.lp-so {
+  --so-ink: var(--pf-ink, #2b1111);
+  --so-soft: var(--pf-ink-soft, #7a6262);
+  --so-line: var(--pf-card-line, #efdcdc);
+  --so-maroon: var(--pf-matte-1, #8e1c1c);
+  --so-amber: #c27a12;
+  --so-ok: #15803d;
+  --so-alert: #b91c1c;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--so-ink);
+}
+
+.lp-so-card {
+  padding: 16px;
+  border: 1px solid var(--so-line);
+  border-radius: 18px;
+  background: var(--lp-surface, #fff);
+}
+
+html.is-apk body .lp-so-card {
+  background: var(--apk-kaca, rgba(255, 255, 255, 0.55));
+}
+
+/* ---------- Kepatuhan patroli ---------- */
+.lp-so-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.lp-so-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 84px;
+  width: 84px;
+  height: 84px;
+}
+
+.lp-so-ring svg {
+  width: 84px;
+  height: 84px;
+  transform: rotate(-90deg);
+}
+
+.lp-so-ring circle {
+  fill: none;
+  stroke-width: 7;
+}
+
+.lp-so-ring-track {
+  stroke: #f3e4e4;
+}
+
+.lp-so-ring-value {
+  stroke: var(--so-maroon);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.6s ease;
+}
+
+.lp-so-ring strong {
+  position: absolute;
+  font-size: 19px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--so-ink);
+}
+
+.lp-so-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lp-so-hero-copy small,
+.lp-so-stat small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--so-soft);
+}
+
+.lp-so-hero-copy strong {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--so-ink);
+}
+
+.lp-so-hero-copy span {
+  font-size: 12px;
+  color: var(--so-soft);
+}
+
+/* ---------- Angka ringkas ---------- */
+.lp-so-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.lp-so-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lp-so-stat strong {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--so-ink);
+  overflow-wrap: anywhere;
+}
+
+.lp-so-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--so-soft);
+}
+
+.lp-so-status.is-ok,
+.lp-so-status.is-alert {
+  color: var(--so-ok);
+}
+
+.lp-so-status.is-alert {
+  color: var(--so-alert);
+}
+
+.lp-so-status.is-ok::before,
+.lp-so-status.is-alert::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* ---------- Kepala kartu ---------- */
+.lp-so-card-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--so-ink);
+}
+
+.lp-so-card-head p {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--so-soft);
+}
+
+/* ---------- Grafik ---------- */
+.lp-so-chart {
+  height: 180px;
+  margin-top: 12px;
+}
+
+.lp-so-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--so-line);
+  font-size: 12px;
+  color: var(--so-soft);
+}
+
+.lp-so-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lp-so-legend b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--so-ink);
+}
+
+.lp-so-legend i {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.lp-so-legend i.is-kepatuhan {
+  background: var(--so-maroon);
+}
+
+.lp-so-legend i.is-kehadiran {
+  background: var(--so-amber);
+}
+
+/* ---------- Daftar insiden per kategori ---------- */
+.lp-so-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lp-so-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--so-line);
+  font-size: 13px;
+}
+
+.lp-so-list li:first-child {
+  border-top: 0;
+}
+
+.lp-so-list span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--so-ink);
+}
+
+.lp-so-list b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}

@@ -21,7 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
-import { apakahGalatJaringan, apiFetch } from "@/lib/api";
+import { ApiError, apakahGalatJaringan, apiFetch } from "@/lib/api";
 import {
   apakahFotoLokal,
   bacaCache,
@@ -636,14 +636,40 @@ export default function PatrolsPage() {
                     setHasilScan("cocok");
                     getar(90);
                   } else if (lastRejectedQrRef.current !== raw) {
-                    // Tampilkan peringatan sekali per payload agar frame kamera
-                    // yang berulang tidak membanjiri layar.
+                    // Diproses sekali per payload agar frame kamera yang
+                    // berulang tidak membanjiri layar / server.
                     lastRejectedQrRef.current = raw;
-                    setQrWarning(
-                      t("patroli.kodeTidakDikenali"),
+                    /*
+                      Tidak ada di daftar HP. Daftar itu hanya berisi barcode
+                      site yang dipilih di header dan bisa basi, jadi tanyakan
+                      server sebelum menyatakan barcode tidak dikenali.
+                    */
+                    void apiFetch<{ checkpoint: { id: number; code: string; name: string } }>(
+                      "/api/checkpoints/kenali",
+                      { method: "POST", body: JSON.stringify({ qr: raw }) },
+                    ).then(
+                      (hasil) => {
+                        if (stopped) return;
+                        stopped = true;
+                        lastRejectedQrRef.current = null;
+                        setDetectedCp(hasil.checkpoint);
+                        setDetectedQrPayload(raw);
+                        setQrWarning(null);
+                        setLocationError(null);
+                        setHasilScan("cocok");
+                        getar(90);
+                      },
+                      (error) => {
+                        if (stopped) return;
+                        setQrWarning(
+                          error instanceof ApiError
+                            ? error.message
+                            : t("patroli.kodeTidakDikenaliOffline"),
+                        );
+                        setHasilScan("tolak");
+                        getar([70, 60, 70]);
+                      },
                     );
-                    setHasilScan("tolak");
-                    getar([70, 60, 70]);
                   }
                 })
                 .finally(() => {

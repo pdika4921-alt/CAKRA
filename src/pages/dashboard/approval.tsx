@@ -1,3 +1,4 @@
+import { FITUR_KASBON } from "@/lib/fitur";
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -179,7 +180,7 @@ export default function ApprovalPage() {
 
   const kasbonQuery = useQuery({
     queryKey: ["approval-kasbon", selectedCompanyId],
-    enabled: isApprover,
+    enabled: isApprover && FITUR_KASBON,
     queryFn: () =>
       apiFetch<{ kasbons: KasbonRow[] }>(`/api/kasbon?companyId=${selectedCompanyId || ""}`),
   });
@@ -456,7 +457,7 @@ export default function ApprovalPage() {
           <Inbox className="h-5 w-5" />,
           totalPending,
         )}
-        {(Object.keys(CATEGORY_META) as Array<Exclude<Category, "all">>).map((id) =>
+        {(Object.keys(CATEGORY_META) as Array<Exclude<Category, "all">>).filter((id) => FITUR_KASBON || id !== "kasbon").map((id) =>
           catButton(id, t(CATEGORY_META[id].label), CATEGORY_META[id].icon, counts[id]),
         )}
       </div>
@@ -593,7 +594,7 @@ export default function ApprovalPage() {
       ) : null}
 
       {/* Kasbon */}
-      {(category === "all" || category === "kasbon") && (category === "kasbon" || pendingKasbon.length > 0) ? (
+      {FITUR_KASBON && (category === "all" || category === "kasbon") && (category === "kasbon" || pendingKasbon.length > 0) ? (
         <section>
           {sectionTitle(t("admin.katKasbon"), pendingKasbon.length)}
           <div className="space-y-2">

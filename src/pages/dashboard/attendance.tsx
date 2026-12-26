@@ -911,31 +911,14 @@ export default function AttendancePage() {
 
   const myWeekRosters = (shiftsData?.rosters || []).filter((r) => r.user_id === user?.id);
 
-  /**
-   * Tujuh hari ke depan.
-   *
-   * Modul 4: hari tanpa roster ditandai "Belum dijadwalkan", BUKAN "Libur".
-   * Keduanya berbeda arti — libur adalah keputusan, belum dijadwalkan adalah
-   * pekerjaan admin yang belum selesai. Menyebutnya libur membuat satpam
-   * merasa bebas padahal jadwalnya hanya belum dibuat.
-   *
-   * Modul 5: tanggal dihitung dari tanggal Jakarta (bukan jam HP yang bisa
-   * bergeser zona) dan nama hari/bulan diambil dari tanggal-id.ts.
-   */
-  const weekDays = Array.from({ length: 7 }, (_, i) => {
-    const iso = tambahHari(jakartaDateIso(), i);
-    const roster = myWeekRosters.find((r) => r.roster_date === iso);
-    // Bahasa Inggris: nama hari/bulan dari Intl; Bahasa Indonesia tetap dari tanggal-id.ts.
-    const label =
-      locale === "id-ID"
-        ? labelTanggalDenganHari(iso).replace(/ \d{4}$/, "")
-        : new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
-    if (roster) {
-      const tone = i === 0 ? "green" : "blue";
-      return { d: label, status: roster.shift_name, tone };
-    }
-    return { d: label, status: t("absen.belumDijadwalkan"), tone: "neutral" };
-  });
+
+  /** Jam "07:02 WIB" dari timestamp absensi, mengikuti zona waktu site. */
+  const jamLokal = (iso: string) =>
+    `${new Date(iso).toLocaleTimeString(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
+    })} ${timezone}`;
 
   const canApprove = Boolean(user && can("attendance.approve"));
 
@@ -1057,6 +1040,12 @@ export default function AttendancePage() {
                     ? t("absen.tepatWaktu")
                     : t("beranda.belumMasuk")}
               </span>
+              {myTodayLog?.check_in_at ? (
+                <span>
+                  {t("absen.masukLabel")} {jamLokal(myTodayLog.check_in_at)}
+                  {myTodayLog.check_out_at ? ` · ${t("absen.pulangLabel")} ${jamLokal(myTodayLog.check_out_at)}` : ""}
+                </span>
+              ) : null}
               {myTodayLog?.distance_m !== undefined && myTodayLog?.distance_m !== null ? (
                 <span>
                   {myTodayLog.is_geofence_valid
@@ -1297,86 +1286,13 @@ export default function AttendancePage() {
             <span>{t("absen.persetujuan")}</span>
           </label>
 
-          {/* Status presensi */}
-          <div className="lp-attendance-status-row">
-            <span className="lp-attendance-badge">
-              {t("absen.masukLabel")}{" "}
-              {myTodayLog?.check_in_at
-                ? new Date(myTodayLog.check_in_at).toLocaleTimeString(locale, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
-                  }) + " " + timezone + ` (${myTodayLog.status === "terlambat" ? t("absen.terlambat") : t("absen.tepatWaktu")})`
-                : "-"}
-            </span>
-            <span className="lp-attendance-badge">
-              {hasCheckedOutToday
-                ? `${t("absen.pulangLabel")} ${new Date(myTodayLog!.check_out_at as string).toLocaleTimeString(locale, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    timeZone: timezone === "WIB" ? "Asia/Jakarta" : timezone === "WITA" ? "Asia/Makassar" : "Asia/Jayapura",
-                  })} ${timezone}`
-                : hasActiveSession
-                  ? t("absen.statusBertugas")
-                  : t("absen.statusBelum")}
-            </span>
-          </div>
-
           {checkInNotice ? <p className="lp-attendance-notice" role="status">{checkInNotice}</p> : null}
           {checkInError ? <p className="lp-attendance-error" role="alert">{checkInError}</p> : null}
 
-          {/* Aksi: absen masuk dan keluar dipisah */}
-          <div className="lp-attendance-dual">
-            <button
-              type="button"
-              className="lp-attendance-btn-in"
-              onClick={() => {
-                setAbsenIntent("in");
-                void startCamera();
-              }}
-              disabled={
-                inlineBusy ||
-                hasActiveSession ||
-                hasCheckedOutToday ||
-                // Modul 3 — kamera tidak dibuka sebelum shift dipilih, supaya
-                // petugas tidak selfie dulu lalu ditolak server.
-                !shiftTerpilih
-              }
-              aria-describedby="absen-masuk-hint"
-            >
-              <span className="lp-attendance-dual-title">
-                {inlineBusy && absenIntent === "in" ? t("absen.memproses") : t("beranda.absenMasuk")}
-              </span>
-              <span id="absen-masuk-hint" className="lp-attendance-dual-hint">
-                {hasActiveSession || hasCheckedOutToday
-                  ? t("absen.sudahMasukHariIni")
-                  : !shiftTerpilih
-                    ? t("absen.pilihShiftAtas")
-                    : t("absen.verifikasiWajah", { shift: shiftTerpilih.nama })}
-              </span>
-            </button>
-            <button
-              type="button"
-              className="lp-attendance-btn-out"
-              onClick={() => {
-                setAbsenIntent("out");
-                void startCamera();
-              }}
-              disabled={inlineBusy || !hasActiveSession}
-              aria-describedby="absen-keluar-hint"
-            >
-              <span className="lp-attendance-dual-title">
-                {inlineBusy && absenIntent === "out" ? t("absen.memproses") : t("beranda.absenKeluar")}
-              </span>
-              <span id="absen-keluar-hint" className="lp-attendance-dual-hint">
-                {hasCheckedOutToday
-                  ? t("absen.hariIniSelesai")
-                  : hasActiveSession
-                    ? t("absen.aktifDimana")
-                    : t("beranda.belumMasuk")}
-              </span>
-            </button>
-          </div>
+          {/*
+            Tombol absen masuk/keluar di sini dihapus: kamera dibuka dari SATU
+            tombol di bilah bawah layar (mode masuk/keluar ditentukan otomatis).
+          */}
           <button
             type="button"
             className="lp-attendance-btn-secondary"
@@ -1384,19 +1300,6 @@ export default function AttendancePage() {
           >
             {t("absen.ajukanIzin")}
           </button>
-
-          {/* Jadwal sepekan */}
-          <div className="lp-attendance-week">
-            <p className="lp-attendance-week-title">{t("absen.jadwalSepekan")}</p>
-            <div className="lp-attendance-week-strip">
-              {weekDays.map((w) => (
-                <div key={w.d} className={`lp-attendance-week-card is-${w.tone}`}>
-                  <span className="lp-attendance-week-day">{w.d}</span>
-                  <span className="lp-attendance-week-status">{w.status}</span>
-                </div>
-              ))}
-            </div>
-          </div>
 
           <p className="lp-tactical-footer">Cakra Guard™</p>
         </div>

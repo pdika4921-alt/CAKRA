@@ -11,6 +11,7 @@
  * (/dashboard/cs?tiket=12). Riwayat itu TETAP wajib login dan tetap diperiksa
  * di server: tanpa izin cs.view_all, tiket orang lain dibalas 403.
  */
+import { FITUR_KASBON } from "@/lib/fitur";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -501,7 +502,7 @@ export default function LayarBantuan() {
                   t("bantuan.contohAbsen"),
                   t("bantuan.contohPatroli"),
                   t("bantuan.contohSos"),
-                  t("bantuan.contohKasbon"),
+                  ...(FITUR_KASBON ? [t("bantuan.contohKasbon")] : []),
                 ].map((contoh) => (
                   <button
                     key={contoh}

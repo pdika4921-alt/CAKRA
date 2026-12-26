@@ -1,3 +1,4 @@
+import { FITUR_KASBON } from "@/lib/fitur";
 import React, { Suspense } from "react";
 import {
   BrowserRouter,
@@ -55,6 +56,7 @@ const PayrollV2Page = React.lazy(() => import("@/pages/dashboard/payroll-v2"));
 const KasbonPage = React.lazy(() => import("@/pages/dashboard/kasbon"));
 const ProfilePage = React.lazy(() => import("@/pages/dashboard/profile"));
 const SettingsPage = React.lazy(() => import("@/pages/dashboard/settings"));
+const PengaturanHpPage = React.lazy(() => import("@/pages/dashboard/pengaturan-hp"));
 const TeamMapPage = React.lazy(() => import("@/pages/dashboard/team/team-map"));
 const PersonelTerdaftarPage = React.lazy(() => import("@/pages/dashboard/personel"));
 const PatrolControlPage = React.lazy(() => import("@/pages/dashboard/patrol-control"));
@@ -222,8 +224,9 @@ export default function App() {
                   <Route path="cs" element={<RequirePermission permissions={["cs.use", "cs.manage", "cs.view_all"]}><BantuanPage /></RequirePermission>} />
                   <Route path="shifts" element={<RequirePermission permissions={["shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"]}><ShiftsPage /></RequirePermission>} />
                   <Route path="payroll" element={<RequirePermission permissions={["payroll.self", "payroll.view_all", "payroll.manage"]}><PayrollV2Page /></RequirePermission>} />
-                  <Route path="kasbon" element={<RequirePermission permissions={["kasbon.self", "kasbon.view_all", "kasbon.approve", "kasbon.approve_final"]}><KasbonPage /></RequirePermission>} />
+                  <Route path="kasbon" element={FITUR_KASBON ? <RequirePermission permissions={["kasbon.self", "kasbon.view_all", "kasbon.approve", "kasbon.approve_final"]}><KasbonPage /></RequirePermission> : <Navigate to={MENU_HOME_PATH} replace />} />
                   <Route path="profile" element={<ProfilePage />} />
+                  <Route path="profile/pengaturan-hp" element={<PengaturanHpPage />} />
                   <Route path="settings" element={<RequirePermission permissions={["users.manage", "settings.view", "settings.manage", "rbac.manage"]}><SettingsPage /></RequirePermission>} />
                 <Route path="team" element={<RequirePermission permissions={["monitoring.view"]}><TeamMapPage /></RequirePermission>} />
                 <Route path="personel" element={<RequirePermission permissions={["monitoring.view"]}><PersonelTerdaftarPage /></RequirePermission>} />

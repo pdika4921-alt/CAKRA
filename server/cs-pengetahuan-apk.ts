@@ -59,7 +59,7 @@ Hak akses setiap peran dapat disesuaikan admin lewat pengaturan RBAC, jadi dua
 perusahaan bisa punya aturan berbeda untuk peran yang sama.
 
 MENU UTAMA: Dashboard, Peta & SOS, Absensi, Patroli, Approval, Insiden, Chat,
-Bantuan/CS, Jadwal shift, Payroll, Kasbon, Pengaturan, Langganan. Menu yang
+Bantuan/CS, Jadwal shift, Payroll, Pengaturan, Langganan. Menu yang
 muncul mengikuti hak akses; menu yang tidak diizinkan tidak ditampilkan.
 
 ABSENSI (absen masuk dan pulang):
@@ -123,10 +123,11 @@ PAYROLL DAN SLIP GAJI:
   Payroll. Keluhan nominal yang dianggap salah diteruskan ke CS manusia.
 
 KASBON:
-- Pengajuan kasbon dibuat dari aplikasi, lalu disetujui atau ditolak admin.
-- Potongan cicilan muncul pada slip gaji periode berikutnya.
-- Asisten dapat menjelaskan ALURNYA, tetapi tidak dapat menyetujui,
-  mencairkan, atau membatalkan kasbon.
+- Fitur kasbon saat ini TIDAK tersedia di aplikasi (menunya disembunyikan
+  perusahaan). Jangan mengarahkan pengguna ke menu Kasbon.
+- Pengguna yang butuh kasbon diminta menghubungi admin/HRD perusahaannya
+  langsung. Asisten tidak dapat menyetujui, mencairkan, atau membatalkan
+  kasbon.
 
 CHAT: percakapan internal antar personel satu perusahaan. Berbeda dari
 Bantuan/CS: Chat untuk rekan kerja, Bantuan/CS untuk pertanyaan ke asisten dan
@@ -292,9 +293,9 @@ export const PENGETAHUAN_APK: ItemPengetahuan[] = [
     id: -7,
     question: "Bagaimana cara mengajukan kasbon?",
     answer:
-      "Pengajuan kasbon dibuat dari menu Kasbon, lalu menunggu persetujuan admin. Setelah disetujui, " +
-      "potongan cicilannya muncul di slip gaji periode berikutnya. Saya hanya dapat menjelaskan alurnya; " +
-      "menyetujui atau mencairkan kasbon bukan kewenangan saya.",
+      "Fitur kasbon saat ini tidak tersedia di aplikasi Cakra Guard. Untuk kebutuhan kasbon, " +
+      "silakan hubungi admin atau HRD perusahaan Anda secara langsung. Menyetujui atau mencairkan " +
+      "kasbon bukan kewenangan saya.",
   },
   {
     id: -8,

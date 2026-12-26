@@ -399,12 +399,15 @@ cek("ukuran subjudul 12-13px", /font-size:\s*12(\.\d+)?px|font-size:\s*13px/.tes
 console.log("\n--- Modul 4: hari tanpa jadwal disebut 'Belum dijadwalkan' ---");
 // ---------------------------------------------------------------------------
 const absensi = readFileSync(join("src", "pages", "dashboard", "attendance.tsx"), "utf8");
+// Kartu "Jadwal Shift Sepekan" dihapus (26 Des 2026) karena dobel dengan
+// "Jadwal absen saya". Kartu shift hari ini tetap memakai "Belum dijadwalkan".
 cek(
-  "kartu 7 hari memakai 'Belum dijadwalkan', bukan 'Libur'",
-  /status:\s*t\("absen\.belumDijadwalkan"\)/.test(absensi) &&
+  "shift hari ini tanpa roster memakai 'Belum dijadwalkan', bukan 'Libur'",
+  /t\("absen\.belumDijadwalkan"\)/.test(absensi) &&
     /"absen\.belumDijadwalkan":\s*"Belum dijadwalkan"/.test(kamusUmumId),
   true,
 );
+cek("kartu Jadwal Shift Sepekan yang dobel sudah dihapus", /lp-attendance-week-strip/.test(absensi), false);
 cek(
   "tidak lagi menandai hari tanpa roster sebagai Libur",
   /status:\s*("Libur"|t\("[\w.]*[lL]ibur"\))/.test(absensi),

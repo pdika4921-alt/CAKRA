@@ -1,3 +1,4 @@
+import { FITUR_KASBON } from "@/lib/fitur";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -124,7 +125,7 @@ function componentsFromDetail(d: PayrollDetail): { earnings: EditableComponent[]
     earnings.push({ id: uid(), kode: "GAJI_POKOK", nama: "Gaji Pokok", tipe: "PENDAPATAN", jumlah: String(Math.round(n(d.gaji_pokok))), locked: true });
     earnings.push({ id: uid(), kode: "LEMBUR", nama: "Lembur", tipe: "PENDAPATAN", jumlah: String(Math.round(n(d.nominal_lembur))) });
     earnings.push({ id: uid(), kode: "TUNJANGAN_JABATAN", nama: "Tunjangan Jabatan", tipe: "PENDAPATAN", jumlah: String(Math.round(n(d.tunjangan_progresif))) });
-    deductions.push({ id: uid(), kode: "POT_KASBON", nama: "Potongan Kasbon", tipe: "POTONGAN", jumlah: String(Math.round(n(d.potongan_kasbon))) });
+    if (FITUR_KASBON || n(d.potongan_kasbon) !== 0) deductions.push({ id: uid(), kode: "POT_KASBON", nama: "Potongan Kasbon", tipe: "POTONGAN", jumlah: String(Math.round(n(d.potongan_kasbon))) });
     deductions.push({ id: uid(), kode: "BPJS", nama: "Potongan BPJS Kesehatan", tipe: "POTONGAN", jumlah: String(Math.round(n(d.potongan_bpjs))) });
   }
   return {

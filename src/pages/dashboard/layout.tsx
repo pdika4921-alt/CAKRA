@@ -188,6 +188,8 @@ export default function DashboardLayout() {
     "/dashboard/subscription",
     "/dashboard/personel",
     "/dashboard/payroll",
+    "/dashboard/profile",
+    "/dashboard/profile/pengaturan-hp",
   ];
   const punyaTopbar = IS_ANDROID_BUILD && ROUTE_BER_TOPBAR.includes(location.pathname);
   /**
@@ -226,6 +228,7 @@ export default function DashboardLayout() {
     isSummaryPage ||
     (IS_ANDROID_BUILD &&
       (location.pathname === "/dashboard/profile" ||
+        location.pathname === "/dashboard/profile/pengaturan-hp" ||
         location.pathname === "/dashboard/team" ||
         location.pathname === "/dashboard/personel" ||
         location.pathname === "/dashboard/settings" ||

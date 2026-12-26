@@ -1,3 +1,4 @@
+import { FITUR_KASBON } from "@/lib/fitur";
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -241,7 +242,7 @@ export default function OverviewPage() {
           ["KPI", "Kepatuhan patroli", `${data.kpis.patrolCompliancePct}%`, `${data.kpis.patrolTotal} checkpoint`],
           ["KPI", "Insiden terbuka", data.kpis.openIncidents, ""],
           ["KPI", "SOS aktif", data.kpis.activeSos, ""],
-          ["KPI", "Saldo kasbon aktif", data.kpis.kasbonTotal, formatRupiah(data.kpis.kasbonTotal)],
+          ...(FITUR_KASBON ? [["KPI", "Saldo kasbon aktif", data.kpis.kasbonTotal, formatRupiah(data.kpis.kasbonTotal)]] : []),
           ...data.attendanceStats.map((x) => ["Absensi", x.status, x.count, ""]),
           ...data.incidentsByCategory.map((x) => ["Insiden", x.category, x.count, ""]),
           ...data.weeklyTrend.map((x) => [
@@ -377,6 +378,7 @@ export default function OverviewPage() {
           </CardContent>
         </Card>
 
+        {FITUR_KASBON ? (
         <Card className="min-w-0">
           <CardHeader className="gap-0.5 p-3 pb-1.5">
             <CardDescription>{t("dasbor.kasbonBerjalan")}</CardDescription>
@@ -388,6 +390,7 @@ export default function OverviewPage() {
             {t("dasbor.potonganPayroll")}
           </CardContent>
         </Card>
+        ) : null}
       </div>
 
       {/* Distribusi Status Absensi & Insiden — dua donut chart */}

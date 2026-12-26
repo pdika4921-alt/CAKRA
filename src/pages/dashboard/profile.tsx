@@ -18,17 +18,17 @@ import {
   Languages,
   RotateCw,
   ShieldCheck,
+  Smartphone,
   Trash2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { ROLE_LABELS } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
-import PanelAksesSos from "@/components/auth/panel-akses-sos";
-import PanelKesiapanHp from "@/components/auth/panel-kesiapan-hp";
 import { useBahasa } from "@/lib/bahasa";
 import PemilihBahasa from "@/components/pemilih-bahasa";
 import { FotoPengguna } from "@/components/foto-pengguna";
@@ -189,11 +189,12 @@ export default function ProfilePage() {
 
   if (IS_ANDROID_BUILD) {
     return (
-      <div className="pf-page">
-        <header className="pf-head">
-          <h1>{t("profil.judul")}</h1>
-          <span className="pf-head-id">ID #{user.id}</span>
-        </header>
+      <div className="pf-page pf-page--topbar">
+        <AndroidTopBar
+          title={t("profil.judul")}
+          backLabel={t("umum.kembali")}
+          actions={<span className="pf-head-id">ID #{user.id}</span>}
+        />
 
         {/* Kartu identitas: merah doff dengan aksen halus */}
         <section className="pf-hero" aria-label={t("profil.identitas")}>
@@ -340,6 +341,21 @@ export default function ProfilePage() {
               <span className="pf-row-label" id="pf-bahasa-label">{t("bahasa.judul")}</span>
               <PemilihBahasa />
             </div>
+            {/* Kesiapan HP (1.5) & SOS tanpa buka aplikasi (1.6) ada di halaman sendiri. */}
+            <button
+              className="pf-row pf-row--action"
+              type="button"
+              onClick={() => navigate("/dashboard/profile/pengaturan-hp")}
+            >
+              <span className="pf-icon" aria-hidden="true">
+                <Smartphone />
+              </span>
+              <span className="pf-row-label">
+                {t("profil.pengaturanHp")}
+                <small className="pf-row-sub">{t("profil.pengaturanHpSub")}</small>
+              </span>
+              <ChevronRight className="pf-chevron" aria-hidden="true" />
+            </button>
             <button
               className="pf-row pf-row--action"
               type="button"
@@ -357,11 +373,6 @@ export default function ProfilePage() {
           </div>
         </section>
 
-        {/* Modul 1.5 — Pemeriksaan Kesiapan HP, dibuka dari Profil/Pengaturan. */}
-        <PanelKesiapanHp />
-
-        {/* Modul 1.6 — jalur SOS cepat tanpa membuka aplikasi. */}
-        <PanelAksesSos />
 
         {message ? (
           <p

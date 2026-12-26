@@ -16,7 +16,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { BadgeCheck, Clock3, Search, UserMinus, Users } from "lucide-react";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { KartuPersonel, type StatusPersonel } from "@/components/personel/kartu-personel";
 import { apiFetch } from "@/lib/api";
@@ -56,13 +55,12 @@ type SaringStatus = "semua" | "aktif" | "menunggu" | "nonaktif";
 const UBIN: Array<{
   key: SaringStatus;
   label: KunciTeks;
-  Icon: typeof Users;
   tone: "maroon" | "green" | "gold" | "slate";
 }> = [
-  { key: "semua", label: "peta.semua", Icon: Users, tone: "maroon" },
-  { key: "aktif", label: "peta.aktif", Icon: BadgeCheck, tone: "green" },
-  { key: "menunggu", label: "peta.menunggu", Icon: Clock3, tone: "gold" },
-  { key: "nonaktif", label: "peta.nonaktif", Icon: UserMinus, tone: "slate" },
+  { key: "semua", label: "peta.semua", tone: "maroon" },
+  { key: "aktif", label: "peta.aktif", tone: "green" },
+  { key: "menunggu", label: "peta.menunggu", tone: "gold" },
+  { key: "nonaktif", label: "peta.nonaktif", tone: "slate" },
 ];
 
 /** Tanggal "2026-12-13" menjadi "13 Des 2026"; kosong menjadi "-". */
@@ -178,7 +176,7 @@ export default function PersonelTerdaftarPage() {
 
       <div className="lp-personel-body">
         <div className="lp-personel-stats">
-          {UBIN.map(({ key, label, Icon, tone }) => (
+          {UBIN.map(({ key, label, tone }) => (
             <button
               key={key}
               type="button"
@@ -186,9 +184,6 @@ export default function PersonelTerdaftarPage() {
               className={`lp-personel-stat is-${tone} ${saring === key ? "is-active" : ""}`}
               onClick={() => setSaring(key)}
             >
-              <span className="lp-personel-stat-icon" aria-hidden="true">
-                <Icon />
-              </span>
               <span className="lp-personel-stat-value">{isLoading ? "–" : jumlahUbin(key)}</span>
               <span className="lp-personel-stat-label">{t(label)}</span>
             </button>
@@ -197,7 +192,6 @@ export default function PersonelTerdaftarPage() {
 
         <section className="lp-personel-alat" aria-label={t("peta.pencarianSaringan")}>
           <label className="lp-personel-cari">
-            <Search aria-hidden="true" />
             <input
               value={cari}
               onChange={(e) => setCari(e.target.value)}
@@ -250,7 +244,6 @@ export default function PersonelTerdaftarPage() {
             <p className="lp-personel-kosong">{t("peta.memuatDaftarPersonel")}</p>
           ) : terlihat.length === 0 ? (
             <p className="lp-personel-kosong">
-              <Users aria-hidden="true" />
               {t("peta.kosongPersonel")}
             </p>
           ) : (
@@ -263,6 +256,7 @@ export default function PersonelTerdaftarPage() {
                 fotoUrl={p.fotoUrl}
                 status={statusKartu(p)}
                 lencana={lencanaKartu(p)}
+                polos
                 rincian={[
                   ...(lihatSemuaPt
                     ? [{ ikon: "info" as const, label: t("peta.perusahaan"), nilai: p.pt || "-" }]

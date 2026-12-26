@@ -4136,6 +4136,72 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     },
   );
 
+  /**
+   * Kenali isi QR hasil scan langsung di server.
+   *
+   * HP mencocokkan QR dengan daftar barcode yang ia simpan, dan daftar itu
+   * disaring per site yang dipilih di header serta bisa basi (cache offline).
+   * Akibatnya barcode yang SAH dijawab "Barcode tidak dikenali" bila petugas
+   * memilih site lain atau daftarnya belum diperbarui. Bila pencocokan lokal
+   * gagal, HP bertanya ke sini; jawabannya barcode yang dimaksud, atau alasan
+   * yang jelas (bukan barcode Cakra, sudah dihapus, milik PT lain).
+   */
+  app.post(
+    "/api/checkpoints/kenali",
+    requireAuth,
+    requirePermission("patrols.self", "patrols.view_all", "patrols.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const raw = String(req.body?.qr ?? "").trim();
+      if (!raw) return res.status(400).json({ error: "Isi QR kosong.", alasan: "kosong" });
+      let qr: { id?: unknown; code?: unknown; secret?: unknown } | null = null;
+      try {
+        const hasil = JSON.parse(raw);
+        qr = hasil && typeof hasil === "object" ? hasil : { code: raw };
+      } catch {
+        qr = { code: raw };
+      }
+      type Baris = { id: number; company_id: number; site_id: number; code: string; name: string; is_active: number; site_name: string | null };
+      const pilih = `SELECT c.id, c.company_id, c.site_id, c.code, c.name, c.is_active, s.name AS site_name
+                       FROM checkpoints c LEFT JOIN sites s ON s.id = c.site_id`;
+      // Urutan: PT akun sendiri dulu, lalu yang aktif. Kode yang sama boleh
+      // ada di PT lain dan kode bekas barcode terhapus bisa dipakai ulang.
+      const urut = `ORDER BY (c.company_id = ?) DESC, c.is_active DESC, c.id DESC LIMIT 1`;
+      const ptSaya = Number(req.user!.company_id ?? 0);
+      let cp: Baris | undefined;
+      if (qr?.secret) {
+        cp = (qr.id !== undefined
+          ? db.prepare(`${pilih} WHERE c.qr_secret = ? AND c.id = ? ${urut}`).get(String(qr.secret), Number(qr.id), ptSaya)
+          : db.prepare(`${pilih} WHERE c.qr_secret = ? ${urut}`).get(String(qr.secret), ptSaya)) as Baris | undefined;
+      }
+      if (!cp && qr?.code) {
+        cp = db.prepare(`${pilih} WHERE c.code = ? ${urut}`).get(String(qr.code), ptSaya) as Baris | undefined;
+      }
+      if (!cp) {
+        cp = db.prepare(`${pilih} WHERE c.qr_secret = ? ${urut}`).get(raw, ptSaya) as Baris | undefined;
+      }
+      if (!cp) {
+        return res.status(404).json({
+          error: "Kode ini bukan barcode checkpoint Cakra Guard yang terdaftar. Pindai barcode resmi yang dicetak dari menu Barcode Checkpoint.",
+          alasan: "tidak_terdaftar",
+        });
+      }
+      const lintas = req.user!.role === "super_admin";
+      if (!lintas && cp.company_id !== req.user!.company_id) {
+        return res.status(403).json({
+          error: "Barcode ini terdaftar di PT lain, bukan PT akun Anda. Minta admin membuat barcode untuk PT dan site Anda.",
+          alasan: "pt_lain",
+        });
+      }
+      if (cp.is_active !== 1) {
+        return res.status(410).json({
+          error: "Barcode ini sudah dihapus admin. Minta admin mencetak barcode baru untuk titik ini.",
+          alasan: "dihapus",
+        });
+      }
+      res.json({ checkpoint: { id: cp.id, code: cp.code, name: cp.name, siteId: cp.site_id, siteName: cp.site_name } });
+    },
+  );
+
   app.post(
     "/api/patrols/sync",
     requireAuth,

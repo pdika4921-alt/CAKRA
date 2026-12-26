@@ -1,3 +1,4 @@
+import { FITUR_KASBON } from "@/lib/fitur";
 import {
   CalendarClock,
   ClipboardCheck,
@@ -214,7 +215,10 @@ export const MENU_TERSEMBUNYI_PETUGAS = new Set([
 ]);
 
 export function menuTersembunyi(role: string | null | undefined, to: string): boolean {
-  return role === "guard" && MENU_TERSEMBUNYI_PETUGAS.has(to.split("?")[0]);
+  const jalur = to.split("?")[0];
+  // Kasbon disembunyikan untuk SEMUA peran (lihat src/lib/fitur.ts).
+  if (!FITUR_KASBON && jalur === "/dashboard/kasbon") return true;
+  return role === "guard" && MENU_TERSEMBUNYI_PETUGAS.has(jalur);
 }
 
 /** Cek apakah pengguna boleh melihat sebuah menu. */

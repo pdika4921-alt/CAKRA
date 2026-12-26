@@ -47,6 +47,11 @@ export interface KartuPersonelProps {
   lencana?: string | null;
   /** Catatan kecil di bawah kartu, mis. alasan jam absen disembunyikan. */
   catatan?: string | null;
+  /**
+   * Tampilan polos tanpa ikon dan tanpa huruf kapital paksa. Dipakai halaman
+   * Personel Terdaftar; sheet Peta tetap memakai tampilan lengkap.
+   */
+  polos?: boolean;
 }
 
 const IKON: Record<RincianPersonel["ikon"], React.ReactNode> = {
@@ -112,11 +117,12 @@ export function KartuPersonel({
   rincian,
   lencana,
   catatan,
+  polos = false,
 }: KartuPersonelProps) {
   const { t } = useBahasa();
   const inisial = nama.trim().slice(0, 1).toUpperCase() || "?";
   return (
-    <article className={`lp-personel-kartu is-${status}`}>
+    <article className={`lp-personel-kartu is-${status}${polos ? " is-polos" : ""}`}>
       <header className="lp-personel-kepala">
         <span className="lp-personel-foto" aria-hidden="true">
           {fotoUrl ? <img src={mediaUrl(fotoUrl)} alt="" loading="lazy" /> : <span>{inisial}</span>}
@@ -124,14 +130,14 @@ export function KartuPersonel({
         </span>
         <span className="lp-personel-identitas">
           <small className="lp-personel-id">ID: {idPegawai || t("peta.belumDiisi")}</small>
-          <strong className="lp-personel-nama">{nama.toUpperCase()}</strong>
+          <strong className="lp-personel-nama">{polos ? nama : nama.toUpperCase()}</strong>
         </span>
       </header>
 
       <p className="lp-personel-site">
-        <MapPin aria-hidden="true" />
+        {polos ? null : <MapPin aria-hidden="true" />}
         <span>
-          <small>SITE LOCATION</small>
+          <small>{polos ? t("profil.site") : "SITE LOCATION"}</small>
           {site || t("peta.belumDitempatkan")}
         </span>
       </p>
@@ -141,7 +147,7 @@ export function KartuPersonel({
           {rincian.map((item) => (
             <div key={`${item.ikon}-${item.label}`} className="lp-personel-rincian-sel">
               <small>
-                {IKON[item.ikon]}
+                {polos ? null : IKON[item.ikon]}
                 {item.label}
               </small>
               <span>{item.nilai}</span>

@@ -1,3 +1,4 @@
+import { FITUR_KASBON } from "@/lib/fitur";
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -87,6 +88,9 @@ export function useApprovalSummary() {
         };
       }
     },
+    // Kasbon disembunyikan: jangan ikut dihitung di badge/notifikasi.
+    select: (d: ApprovalSummary): ApprovalSummary =>
+      FITUR_KASBON ? d : { ...d, total: Math.max(0, d.total - (d.kasbon || 0)), kasbon: 0 },
     staleTime: 15_000,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,

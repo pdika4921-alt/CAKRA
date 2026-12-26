@@ -232,6 +232,9 @@ export const en: Record<KunciTeks, string> = {
   "profil.menyinkronkan": "Syncing…",
   "profil.sinkronData": "Sync & Refresh Data",
   "profil.keluar": "Sign Out",
+  "profil.pengaturanHp": "Phone Settings",
+  "profil.pengaturanHpSub": "Phone readiness & SOS without opening the app",
+  "profil.kembaliProfil": "Back to Profile",
 
   // Attendance
   "absen.judul": "Attendance & Shift Schedule",
@@ -275,7 +278,7 @@ export const en: Record<KunciTeks, string> = {
   "absen.verifikasiWajah": "{shift} · face verification",
   "absen.hariIniSelesai": "Today's attendance is done",
   "absen.aktifDimana": "Active · works anywhere",
-  "absen.ajukanIzin": "Request Leave / Shift Swap",
+  "absen.ajukanIzin": "Request Leave",
   "absen.jadwalSepekan": "This Week's Shifts",
   "absen.menyiapkanFace": "Preparing Face ID…",
   "absen.wajahTerdeteksi": "Face detected — ready to clock in.",
