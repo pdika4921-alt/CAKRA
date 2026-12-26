@@ -54,7 +54,8 @@ export default function OperationalSummaryPage() {
   const { t } = useBahasa();
   // Saringan PT & site halaman ini (Super Admin: PT+site, Supervisor: site).
   const saring = useSaringPtSite();
-  const selectedCompanyId = saring.pt;
+  // "semua" = Semua PT (server hanya menghormatinya untuk akun lintas PT).
+  const selectedCompanyId = saring.ptParam;
   const selectedSiteId = saring.site;
   const saringan = <SaringPtSite saring={saring} label={t("umum.saringPtSite")} />;
   const { data, isLoading, error } = useQuery({

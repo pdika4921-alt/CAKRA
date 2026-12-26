@@ -25,6 +25,7 @@ export const en: Record<KunciTeks, string> = {
   // Common
   "umum.kembali": "Back",
   "umum.saringPtSite": "Filter by company and site",
+  "umum.semuaPt": "All companies",
   "umum.menyimpan": "Saving…",
   "bahasa.judul": "Language",
 

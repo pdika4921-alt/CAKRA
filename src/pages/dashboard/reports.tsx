@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusText } from "@/components/ui/status-text";
 import { apiFetch } from "@/lib/api";
-import { lintasPt } from "@/lib/rbac";
+import { SaringPtSite, useSaringPtSite } from "@/components/saring-pt-site";
 import { useAuth } from "@/lib/auth-context";
 import { downloadExcel, downloadPdf } from "@/lib/file-export";
 import { formatRupiah, formatTimestampTz, type IndonesiaTimezone } from "@/lib/format";
@@ -296,29 +296,28 @@ function formatPeriodLabelIntl(mode: ReportMode, start: string, end: string, mon
 // Halaman
 // ---------------------------------------------------------------------------
 export default function ReportsPage() {
-  const { user, selectedCompanyId: ptHeader, selectedSiteId: siteHeader, timezone, sites, companies } = useAuth();
+  const { timezone, sites } = useAuth();
   /*
     Saringan PT & site laporan agar pemantauan lebih teliti. Akun lintas PT
-    (Super Admin, Pemantau) memilih PT dan site; peran lain memilih site di
-    PT-nya sendiri. Server tetap mengunci PT untuk akun PT.
+    (Super Admin, Pemantau) memilih PT (termasuk Semua PT) dan site; peran
+    lain memilih site di PT-nya sendiri. Server tetap mengunci PT akun PT.
   */
-  const saringPtBoleh = lintasPt(user?.role);
-  const [saringPt, setSaringPt] = useState<number | null>(null);
-  const [saringSite, setSaringSite] = useState<number | null>(siteHeader);
-  const selectedCompanyId = saringPtBoleh ? saringPt ?? ptHeader : ptHeader;
-  const selectedSiteId = saringSite;
-  const siteSaringan = sites.filter((st) => !selectedCompanyId || st.company_id === selectedCompanyId);
+  const saring = useSaringPtSite({ siteUntukSemua: true });
+  // "semua" = Semua PT; dikirim apa adanya ke server sebagai companyId.
+  const selectedCompanyId = saring.ptParam;
+  const selectedSiteId = saring.site;
   const { t, bahasa, locale } = useBahasa();
   const [mode, setMode] = useState<ReportMode>("daily");
   const [selectedDate, setSelectedDate] = useState(toIsoDate(new Date()));
   const [selectedMonth, setSelectedMonth] = useState(toIsoDate(new Date()).slice(0, 7));
-  const [reportType, setReportType] = useState<ReportType>("operational");
+  const [reportTypePilihan, setReportType] = useState<ReportType>("operational");
   const [logsOpen, setLogsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [busy, setBusy] = useState<ExportFormat | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [downloadState, setDownloadState] = useState<DownloadState>(null);
 
+  const reportType: ReportType = saring.semuaPt ? "operational" : reportTypePilihan;
   const tz: IndonesiaTimezone = timezone || "WIB";
   const offsetH = TZ_OFFSET_HOURS[tz] ?? 7;
   const range = useMemo(() => periodRange(mode, selectedDate, selectedMonth), [mode, selectedDate, selectedMonth]);
@@ -346,7 +345,8 @@ export default function ReportsPage() {
   const { data: payrollData } = useQuery({
     queryKey: ["reports-payroll", selectedCompanyId, selectedSiteId],
     queryFn: () => apiFetch<PayrollResponse>(`/api/payroll?${scopeParams.toString()}`),
-    enabled: reportType === "payroll",
+    // Payroll dihitung per PT; mode Semua PT hanya untuk laporan operasional.
+    enabled: reportType === "payroll" && !saring.semuaPt,
   });
 
   const data = periodQuery.data;
@@ -740,48 +740,18 @@ export default function ReportsPage() {
         </div>
       )}
 
-      <section className="lp-saring-ptsite" aria-label={t("laporan.saringPtSite")}>
-        {saringPtBoleh ? (
-          <label>
-            <span>{t("patroli.cpPt")}</span>
-            <select
-              value={selectedCompanyId ?? ""}
-              onChange={(e) => {
-                setSaringPt(Number(e.target.value) || null);
-                setSaringSite(null);
-              }}
-            >
-              {[...companies]
-                .sort((a, b) => a.name.localeCompare(b.name, "id"))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-        ) : null}
-        <label>
-          <span>{t("patroli.cpSite")}</span>
-          <select
-            value={selectedSiteId ?? ""}
-            onChange={(e) => setSaringSite(Number(e.target.value) || null)}
-          >
-            <option value="">{t("peta.semuaSite")}</option>
-            {siteSaringan.map((st) => (
-              <option key={st.id} value={st.id}>
-                {st.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </section>
+      <SaringPtSite saring={saring} label={t("laporan.saringPtSite")} />
 
       <section className="lp-report-type-toggle">
         <button className={reportType === "operational" ? "active" : ""} onClick={() => setReportType("operational")}>
           {t("laporan.operasional")}
         </button>
-        <button className={reportType === "payroll" ? "active" : ""} onClick={() => setReportType("payroll")}>
+        <button
+          className={reportType === "payroll" ? "active" : ""}
+          onClick={() => setReportType("payroll")}
+          disabled={saring.semuaPt}
+          title={saring.semuaPt ? t("laporan.payrollPilihPt") : undefined}
+        >
           {FITUR_KASBON ? t("laporan.payrollKasbon") : t("menu.payroll")}
         </button>
       </section>

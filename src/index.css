@@ -654,38 +654,9 @@ html body .lp-android-dashboard .lp-bantuan-shell {
   background: transparent !important;
 }
 
-/* Saringan PT & site di Chat — hanya untuk akun lintas PT (Super Admin,
-   Pemantau). Akun PT memakai PT & site miliknya sendiri. */
+/* Pembungkus saringan PT & site di Chat (jarak tepi daftar chat). */
 .lp-chat-saring {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
   margin: 8px 16px 0;
-}
-
-.lp-chat-saring label {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.lp-chat-saring span {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--pf-ink-soft, #7a6262);
-}
-
-.lp-chat-saring select {
-  width: 100%;
-  min-height: 40px;
-  padding: 0 10px;
-  border: 1px solid var(--map-pink-border, #f3cccc);
-  border-radius: 12px;
-  background: var(--lp-surface, #fff);
-  color: var(--pf-ink, #2b1111);
-  font-size: 13px;
-  font-weight: 600;
 }
 
 /* Saringan PT & site bersama (dipakai halaman Approval). */

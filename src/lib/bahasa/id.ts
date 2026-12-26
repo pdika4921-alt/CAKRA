@@ -27,6 +27,7 @@ export const id = {
   // Umum
   "umum.kembali": "Kembali",
   "umum.saringPtSite": "Saring per PT dan site",
+  "umum.semuaPt": "Semua PT",
   "umum.menyimpan": "Menyimpan…",
   "bahasa.judul": "Bahasa",
 

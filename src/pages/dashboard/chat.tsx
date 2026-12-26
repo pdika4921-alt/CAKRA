@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
-import { lintasPt } from "@/lib/rbac";
+import { SaringPtSite, useSaringPtSite } from "@/components/saring-pt-site";
 import { useAuth } from "@/lib/auth-context";
 import { getCurrentDeviceLocation } from "@/lib/device-location";
 import { ROLE_LABELS, formatTimestampRingkasTz, formatTimestampTz } from "@/lib/format";
@@ -32,6 +32,7 @@ const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "superv
 
 interface ChatRoom {
   id: number;
+  company_id?: number | null;
   site_id?: number | null;
   room_type: string;
   name: string;
@@ -58,22 +59,22 @@ interface ChatMessage {
 }
 
 export default function ChatPage() {
-  const { user, selectedCompanyId: ptHeader, sites, companies, timezone, can } = useAuth();
+  const { user, companies, timezone, can } = useAuth();
   const { lastEvent } = useWs();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { t } = useBahasa();
 
   /*
-    Saringan PT & site khusus akun lintas PT (Super Admin, Pemantau). Akun
-    PT tetap memakai PT-nya sendiri; server pun mengunci PT untuk mereka.
-    Saringan ini tidak mengubah pilihan PT di header aplikasi.
+    Saringan PT & site. Super Admin/Pemantau: PT (termasuk Semua PT) & site;
+    Supervisor: site di PT-nya sendiri. Akun PT lain memakai PT & site miliknya
+    (server pun mengunci PT). Tidak mengubah pilihan PT di header aplikasi.
   */
-  const bolehSaringPt = lintasPt(user?.role);
-  const [saringPt, setSaringPt] = useState<number | null>(null);
-  const [saringSite, setSaringSite] = useState<number | null>(null);
-  const ptChat = bolehSaringPt ? saringPt ?? ptHeader : ptHeader;
-  const siteSaring = bolehSaringPt ? saringSite : null;
+  const saring = useSaringPtSite();
+  // "semua" = Semua PT; dikirim apa adanya ke server sebagai companyId.
+  const ptChat = saring.ptParam;
+  const siteSaring = saring.site;
+  const namaPt = new Map(companies.map((c) => [c.id, c.name]));
 
   const [activeRoomId, setActiveRoomId] = useState<number | null>(null);
   const [threadRoomId, setThreadRoomId] = useState<number | null>(null);
@@ -92,7 +93,8 @@ export default function ChatPage() {
    * yang melihat tombolnya. Server memeriksa izin yang sama, jadi
    * menyembunyikan tombol bukan satu-satunya pengaman.
    */
-  const bolehBuatGrup = can("chat.manage_rooms");
+  // Grup dibuat di satu PT, jadi tombolnya disembunyikan dalam mode Semua PT.
+  const bolehBuatGrup = can("chat.manage_rooms") && !saring.semuaPt;
   const [grupOpen, setGrupOpen] = useState(false);
   const [grupNama, setGrupNama] = useState("");
   const [grupAnggota, setGrupAnggota] = useState<number[]>([]);
@@ -146,9 +148,17 @@ export default function ChatPage() {
   });
 
   // Saringan site: hanya ruang milik site itu. "Semua site" = semua ruang PT.
-  const roomsSaring = (roomsData?.rooms || []).filter(
-    (r) => !siteSaring || r.site_id === siteSaring,
-  );
+  // Mode Semua PT: nama PT ditambahkan agar ruang bernama sama bisa dibedakan.
+  const roomsSaring = (roomsData?.rooms || [])
+    .filter((r) => !siteSaring || r.site_id === siteSaring)
+    .map((r) => {
+      const pt = r.company_id ? namaPt.get(r.company_id) : undefined;
+      return saring.semuaPt && pt && !r.name.includes(pt) ? { ...r, name: `${r.name} · ${pt}` } : r;
+    });
+
+  // Pesan, kirim & moderasi memakai PT milik ruang yang dibuka.
+  const ptRuang = roomsData?.rooms.find((r) => r.id === activeRoomId)?.company_id;
+  const scopeRuang = ptRuang ? `?companyId=${ptRuang}` : scope;
 
   useEffect(() => {
     if (!activeRoomId && roomsSaring.length) {
@@ -160,7 +170,7 @@ export default function ChatPage() {
     queryKey: ["chat-messages", activeRoomId, ptChat],
     enabled: Boolean(activeRoomId),
     queryFn: () =>
-      apiFetch<{ messages: ChatMessage[] }>(`/api/chat/rooms/${activeRoomId}/messages${scope}`),
+      apiFetch<{ messages: ChatMessage[] }>(`/api/chat/rooms/${activeRoomId}/messages${scopeRuang}`),
   });
 
   useEffect(() => {
@@ -172,7 +182,7 @@ export default function ChatPage() {
 
   const sendMutation = useMutation({
     mutationFn: (payload: { body: string; messageType?: string; lat?: number; lng?: number }) =>
-      apiFetch(`/api/chat/rooms/${activeRoomId}/messages${scope}`, {
+      apiFetch(`/api/chat/rooms/${activeRoomId}/messages${scopeRuang}`, {
         method: "POST",
         body: JSON.stringify(payload),
       }),
@@ -185,7 +195,7 @@ export default function ChatPage() {
 
   const moderateMutation = useMutation({
     mutationFn: (id: number) =>
-      apiFetch(`/api/chat/messages/${id}/moderate${scope}`, { method: "PATCH" }),
+      apiFetch(`/api/chat/messages/${id}/moderate${scopeRuang}`, { method: "PATCH" }),
     onSuccess: () => refetchMsgs(),
   });
 
@@ -223,48 +233,16 @@ export default function ChatPage() {
   const siagaCount =
     monitoringData?.guards?.filter((g) => g.is_online === 1).length ?? 0;
 
-  const saringanPtSite = bolehSaringPt ? (
-    <div className="lp-chat-saring" aria-label={t("chat.saringPtSite")}>
-      <label>
-        <span>{t("patroli.cpPt")}</span>
-        <select
-          value={ptChat ?? ""}
-          onChange={(e) => {
-            setSaringPt(Number(e.target.value) || null);
-            setSaringSite(null);
-            setActiveRoomId(null);
-            setThreadRoomId(null);
-          }}
-        >
-          {[...companies]
-            .sort((a, b) => a.name.localeCompare(b.name, "id"))
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-        </select>
-      </label>
-      <label>
-        <span>{t("patroli.cpSite")}</span>
-        <select
-          value={siteSaring ?? ""}
-          onChange={(e) => {
-            setSaringSite(Number(e.target.value) || null);
-            setActiveRoomId(null);
-            setThreadRoomId(null);
-          }}
-        >
-          <option value="">{t("peta.semuaSite")}</option>
-          {sites
-            .filter((st) => !ptChat || st.company_id === ptChat)
-            .map((st) => (
-              <option key={st.id} value={st.id}>
-                {st.name}
-              </option>
-            ))}
-        </select>
-      </label>
+  const saringanPtSite = saring.bolehPt || saring.bolehSite ? (
+    <div className="lp-chat-saring">
+    <SaringPtSite
+      saring={saring}
+      label={t("chat.saringPtSite")}
+      onUbah={() => {
+        setActiveRoomId(null);
+        setThreadRoomId(null);
+      }}
+    />
     </div>
   ) : null;
 
@@ -614,11 +592,14 @@ export default function ChatPage() {
         </div>
 
         <div className="lp-chat-scroll">
-          <AttentionPanel
-            companyId={ptChat}
-            composerOpen={composerOpen}
-            onComposerOpenChange={setComposerOpen}
-          />
+          {/* Atensi dikirim per PT: tidak ditampilkan dalam mode Semua PT. */}
+          {saring.semuaPt ? null : (
+            <AttentionPanel
+              companyId={saring.pt}
+              composerOpen={composerOpen}
+              onComposerOpenChange={setComposerOpen}
+            />
+          )}
 
           <ul className="lp-chat-list">
           {filteredRooms.map((r) => {
@@ -717,11 +698,13 @@ export default function ChatPage() {
     ) : null}
     {dialogGrup}
     {saringanPtSite}
-    <AttentionPanel
-      companyId={ptChat}
-      composerOpen={composerOpen}
-      onComposerOpenChange={setComposerOpen}
-    />
+    {saring.semuaPt ? null : (
+      <AttentionPanel
+        companyId={saring.pt}
+        composerOpen={composerOpen}
+        onComposerOpenChange={setComposerOpen}
+      />
+    )}
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[540px]">
       <Card className="lg:col-span-4 overflow-y-auto divide-y divide-[var(--lp-line)]">
         {roomsSaring.map((r) => (

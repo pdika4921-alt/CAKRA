@@ -269,7 +269,8 @@ export default function TeamMapPage() {
   const { user, can } = useAuth();
   // Saringan PT & site halaman ini (Super Admin: PT+site, Supervisor: site).
   const saring = useSaringPtSite();
-  const selectedCompanyId = saring.pt;
+  // "semua" = Semua PT (server hanya menghormatinya untuk akun lintas PT).
+  const selectedCompanyId = saring.ptParam;
   const selectedSiteId = saring.site;
   const [view, setView] = useState<"members" | "heatmap">("members");
   const [search, setSearch] = useState("");
@@ -796,7 +797,7 @@ function TimelineSheet({
   onClose,
 }: {
   member: TeamMember;
-  companyId: number | null;
+  companyId: number | string | null;
   onClose: () => void;
 }) {
   const { t } = useBahasa();
@@ -947,7 +948,7 @@ function heatColor(ratio: number): string {
   return HEAT_COLORS[3];
 }
 
-function HeatmapPanel({ companyId, siteId }: { companyId: number | null; siteId: number | null }) {
+function HeatmapPanel({ companyId, siteId }: { companyId: number | string | null; siteId: number | null }) {
   const { t, bahasa } = useBahasa();
   const [days, setDays] = useState(7);
   const [chosenSite, setChosenSite] = useState<number | null>(siteId);

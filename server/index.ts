@@ -35,7 +35,8 @@ import {
   melewatiTengahMalam,
   registerShiftMaster,
 } from "./shifts-master.ts";
-import { KODE_PILIH_BERPOLA, akunAbsenBebas, registerAttendanceShift, zonaLokasi } from "./attendance-shift.ts";
+import { HARI_SINGKAT } from "../src/lib/tanggal-id.ts";
+import { KODE_PILIH_BERPOLA, akunAbsenBebas, registerAttendanceShift, tanggalDiZona, zonaLokasi } from "./attendance-shift.ts";
 import { registerCustomerService } from "./cs-service.ts";
 import { registerPersonel } from "./personel.ts";
 import { registerPerbaikan } from "./perbaikan.ts";
@@ -426,6 +427,17 @@ function cekIkatanPerangkat(opts: {
     };
   }
   return { ok: true };
+}
+
+/**
+ * Cakupan PT untuk MEMBACA data. Akun lintas PT (Super Admin, Pemantau) boleh
+ * mengirim companyId=semua untuk melihat seluruh PT sekaligus; hasilnya null
+ * dan kueri memakai "company_id = COALESCE(?, company_id)". Peran lain dan
+ * semua perubahan data tetap memakai resolveCompanyScope (terkunci per PT).
+ */
+function cakupanBaca(req: AuthenticatedRequest): number | null {
+  if (lintasPt(req.user!.role) && req.query.companyId === "semua") return null;
+  return resolveCompanyScope(req);
 }
 
 function resolveCompanyScope(req: AuthenticatedRequest): number {
@@ -1867,7 +1879,7 @@ async function startServer() {
 
   // ==================== DASHBOARD OVERVIEW ====================
   app.get("/api/dashboard/overview", requireAuth, requirePermission("dashboard.view"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const siteFilter = siteId ? "AND site_id = ?" : "";
     const args = siteId ? [companyId, siteId] : [companyId];
@@ -1875,7 +1887,7 @@ async function startServer() {
     const guardCount = (
       db
         .prepare(
-          `SELECT COUNT(*) as c FROM users WHERE company_id = ? ${siteId ? "AND site_id = ?" : ""} AND role IN ('guard','supervisor') AND approval_status = 'approved'`,
+          `SELECT COUNT(*) as c FROM users WHERE company_id = COALESCE(?, company_id) ${siteId ? "AND site_id = ?" : ""} AND role IN ('guard','supervisor') AND approval_status = 'approved'`,
         )
         .get(...args) as { c: number }
     ).c;
@@ -1883,30 +1895,30 @@ async function startServer() {
     const onlineGuards = (
       db
         .prepare(
-          `SELECT COUNT(*) as c FROM guard_positions WHERE company_id = ? ${siteFilter} AND is_online = 1`,
+          `SELECT COUNT(*) as c FROM guard_positions WHERE company_id = COALESCE(?, company_id) ${siteFilter} AND is_online = 1`,
         )
         .get(...args) as { c: number }
     ).c;
 
     const attendanceStats = db
       .prepare(
-        `SELECT status, COUNT(*) as count FROM attendance_logs WHERE company_id = ? ${siteFilter} ${req.query.scope === "today" ? "AND attendance_date = ?" : ""} GROUP BY status`,
+        `SELECT status, COUNT(*) as count FROM attendance_logs WHERE company_id = COALESCE(?, company_id) ${siteFilter} ${req.query.scope === "today" ? "AND attendance_date = ?" : ""} GROUP BY status`,
       )
       .all(
         ...(req.query.scope === "today"
-          ? [...args, new Date().toISOString().slice(0, 10)]
+          ? [...args, tanggalDiZona("Asia/Jakarta")]
           : args),
       ) as Array<{ status: string; count: number }>;
 
     const patrolTotal = (
       db
-        .prepare(`SELECT COUNT(*) as c FROM patrol_logs WHERE company_id = ? ${siteFilter}`)
+        .prepare(`SELECT COUNT(*) as c FROM patrol_logs WHERE company_id = COALESCE(?, company_id) ${siteFilter}`)
         .get(...args) as { c: number }
     ).c;
     const patrolOnTime = (
       db
         .prepare(
-          `SELECT COUNT(*) as c FROM patrol_logs WHERE company_id = ? ${siteFilter} AND status = 'on_time'`,
+          `SELECT COUNT(*) as c FROM patrol_logs WHERE company_id = COALESCE(?, company_id) ${siteFilter} AND status = 'on_time'`,
         )
         .get(...args) as { c: number }
     ).c;
@@ -1914,7 +1926,7 @@ async function startServer() {
     const openIncidents = (
       db
         .prepare(
-          `SELECT COUNT(*) as c FROM incidents WHERE company_id = ? ${siteFilter} AND status IN ('dilaporkan','diproses')`,
+          `SELECT COUNT(*) as c FROM incidents WHERE company_id = COALESCE(?, company_id) ${siteFilter} AND status IN ('dilaporkan','diproses')`,
         )
         .get(...args) as { c: number }
     ).c;
@@ -1922,7 +1934,7 @@ async function startServer() {
     const activeSos = (
       db
         .prepare(
-          `SELECT COUNT(*) as c FROM sos_alerts WHERE company_id = ? ${siteFilter} AND status != 'resolved'`,
+          `SELECT COUNT(*) as c FROM sos_alerts WHERE company_id = COALESCE(?, company_id) ${siteFilter} AND status != 'resolved'`,
         )
         .get(...args) as { c: number }
     ).c;
@@ -1930,38 +1942,65 @@ async function startServer() {
     const kasbonPending = (
       db
         .prepare(
-          `SELECT COALESCE(SUM(remaining_balance), 0) as total FROM cash_advances WHERE company_id = ? AND status IN ('pending','supervisor_approved','approved')`,
+          `SELECT COALESCE(SUM(remaining_balance), 0) as total FROM cash_advances WHERE company_id = COALESCE(?, company_id) AND status IN ('pending','supervisor_approved','approved')`,
         )
         .get(companyId) as { total: number }
     ).total;
 
     const incidentsByCategory = db
       .prepare(
-        `SELECT category, COUNT(*) as count FROM incidents WHERE company_id = ? ${siteFilter} GROUP BY category`,
+        `SELECT category, COUNT(*) as count FROM incidents WHERE company_id = COALESCE(?, company_id) ${siteFilter} GROUP BY category`,
       )
       .all(...args) as Array<{ category: string; count: number }>;
 
     const recentAudit = db
       .prepare(
         `SELECT id, actor_name, action, entity_type, details, created_at
-         FROM audit_logs WHERE company_id = ? ORDER BY id DESC LIMIT 6`,
+         FROM audit_logs WHERE company_id = COALESCE(?, company_id) ORDER BY id DESC LIMIT 6`,
       )
       .all(companyId);
 
-    const weeklyTrend = [
-      { day: "Sen", kepatuhan: 91, kehadiran: 96, insiden: 1 },
-      { day: "Sel", kepatuhan: 94, kehadiran: 98, insiden: 0 },
-      { day: "Rab", kepatuhan: 89, kehadiran: 95, insiden: 2 },
-      { day: "Kam", kepatuhan: 96, kehadiran: 99, insiden: 1 },
-      { day: "Jum", kepatuhan: 95, kehadiran: 97, insiden: 0 },
-      { day: "Sab", kepatuhan: 92, kehadiran: 94, insiden: 1 },
-      {
-        day: "Min",
-        kepatuhan: patrolTotal > 0 ? Math.round((patrolOnTime / patrolTotal) * 100) : 95,
-        kehadiran: 97,
-        insiden: openIncidents,
-      },
-    ];
+    // Tren 7 hari terakhir dari data asli (tanggal menurut WIB). Kolom
+    // scanned_at/occurred_at disimpan UTC, jadi digeser +7 jam sebelum date().
+    const stmtHadir = db.prepare(
+      `SELECT COUNT(DISTINCT user_id) as c FROM attendance_logs
+        WHERE company_id = COALESCE(?, company_id) ${siteFilter}
+          AND attendance_date = ? AND status IN ('hadir','terlambat','lembur')`,
+    );
+    const stmtJadwal = db.prepare(
+      `SELECT COUNT(DISTINCT sr.user_id) as c FROM shift_rosters sr
+         JOIN users u ON u.id = sr.user_id
+        WHERE sr.company_id = COALESCE(?, sr.company_id) ${siteId ? "AND sr.site_id = ?" : ""}
+          AND sr.roster_date = ? AND u.role IN ('guard','supervisor') AND u.approval_status = 'approved'`,
+    );
+    const stmtPatroli = db.prepare(
+      `SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN status = 'on_time' THEN 1 ELSE 0 END), 0) as tepat
+         FROM patrol_logs
+        WHERE company_id = COALESCE(?, company_id) ${siteFilter}
+          AND date(scanned_at, '+7 hours') = ?`,
+    );
+    const stmtInsiden = db.prepare(
+      `SELECT COUNT(*) as c FROM incidents
+        WHERE company_id = COALESCE(?, company_id) ${siteFilter}
+          AND date(occurred_at, '+7 hours') = ?`,
+    );
+    const weeklyTrend = Array.from({ length: 7 }, (_, idx) => {
+      const tanggal = tanggalDiZona("Asia/Jakarta", idx - 6);
+      const hadir = (stmtHadir.get(...args, tanggal) as { c: number }).c;
+      const dijadwalkan = (stmtJadwal.get(...args, tanggal) as { c: number }).c;
+      const penyebut = dijadwalkan > 0 ? dijadwalkan : guardCount;
+      const patroli = stmtPatroli.get(...args, tanggal) as { total: number; tepat: number };
+      const insiden = (stmtInsiden.get(...args, tanggal) as { c: number }).c;
+      return {
+        day: HARI_SINGKAT[new Date(`${tanggal}T12:00:00Z`).getUTCDay()],
+        date: tanggal,
+        kepatuhan: patroli.total > 0 ? Math.round((patroli.tepat / patroli.total) * 100) : 0,
+        kehadiran: penyebut > 0 ? Math.round(Math.min(100, (hadir / penyebut) * 100)) : 0,
+        insiden,
+        patroli: patroli.total,
+        hadir,
+      };
+    });
 
     res.json({
       kpis: {
@@ -2231,7 +2270,7 @@ async function startServer() {
    * klien mengirim ?lat=&lng=).
    */
   app.get("/api/team/active", requireAuth, requirePermission("monitoring.view"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     const siteId = req.query.siteId ? Number(req.query.siteId) : null;
     const viewerLat = Number(req.query.lat);
     const viewerLng = Number(req.query.lng);
@@ -2261,7 +2300,7 @@ async function startServer() {
            LEFT JOIN guard_positions gp ON gp.user_id = u.id AND gp.company_id = u.company_id
            LEFT JOIN sites ps ON ps.id = gp.site_id
            LEFT JOIN sites hs ON hs.id = u.site_id
-          WHERE u.company_id = ?
+          WHERE u.company_id = COALESCE(?, u.company_id)
             AND u.role IN ('guard', 'supervisor')
             AND u.is_active = 1
             AND u.approval_status = 'approved'
@@ -2308,7 +2347,7 @@ async function startServer() {
       return {
         id: row.id,
         name: row.full_name,
-        role: getRoleDisplayName(companyId, row.role),
+        role: getRoleDisplayName(companyId ?? req.user!.company_id, row.role),
         site: row.site_name || "-",
         status,
         on_duty: onDuty,
@@ -3251,7 +3290,7 @@ async function startServer() {
     requireAuth,
     requirePermission("attendance.self", "attendance.view_all", "attendance.approve"),
     (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
     const canViewAllAttendance =
       permissions["attendance.view_all"] === true ||
@@ -3269,7 +3308,7 @@ async function startServer() {
          FROM attendance_logs a
          JOIN users u ON u.id = a.user_id
          JOIN sites s ON s.id = a.site_id
-         WHERE a.company_id = ? ${siteFilter}
+         WHERE a.company_id = COALESCE(?, a.company_id) ${siteFilter}
                ${scopeUserId ? "AND a.user_id = ?" : ""}
          ORDER BY a.id DESC LIMIT 100`,
       )
@@ -3371,7 +3410,7 @@ async function startServer() {
          FROM leave_requests l
          JOIN users u ON u.id = l.user_id
          JOIN sites s ON s.id = l.site_id
-         WHERE l.company_id = ? ${siteId ? "AND l.site_id = ?" : ""}
+         WHERE l.company_id = COALESCE(?, l.company_id) ${siteId ? "AND l.site_id = ?" : ""}
                ${scopeUserId ? "AND l.user_id = ?" : ""}
          ORDER BY l.id DESC`,
       )
@@ -4003,7 +4042,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
   // ==================== PATROLS & QR CHECKPOINTS ====================
   app.get("/api/patrols", requireAuth, requirePermission("patrols.self", "patrols.view_all", "patrols.manage"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
     const canViewAllLogs =
       permissions["patrols.view_all"] === true || permissions["patrols.manage"] === true;
@@ -4014,14 +4053,14 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     const checkpoints = db
       .prepare(
         `SELECT c.*, s.name as site_name FROM checkpoints c JOIN sites s ON s.id = c.site_id
-         WHERE c.company_id = ? AND c.is_active = 1 ${siteId ? "AND c.site_id = ?" : ""} ORDER BY c.site_id, c.sequence_order`,
+         WHERE c.company_id = COALESCE(?, c.company_id) AND c.is_active = 1 ${siteId ? "AND c.site_id = ?" : ""} ORDER BY c.site_id, c.sequence_order`,
       )
       .all(...args);
 
     const routes = db
       .prepare(
         `SELECT r.*, s.name as site_name FROM patrol_routes r JOIN sites s ON s.id = r.site_id
-         WHERE r.company_id = ? ${siteId ? "AND r.site_id = ?" : ""}`,
+         WHERE r.company_id = COALESCE(?, r.company_id) ${siteId ? "AND r.site_id = ?" : ""}`,
       )
       .all(...args);
 
@@ -4033,7 +4072,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
          JOIN checkpoints c ON c.id = pl.checkpoint_id
          JOIN users u ON u.id = pl.user_id
          JOIN sites s ON s.id = pl.site_id
-         WHERE pl.company_id = ? ${siteId ? "AND pl.site_id = ?" : ""}
+         WHERE pl.company_id = COALESCE(?, pl.company_id) ${siteId ? "AND pl.site_id = ?" : ""}
                ${canViewAllLogs ? "" : "AND pl.user_id = ?"}
          ORDER BY pl.id DESC LIMIT 100`,
       )
@@ -4443,7 +4482,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     requireAuth,
     requirePermission("reports.view"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req);
+      const companyId = cakupanBaca(req);
       const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
       const siteId = req.query.siteId ? Number(req.query.siteId) : null;
       const sqlTime = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
@@ -4471,7 +4510,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
            FROM attendance_logs a
            JOIN users u ON u.id = a.user_id
            JOIN sites s ON s.id = a.site_id
-           WHERE a.company_id = ? ${site("a")} ${own("a", "user_id", allAttendance)}
+           WHERE a.company_id = COALESCE(?, a.company_id) ${site("a")} ${own("a", "user_id", allAttendance)}
              AND a.attendance_date BETWEEN ? AND ?
            ORDER BY a.attendance_date ASC, a.check_in_at ASC`,
         )
@@ -4485,7 +4524,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
            JOIN checkpoints c ON c.id = pl.checkpoint_id
            JOIN users u ON u.id = pl.user_id
            JOIN sites s ON s.id = pl.site_id
-           WHERE pl.company_id = ? ${site("pl")} ${own("pl", "user_id", allPatrols)}
+           WHERE pl.company_id = COALESCE(?, pl.company_id) ${site("pl")} ${own("pl", "user_id", allPatrols)}
              AND pl.scanned_at BETWEEN ? AND ?
            ORDER BY pl.scanned_at ASC`,
         )
@@ -4501,7 +4540,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
              FROM patrol_rounds r
              JOIN sites s ON s.id = r.site_id
              LEFT JOIN users u ON u.id = r.assigned_user_id
-             WHERE s.company_id = ? ${site("r")}
+             WHERE s.company_id = COALESCE(?, s.company_id) ${site("r")}
                AND r.planned_start BETWEEN ? AND ? AND r.planned_start <= ?
              ORDER BY r.planned_start ASC`,
           )
@@ -4520,7 +4559,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
              JOIN users u ON u.id = i.reporter_id
              LEFT JOIN users a ON a.id = i.assigned_to
              JOIN sites s ON s.id = i.site_id
-             WHERE i.company_id = ? ${site("i")}
+             WHERE i.company_id = COALESCE(?, i.company_id) ${site("i")}
                    ${allIncidents ? "" : `AND (i.reporter_id = ${Number(me)} OR i.assigned_to = ${Number(me)})`}
                AND i.occurred_at BETWEEN ? AND ?
              ORDER BY i.occurred_at ASC`,
@@ -4547,17 +4586,20 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
            FROM sos_alerts sa
            JOIN users u ON u.id = sa.user_id
            JOIN sites s ON s.id = sa.site_id
-           WHERE sa.company_id = ? ${site("sa")} ${own("sa", "user_id", allSos)}
+           WHERE sa.company_id = COALESCE(?, sa.company_id) ${site("sa")} ${own("sa", "user_id", allSos)}
              AND sa.created_at BETWEEN ? AND ?
            ORDER BY sa.created_at ASC`,
         )
         .all(companyId, fromUtc, toUtc);
 
-      const company = db.prepare(`SELECT name, address FROM companies WHERE id = ?`).get(companyId) as
-        | { name: string; address: string | null }
-        | undefined;
+      const company =
+        companyId === null
+          ? { name: "Semua PT", address: null }
+          : (db.prepare(`SELECT name, address FROM companies WHERE id = ?`).get(companyId) as
+              | { name: string; address: string | null }
+              | undefined);
       const siteRow = siteId
-        ? (db.prepare(`SELECT name, address FROM sites WHERE id = ? AND company_id = ?`).get(siteId, companyId) as
+        ? (db.prepare(`SELECT name, address FROM sites WHERE id = ? AND company_id = COALESCE(?, company_id)`).get(siteId, companyId) as
             | { name: string; address: string }
             | undefined)
         : undefined;
@@ -4576,7 +4618,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
   // ==================== INCIDENTS ====================
   app.get("/api/incidents", requireAuth, requirePermission("incidents.report", "incidents.view_all", "incidents.manage"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
     const canViewAllIncidents =
       permissions["incidents.view_all"] === true || permissions["incidents.manage"] === true;
@@ -4589,7 +4631,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
          JOIN users u ON u.id = i.reporter_id
          LEFT JOIN users a ON a.id = i.assigned_to
          JOIN sites s ON s.id = i.site_id
-         WHERE i.company_id = ? ${siteId ? "AND i.site_id = ?" : ""}
+         WHERE i.company_id = COALESCE(?, i.company_id) ${siteId ? "AND i.site_id = ?" : ""}
                ${
                  canViewAllIncidents
                    ? ""
@@ -4838,10 +4880,11 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
   // ==================== CHAT ====================
   app.get("/api/chat/rooms", requireAuth, requirePermission("chat.use", "chat.moderate"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     const userId = req.user?.id ?? 0;
     // Setiap PT punya ruang chat sendiri; buat otomatis untuk PT/site baru.
-    ensureCompanyChatRooms(db, companyId);
+    // Mode Semua PT (companyId null) hanya membaca ruang yang sudah ada.
+    if (companyId !== null) ensureCompanyChatRooms(db, companyId);
     const rooms = db
       .prepare(
         `SELECT r.*,
@@ -4850,7 +4893,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
           (SELECT attachment_url FROM chat_messages m WHERE m.room_id = r.id ORDER BY m.id DESC LIMIT 1) as last_attachment_url,
           (SELECT COUNT(*) FROM chat_messages m WHERE m.room_id = r.id AND m.is_read = 0 AND m.sender_id != ?) as unread_count
          FROM chat_rooms r
-         WHERE r.company_id = ?
+         WHERE r.company_id = COALESCE(?, r.company_id)
            AND (
              NOT EXISTS (SELECT 1 FROM chat_room_members m WHERE m.room_id = r.id)
              OR EXISTS (SELECT 1 FROM chat_room_members m WHERE m.room_id = r.id AND m.user_id = ?)
@@ -5043,7 +5086,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
   // ==================== SHIFTS & ROSTER ====================
   app.get("/api/shifts", requireAuth, requirePermission("shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     /*
       Keseluruhan jadwal hanya untuk pengelola (Danru/Admin/Owner/Super Admin).
       Karyawan hanya menerima jadwal site-nya sendiri (perlu untuk memilih rekan
@@ -5053,7 +5096,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     const saya = req.user!.id;
     const siteSaya = req.user!.site_id ?? null;
     const shifts = db
-      .prepare(`SELECT * FROM shifts WHERE company_id = ?`)
+      .prepare(`SELECT * FROM shifts WHERE company_id = COALESCE(?, company_id)`)
       .all(companyId);
     const rosters = db
       .prepare(
@@ -5062,7 +5105,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
          JOIN users u ON u.id = sr.user_id
          JOIN shifts sh ON sh.id = sr.shift_id
          JOIN sites s ON s.id = sr.site_id
-         WHERE sr.company_id = ? ${lihatSemua ? "" : "AND (sr.user_id = ? OR sr.site_id = ?)"}
+         WHERE sr.company_id = COALESCE(?, sr.company_id) ${lihatSemua ? "" : "AND (sr.user_id = ? OR sr.site_id = ?)"}
          ORDER BY sr.roster_date DESC, sh.start_time ASC`,
       )
       .all(...(lihatSemua ? [companyId] : [companyId, saya, siteSaya ?? -1]));
@@ -5076,13 +5119,13 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
          JOIN shift_rosters sr ON sr.id = sw.roster_id
          JOIN shifts sh ON sh.id = sr.shift_id
          LEFT JOIN sites si ON si.id = sr.site_id
-         WHERE sw.company_id = ? ${lihatSemua ? "" : "AND (sw.requester_id = ? OR sw.target_user_id = ?)"}
+         WHERE sw.company_id = COALESCE(?, sw.company_id) ${lihatSemua ? "" : "AND (sw.requester_id = ? OR sw.target_user_id = ?)"}
          ORDER BY sw.id DESC LIMIT 300`,
       )
       .all(...(lihatSemua ? [companyId] : [companyId, saya, saya]));
     const personnel = db
       .prepare(
-        `SELECT id, full_name, role, site_id FROM users WHERE company_id = ? AND role IN ('guard','supervisor') AND approval_status = 'approved'
+        `SELECT id, full_name, role, site_id FROM users WHERE company_id = COALESCE(?, company_id) AND role IN ('guard','supervisor') AND approval_status = 'approved'
          ${lihatSemua ? "" : "AND (site_id = ? OR id = ?)"}`,
       )
       .all(...(lihatSemua ? [companyId] : [companyId, siteSaya ?? -1, saya]));
@@ -5092,7 +5135,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       rosters,
       swaps,
       personnel,
-      aturanTukar: { minHari: batasTukarShift(companyId), hariIni: jakartaDateIso() },
+      aturanTukar: { minHari: batasTukarShift(companyId ?? req.user!.company_id), hariIni: jakartaDateIso() },
     });
   });
 
@@ -5235,6 +5278,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
 
   // Ronde patroli terjadwal, perintah patroli, notifikasi & eskalasi.
   registerPatrolRounds({
+    cakupanBaca,
     app,
     db,
     requireAuth,
@@ -5245,7 +5289,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
   });
 
   // Aktivitas Tim: peringatan otomatis, timeline, skor & heatmap.
-  registerTeamInsights({ app, db, requireAuth, requirePermission, resolveCompanyScope });
+  registerTeamInsights({ app, db, requireAuth, requirePermission, resolveCompanyScope, cakupanBaca });
 
   // Daftar personel: kehadiran harian (sheet di peta) & personel terdaftar PT.
   registerPersonel({

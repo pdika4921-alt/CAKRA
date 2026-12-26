@@ -25,6 +25,8 @@ export interface PatrolRoundDeps {
   requireAuth: Handler;
   requirePermission: (...permissions: string[]) => Handler;
   resolveCompanyScope: (req: AuthenticatedRequest) => number;
+  /** null = Semua PT (khusus akun lintas PT, hanya untuk membaca). */
+  cakupanBaca: (req: AuthenticatedRequest) => number | null;
   logAudit: (
     companyId: number,
     actor: AuthUser | undefined,
@@ -202,7 +204,7 @@ export function checkpointOrder(ids: number[], mode: OrderMode, roundNo: number,
 // Modul utama
 // ---------------------------------------------------------------------------
 export function registerPatrolRounds(deps: PatrolRoundDeps) {
-  const { app, db, requireAuth, requirePermission, resolveCompanyScope, logAudit, broadcastToCompany } = deps;
+  const { app, db, requireAuth, requirePermission, resolveCompanyScope, cakupanBaca, logAudit, broadcastToCompany } = deps;
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS patrol_plans (
@@ -727,16 +729,22 @@ export function registerPatrolRounds(deps: PatrolRoundDeps) {
   // ---------------- API: pola per site ----------------
   app.get("/api/patrol-plans", requireAuth, (req: AuthenticatedRequest, res) => {
     if (!canControl(req.user)) return res.status(403).json({ error: "Hanya Danru, Owner, atau Admin." });
-    const companyId = resolveCompanyScope(req);
+    // Semua PT (companyId null): seluruh site aktif, nama PT ikut dikirim.
+    const companyId = cakupanBaca(req);
     const sites = db
-      .prepare(`SELECT id, name, timezone FROM sites WHERE company_id = ? AND is_active = 1 ORDER BY name`)
-      .all(companyId) as Array<{ id: number; name: string; timezone: string }>;
+      .prepare(
+        `SELECT s.id, s.name, s.timezone, s.company_id, c.name AS company_name
+           FROM sites s LEFT JOIN companies c ON c.id = s.company_id
+          WHERE s.company_id = COALESCE(?, s.company_id) AND s.is_active = 1
+          ORDER BY c.name, s.name`,
+      )
+      .all(companyId) as Array<{ id: number; name: string; timezone: string; company_id: number; company_name: string | null }>;
     res.json({
       plans: sites.map((s) => {
-        const plan = planFor(s.id, companyId);
+        const plan = planFor(s.id, s.company_id);
         return {
           siteId: s.id,
-          siteName: s.name,
+          siteName: companyId === null && s.company_name ? `${s.name} · ${s.company_name}` : s.name,
           pattern: plan.pattern,
           intervalMinutes: plan.interval_minutes,
           windowMinutes: plan.window_minutes,

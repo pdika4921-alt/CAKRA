@@ -24,6 +24,8 @@ export interface TeamInsightDeps {
   requireAuth: Handler;
   requirePermission: (...permissions: string[]) => Handler;
   resolveCompanyScope: (req: AuthenticatedRequest) => number;
+  /** Seperti resolveCompanyScope, tetapi null = Semua PT (khusus akun lintas PT). */
+  cakupanBaca: (req: AuthenticatedRequest) => number | null;
 }
 
 const MIN = 60_000;
@@ -101,7 +103,7 @@ interface RoundRow {
   status: string;
 }
 
-export function registerTeamInsights({ app, db, requireAuth, requirePermission, resolveCompanyScope }: TeamInsightDeps) {
+export function registerTeamInsights({ app, db, requireAuth, requirePermission, resolveCompanyScope, cakupanBaca }: TeamInsightDeps) {
   const getSite = db.prepare(
     `SELECT id, company_id, name, timezone, lat, lng, geofence_radius_m FROM sites WHERE id = ?`,
   );
@@ -110,7 +112,7 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
   // Peringatan, ronde berjalan, skor mingguan
   // ------------------------------------------------------------------
   app.get("/api/team/insights", requireAuth, requirePermission("monitoring.view"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     const siteFilter = req.query.siteId ? Number(req.query.siteId) : null;
     const now = Date.now();
     const nowSql = toSql(now);
@@ -133,7 +135,7 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
                   ORDER BY al.id DESC LIMIT 1) AS check_in_at
            FROM users u
            LEFT JOIN guard_positions gp ON gp.user_id = u.id AND gp.company_id = u.company_id
-          WHERE u.company_id = ? AND u.role IN ('guard','supervisor')
+          WHERE u.company_id = COALESCE(?, u.company_id) AND u.role IN ('guard','supervisor')
             AND u.is_active = 1 AND u.approval_status = 'approved'`,
       )
       .all(companyId) as Array<{
@@ -161,7 +163,7 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
     const lastScan = new Map<number, string>();
     for (const row of db
       .prepare(
-        `SELECT user_id, MAX(scanned_at) AS t FROM patrol_logs WHERE company_id = ? AND scanned_at >= ? GROUP BY user_id`,
+        `SELECT user_id, MAX(scanned_at) AS t FROM patrol_logs WHERE company_id = COALESCE(?, company_id) AND scanned_at >= ? GROUP BY user_id`,
       )
       .all(companyId, since) as Array<{ user_id: number; t: string }>) {
       lastScan.set(row.user_id, row.t);
@@ -173,15 +175,15 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
       if (!prev || (fromSql(t) ?? 0) > (fromSql(prev) ?? 0)) lastOther.set(userId, t);
     };
     for (const row of db
-      .prepare(`SELECT reporter_id AS u, MAX(created_at) AS t FROM incidents WHERE company_id = ? AND created_at >= ? GROUP BY reporter_id`)
+      .prepare(`SELECT reporter_id AS u, MAX(created_at) AS t FROM incidents WHERE company_id = COALESCE(?, company_id) AND created_at >= ? GROUP BY reporter_id`)
       .all(companyId, since) as Array<{ u: number; t: string }>) pushOther(row.u, row.t);
     for (const row of db
-      .prepare(`SELECT user_id AS u, MAX(created_at) AS t FROM sos_alerts WHERE company_id = ? AND created_at >= ? GROUP BY user_id`)
+      .prepare(`SELECT user_id AS u, MAX(created_at) AS t FROM sos_alerts WHERE company_id = COALESCE(?, company_id) AND created_at >= ? GROUP BY user_id`)
       .all(companyId, since) as Array<{ u: number; t: string }>) pushOther(row.u, row.t);
     for (const row of db
       .prepare(
         `SELECT m.sender_id AS u, MAX(m.created_at) AS t FROM chat_messages m JOIN chat_rooms r ON r.id = m.room_id
-          WHERE r.company_id = ? AND m.created_at >= ? GROUP BY m.sender_id`,
+          WHERE r.company_id = COALESCE(?, r.company_id) AND m.created_at >= ? GROUP BY m.sender_id`,
       )
       .all(companyId, since) as Array<{ u: number; t: string }>) pushOther(row.u, row.t);
 
@@ -194,7 +196,7 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
     const sites = new Map<number, SiteRow>();
     for (const id of siteIds) {
       const s = getSite.get(id) as SiteRow | undefined;
-      if (s && s.company_id === companyId) sites.set(id, s);
+      if (s && (companyId === null || s.company_id === companyId)) sites.set(id, s);
     }
 
     // Ronde berjalan & kepatuhan 7 hari.
@@ -400,12 +402,12 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
     requireAuth,
     requirePermission("monitoring.view"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req);
+      const companyId = cakupanBaca(req);
       const userId = Number(req.params.userId);
       const user = db
         .prepare(`SELECT id, company_id, full_name, site_id FROM users WHERE id = ?`)
         .get(userId) as { id: number; company_id: number; full_name: string; site_id: number | null } | undefined;
-      if (!user || user.company_id !== companyId) return res.status(404).json({ error: "Petugas tidak ditemukan." });
+      if (!user || (companyId !== null && user.company_id !== companyId)) return res.status(404).json({ error: "Petugas tidak ditemukan." });
 
       const site = user.site_id ? (getSite.get(user.site_id) as SiteRow | undefined) : undefined;
       const offsetH = tzOffsetHours(site?.timezone);
@@ -561,13 +563,13 @@ export function registerTeamInsights({ app, db, requireAuth, requirePermission, 
   // Heatmap kunjungan checkpoint
   // ------------------------------------------------------------------
   app.get("/api/team/heatmap", requireAuth, requirePermission("monitoring.view"), (req: AuthenticatedRequest, res) => {
-    const companyId = resolveCompanyScope(req);
+    const companyId = cakupanBaca(req);
     const days = Math.min(30, Math.max(1, Number(req.query.days) || 7));
     const siteList = db
       .prepare(
         `SELECT s.id, s.name, s.lat, s.lng, s.geofence_radius_m,
                 (SELECT COUNT(*) FROM checkpoints c WHERE c.site_id = s.id AND c.is_active = 1) AS checkpoints
-           FROM sites s WHERE s.company_id = ? AND s.is_active = 1 ORDER BY s.name`,
+           FROM sites s WHERE s.company_id = COALESCE(?, s.company_id) AND s.is_active = 1 ORDER BY s.name`,
       )
       .all(companyId) as Array<{ id: number; name: string; lat: number | null; lng: number | null; geofence_radius_m: number | null; checkpoints: number }>;
     const requested = Number(req.query.siteId);

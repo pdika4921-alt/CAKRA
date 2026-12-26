@@ -24,6 +24,7 @@ import { apiFetch } from "@/lib/api";
 import { IS_ANDROID_BUILD, MENU_HOME_PATH } from "@/lib/platform";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { mediaUrl } from "@/lib/api-base";
+import { SaringPtSite, useSaringPtSite } from "@/components/saring-pt-site";
 import { useAuth } from "@/lib/auth-context";
 import { formatTimestampTz } from "@/lib/format";
 import { Dialog } from "@/components/ui/dialog";
@@ -50,6 +51,7 @@ interface KasbonRow {
 
 interface LeaveRow {
   id: number;
+  company_id?: number | null;
   full_name: string;
   site_name: string;
   leave_type: string;
@@ -61,6 +63,7 @@ interface LeaveRow {
 
 interface SwapRow {
   id: number;
+  company_id?: number | null;
   site_id?: number | null;
   requester_name: string;
   target_name: string;
@@ -72,6 +75,7 @@ interface SwapRow {
 
 interface IncidentRow {
   id: number;
+  company_id?: number | null;
   title: string;
   category: string;
   severity: string;
@@ -96,6 +100,7 @@ interface IncidentComment {
 
 interface SosRow {
   id: number;
+  company_id?: number | null;
   ticket_no?: string | null;
   guard_name: string;
   guard_phone?: string;
@@ -154,19 +159,16 @@ export default function ApprovalPage() {
     return kunci ? t(kunci) : jenis;
   };
   const navigate = useNavigate();
-  const { user, selectedCompanyId: ptHeader, selectedSiteId: siteHeader, sites, companies, timezone, can } = useAuth();
+  const { user, timezone, can } = useAuth();
   /*
-    Saringan PT & site Approval. Super Admin memilih PT dan site; Supervisor
-    memilih site di PT-nya sendiri. Peran lain mengikuti pilihan header.
-    Tanpa saringan ini Super Admin melihat pengajuan satu PT saja dari header
-    dan tidak bisa memilah per site.
+    Saringan PT & site Approval. Super Admin/Pemantau memilih PT (termasuk
+    Semua PT) dan site; Supervisor memilih site di PT-nya sendiri. Peran lain
+    mengikuti pilihan header.
   */
-  const saringPtBoleh = user?.role === "super_admin";
-  const saringSiteBoleh = saringPtBoleh || user?.role === "supervisor";
-  const [saringPt, setSaringPt] = useState<number | null>(null);
-  const [saringSite, setSaringSite] = useState<number | null>(siteHeader);
-  const selectedCompanyId = saringPtBoleh ? saringPt ?? ptHeader : ptHeader;
-  const selectedSiteId = saringSiteBoleh ? saringSite : siteHeader;
+  const saring = useSaringPtSite();
+  // "semua" = Semua PT; dikirim apa adanya ke server sebagai companyId.
+  const selectedCompanyId = saring.ptParam;
+  const selectedSiteId = saring.site;
   const qc = useQueryClient();
   const [category, setCategory] = useState<Category>("all");
   const [incidentView, setIncidentView] = useState<IncidentRow | null>(null);
@@ -333,17 +335,27 @@ export default function ApprovalPage() {
     );
   };
 
+  /*
+    Aksi memakai PT MILIK baris data (company_id), bukan PT saringan: dalam
+    mode Semua PT, atau saat Super Admin melihat PT lain, server menolak aksi
+    yang dikirim dengan PT akun sendiri.
+  */
+  const ptBaris = (rows: Array<{ id: number; company_id?: number | null }> | undefined, id: number) => {
+    const pt = rows?.find((r) => r.id === id)?.company_id;
+    return pt ? `?companyId=${pt}` : "";
+  };
+
   const decideLeave = (id: number, status: "approved" | "rejected") =>
-    action.mutate({ path: `/api/leaves/${id}`, body: { status } });
+    action.mutate({ path: `/api/leaves/${id}${ptBaris(attendanceQuery.data?.leaves, id)}`, body: { status } });
 
   const decideSwap = (id: number, status: "approved" | "rejected") =>
-    action.mutate({ path: `/api/shifts/swaps/${id}`, body: { status } });
+    action.mutate({ path: `/api/shifts/swaps/${id}${ptBaris(shiftsQuery.data?.swaps, id)}`, body: { status } });
 
   const advanceIncident = (id: number, status: "diproses" | "selesai" | "ditutup") =>
-    action.mutate({ path: `/api/incidents/${id}`, body: { status } });
+    action.mutate({ path: `/api/incidents/${id}${ptBaris(incidentsQuery.data?.incidents, id)}`, body: { status } });
 
   const updateSos = (id: number, status: "acknowledged" | "en_route" | "resolved") =>
-    action.mutate({ path: `/api/sos/${id}/status`, body: { status } });
+    action.mutate({ path: `/api/sos/${id}/status${ptBaris(sosQuery.data?.sosAlerts, id)}`, body: { status } });
 
   const catButton = (id: Category, label: string, icon: React.ReactNode, count: number) => {
     const active = category === id;
@@ -466,46 +478,7 @@ export default function ApprovalPage() {
       ) : null}
 
       {/* Kategori */}
-      {saringSiteBoleh ? (
-        <div className="lp-saring-ptsite" aria-label={t("admin.saringPtSite")}>
-          {saringPtBoleh ? (
-            <label>
-              <span>{t("patroli.cpPt")}</span>
-              <select
-                value={selectedCompanyId ?? ""}
-                onChange={(e) => {
-                  setSaringPt(Number(e.target.value) || null);
-                  setSaringSite(null);
-                }}
-              >
-                {[...companies]
-                  .sort((a, b) => a.name.localeCompare(b.name, "id"))
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          ) : null}
-          <label>
-            <span>{t("patroli.cpSite")}</span>
-            <select
-              value={selectedSiteId ?? ""}
-              onChange={(e) => setSaringSite(Number(e.target.value) || null)}
-            >
-              <option value="">{t("peta.semuaSite")}</option>
-              {sites
-                .filter((st) => !selectedCompanyId || st.company_id === selectedCompanyId)
-                .map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-        </div>
-      ) : null}
+      <SaringPtSite saring={saring} label={t("admin.saringPtSite")} />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {catButton(
           "all",

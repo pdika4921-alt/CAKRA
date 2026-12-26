@@ -105,10 +105,10 @@ export default function PatrolControlPage() {
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
   const plansQuery = useQuery({
-    queryKey: ["patrol-plans", saring.pt],
+    queryKey: ["patrol-plans", saring.ptParam],
     queryFn: () =>
       apiFetch<{ plans: PlanInfo[] }>(
-        `/api/patrol-plans${saring.bolehPt && saring.pt ? `?companyId=${saring.pt}` : ""}`,
+        `/api/patrol-plans${saring.bolehPt && saring.ptParam ? `?companyId=${saring.ptParam}` : ""}`,
       ),
   });
   const plans = plansQuery.data?.plans ?? [];

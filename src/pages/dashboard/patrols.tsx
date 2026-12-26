@@ -34,6 +34,7 @@ import {
 } from "@/lib/antrean-offline";
 import { kompresFoto, namaFotoJpg } from "@/lib/kompres-foto";
 import { mediaUrl } from "@/lib/api-base";
+import { SaringPtSite, useSaringPtSite } from "@/components/saring-pt-site";
 import { useAuth } from "@/lib/auth-context";
 import {
   formatDeviceLocation,
@@ -187,10 +188,11 @@ export default function PatrolsPage() {
     mengubah pilihan PT/site di header aplikasi.
   */
   const halamanBarcode = IS_ANDROID_BUILD && searchParams.get("barcode") === "1";
-  const [saringPt, setSaringPt] = useState<number | null>(selectedCompanyId);
-  const [saringSite, setSaringSite] = useState<number | null>(selectedSiteId);
-  const ptDaftar = halamanBarcode ? saringPt ?? selectedCompanyId : selectedCompanyId;
-  const siteDaftar = halamanBarcode ? saringSite : selectedSiteId;
+  const saring = useSaringPtSite({ siteUntukSemua: true });
+  // PT daftar barcode: "semua" (Semua PT), id PT, atau PT header.
+  const ptDaftarParam = halamanBarcode ? saring.ptParam : selectedCompanyId ? String(selectedCompanyId) : null;
+  const ptDaftar = halamanBarcode ? saring.pt : selectedCompanyId;
+  const siteDaftar = halamanBarcode ? saring.site : selectedSiteId;
   const qc = useQueryClient();
 
   const [qrImages, setQrImages] = useState<Record<number, string>>({});
@@ -405,17 +407,17 @@ export default function PatrolsPage() {
   }, [newCpOpen]);
 
   const { data } = useQuery({
-    queryKey: ["patrols", ptDaftar, siteDaftar],
+    queryKey: ["patrols", ptDaftarParam, siteDaftar],
     queryFn: () => {
       const params = new URLSearchParams();
-      if (ptDaftar) params.set("companyId", String(ptDaftar));
+      if (ptDaftarParam) params.set("companyId", ptDaftarParam);
       if (siteDaftar) params.set("siteId", String(siteDaftar));
       /*
         Daftar checkpoint disimpan di HP agar barcode tetap bisa dicocokkan
         saat offline (termasuk setelah aplikasi ditutup lalu dibuka tanpa
         sinyal). Server tetap memeriksa ulang QR saat laporan terkirim.
       */
-      const kunciCache = `patrols:${ptDaftar ?? 0}:${siteDaftar ?? 0}`;
+      const kunciCache = `patrols:${ptDaftarParam ?? 0}:${siteDaftar ?? 0}`;
       return apiFetch<PatrolResponse>(`/api/patrols?${params.toString()}`).then(
         (hasil) => {
           simpanCache(kunciCache, { checkpoints: hasil.checkpoints, logs: [] });
@@ -475,11 +477,12 @@ export default function PatrolsPage() {
       */
       const siteBaru = Number(cpSiteId) || null;
       if (halamanBarcode) {
-        if (cpPt && cpPt !== ptDaftar) {
-          setSaringPt(cpPt);
-          setSaringSite(siteBaru);
-        } else if (saringSite && siteBaru && saringSite !== siteBaru) {
-          setSaringSite(siteBaru);
+        // Mode Semua PT sudah memuat barcode baru; selain itu pindah ke PT/site-nya.
+        if (!saring.semuaPt && cpPt && cpPt !== ptDaftar) {
+          saring.setPt(cpPt);
+          saring.setSite(siteBaru);
+        } else if (saring.site && siteBaru && saring.site !== siteBaru) {
+          saring.setSite(siteBaru);
         }
       } else if (cpPt && cpPt !== selectedCompanyId) {
         setSelectedCompanyId(cpPt);
@@ -1048,44 +1051,7 @@ export default function PatrolsPage() {
           </div>
         </section>
 
-        <section className="lp-barcode-saring" aria-label={t("patroli.saringBarcode")}>
-          {cpSuperAdmin ? (
-            <label>
-              <span>{t("patroli.cpPt")}</span>
-              <select
-                value={ptDaftar ?? ""}
-                onChange={(e) => {
-                  setSaringPt(Number(e.target.value) || null);
-                  setSaringSite(null);
-                }}
-              >
-                {[...companies]
-                  .sort((a, b) => a.name.localeCompare(b.name, "id"))
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          ) : null}
-          <label>
-            <span>{t("patroli.cpSite")}</span>
-            <select
-              value={siteDaftar ?? ""}
-              onChange={(e) => setSaringSite(Number(e.target.value) || null)}
-            >
-              <option value="">{t("peta.semuaSite")}</option>
-              {sites
-                .filter((st) => !ptDaftar || st.company_id === ptDaftar)
-                .map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-        </section>
+        <SaringPtSite saring={saring} label={t("patroli.saringBarcode")} />
 
         {locationError && !newCpOpen ? (
           <p className="lp-barcode-error" role="alert">{locationError}</p>
