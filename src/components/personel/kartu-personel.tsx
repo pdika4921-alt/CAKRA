@@ -8,9 +8,26 @@
  * penyembunyian jam absen bagi yang tidak berizin, dikerjakan server.
  */
 import React from "react";
-import { Clock3, LogIn, LogOut, MapPin } from "lucide-react";
+import { Clock3, LogIn, LogOut, MapPin, Phone } from "lucide-react";
 import { mediaUrl } from "@/lib/api-base";
 import { localeAktif, t, useBahasa, type KunciTeks } from "@/lib/bahasa";
+
+/** Ikon WhatsApp (lucide tak punya ikon merek); dipakai di tombol kontak. */
+function IkonWhatsApp() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M.5 23.5l1.6-5.9a11.4 11.4 0 1 1 4.3 4.2L.5 23.5ZM12 3.8a7.6 7.6 0 0 0-6.5 11.6l.2.3-1 3.5 3.6-.9.3.2A7.6 7.6 0 1 0 12 3.8Zm4.4 10.8c-.2.5-1.2 1-1.6 1-.4.1-.9.1-1.5-.1a9.8 9.8 0 0 1-4.9-4.3c-.4-.6-.6-1.4-.6-1.9 0-.5.4-1 .6-1.1.2-.2.4-.2.5-.2h.4c.2 0 .3 0 .5.4l.6 1.5c.1.1.1.3 0 .4l-.3.4-.3.3c-.1.1-.2.3-.1.5.2.3.7 1.1 1.5 1.8 1 .9 1.8 1.1 2.1 1.2.2.1.4.1.5-.1l.6-.7c.2-.2.3-.2.5-.1l1.5.7c.2.1.4.2.4.3.1.1.1.6 0 1Z" />
+    </svg>
+  );
+}
+
+/** "083165360418" → "6283165360418" untuk tautan wa.me (nomor Indonesia). */
+function nomorWa(telepon: string): string {
+  const angka = telepon.replace(/\D/g, "");
+  if (angka.startsWith("0")) return `62${angka.slice(1)}`;
+  if (angka.startsWith("62")) return angka;
+  return `62${angka}`;
+}
 
 export type StatusPersonel = "hadir" | "terlambat" | "selesai" | "izin" | "belum";
 
@@ -47,6 +64,11 @@ export interface KartuPersonelProps {
   lencana?: string | null;
   /** Catatan kecil di bawah kartu, mis. alasan jam absen disembunyikan. */
   catatan?: string | null;
+  /**
+   * Nomor telepon untuk kaki kartu dengan tombol cepat Telepon & WhatsApp.
+   * Kosong/null = kaki tidak ditampilkan (mis. nomor disembunyikan server).
+   */
+  telepon?: string | null;
   /**
    * Tampilan polos tanpa ikon dan tanpa huruf kapital paksa. Dipakai halaman
    * Personel Terdaftar; sheet Peta tetap memakai tampilan lengkap.
@@ -117,10 +139,12 @@ export function KartuPersonel({
   rincian,
   lencana,
   catatan,
+  telepon,
   polos = false,
 }: KartuPersonelProps) {
   const { t } = useBahasa();
   const inisial = nama.trim().slice(0, 1).toUpperCase() || "?";
+  const teleponRapi = telepon?.trim() || "";
   return (
     <article className={`lp-personel-kartu is-${status}${polos ? " is-polos" : ""}`}>
       <header className="lp-personel-kepala">
@@ -158,6 +182,33 @@ export function KartuPersonel({
 
       {lencana ? <p className={`lp-personel-lencana is-${status}`}>{lencana}</p> : null}
       {catatan ? <p className="lp-personel-catatan">{catatan}</p> : null}
+
+      {teleponRapi ? (
+        <div className="lp-personel-kaki">
+          <span className="lp-personel-telp">
+            <small>{t("peta.telepon")}</small>
+            {teleponRapi}
+          </span>
+          <span className="lp-personel-aksi">
+            <a
+              className="lp-personel-aksi-telp"
+              href={`tel:${teleponRapi.replace(/\s/g, "")}`}
+              aria-label={t("peta.teleponAria", { nama })}
+            >
+              <Phone aria-hidden="true" />
+            </a>
+            <a
+              className="lp-personel-aksi-wa"
+              href={`https://wa.me/${nomorWa(teleponRapi)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={t("peta.whatsappAria", { nama })}
+            >
+              <IkonWhatsApp />
+            </a>
+          </span>
+        </div>
+      ) : null}
     </article>
   );
 }

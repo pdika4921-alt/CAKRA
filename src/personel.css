@@ -331,103 +331,6 @@
   gap: 14px;
 }
 
-/* ---------------- Ubin ringkasan (sekaligus saringan) ---------------- */
-.lp-personel-stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-@media (min-width: 520px) {
-  .lp-personel-stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-.lp-personel-stat {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 86px;
-  padding: 12px 12px 10px;
-  border: 0;
-  border-radius: 16px;
-  color: #fff;
-  text-align: left;
-  overflow: hidden;
-  cursor: pointer;
-  box-shadow: 0 8px 18px -10px rgba(94, 15, 15, 0.55);
-  transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.lp-personel-stat::after {
-  content: "";
-  position: absolute;
-  right: -18px;
-  top: -18px;
-  width: 70px;
-  height: 70px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.lp-personel-stat.is-maroon {
-  background: linear-gradient(140deg, var(--pl-maroon), var(--pl-maroon-2));
-}
-
-.lp-personel-stat.is-green {
-  background: linear-gradient(140deg, #1f8a4c, #0f5a30);
-}
-
-.lp-personel-stat.is-gold {
-  background: linear-gradient(140deg, #c58a2a, #8a5a12);
-}
-
-.lp-personel-stat.is-slate {
-  background: linear-gradient(140deg, #5b5050, #3a3030);
-}
-
-/* Saringan aktif ditandai cincin, bukan hanya warna — agar tetap terbaca
-   pada layar yang warnanya pudar dan bagi yang sulit membedakan warna. */
-.lp-personel-stat.is-active {
-  box-shadow:
-    0 0 0 2px #fff,
-    0 0 0 4px var(--pl-maroon),
-    0 10px 20px -10px rgba(94, 15, 15, 0.6);
-  transform: translateY(-1px);
-}
-
-.lp-personel-stat-icon {
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.lp-personel-stat-icon svg {
-  width: 16px;
-  height: 16px;
-}
-
-.lp-personel-stat-value {
-  margin-top: 4px;
-  font-size: 1.6rem;
-  font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.lp-personel-stat-label {
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
 /* ---------------- Bilah cari & saring ---------------- */
 .lp-personel-alat {
   display: flex;
@@ -602,56 +505,7 @@
 
 /* ===========================================================================
    Personel Terdaftar — tampilan polos (tanpa ikon, tanpa gradien).
-   Ubin: kartu putih bergaris tipis, angka besar, garis warna kecil sebagai
-   penanda status. Saringan aktif = garis tepi marun + latar merah muda tipis.
    =========================================================================== */
-.lp-personel-shell .lp-personel-stat {
-  min-height: 0;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--pl-line);
-  border-radius: 14px;
-  background: var(--lp-surface, #fff);
-  color: var(--pl-ink);
-  box-shadow: none;
-}
-
-.lp-personel-shell .lp-personel-stat::after {
-  content: none;
-}
-
-.lp-personel-shell .lp-personel-stat::before {
-  content: "";
-  width: 18px;
-  height: 3px;
-  margin-bottom: 6px;
-  border-radius: 2px;
-  background: var(--pl-tone, var(--pl-maroon));
-}
-
-.lp-personel-shell .lp-personel-stat.is-maroon { --pl-tone: var(--pl-maroon); }
-.lp-personel-shell .lp-personel-stat.is-green { --pl-tone: #1f8a4c; }
-.lp-personel-shell .lp-personel-stat.is-gold { --pl-tone: #c58a2a; }
-.lp-personel-shell .lp-personel-stat.is-slate { --pl-tone: #8a7f7f; }
-
-.lp-personel-shell .lp-personel-stat-value {
-  margin-top: 0;
-  font-size: 1.5rem;
-  color: var(--pl-ink);
-}
-
-.lp-personel-shell .lp-personel-stat-label {
-  font-weight: 600;
-  color: var(--pl-soft);
-}
-
-.lp-personel-shell .lp-personel-stat.is-active {
-  border-color: var(--pl-maroon);
-  background: var(--map-pink-tint, #fdf0f0);
-  box-shadow: inset 0 0 0 1px var(--pl-maroon);
-  transform: none;
-}
-
 .lp-personel-shell .lp-personel-cari input {
   padding-left: 14px;
 }
@@ -677,4 +531,219 @@
 
 .lp-personel-foto img {
   border-radius: 999px;
+}
+
+/* Foto diberi cincin hijau tipis seperti model desain. */
+.lp-personel-kartu.is-polos .lp-personel-foto {
+  border-color: #cdeedb;
+  box-shadow: 0 0 0 2px var(--lp-surface, #fff), 0 0 0 4px #1f9d57;
+}
+
+/* ===========================================================================
+   Kartu ringkasan Personel Terdaftar.
+
+   Menggantikan empat ubin lama: satu kartu putih berisi angka total, badge
+   persen aktif, progress bar, lalu tiga kolom metrik yang sekaligus menjadi
+   saringan status (ketuk untuk menyaring, ketuk lagi untuk "Semua").
+   =========================================================================== */
+.lp-personel-ringkas {
+  padding: 16px 16px 14px;
+  border: 1px solid var(--pl-line);
+  border-radius: 20px;
+  background: var(--lp-surface, #fff);
+  box-shadow: 0 10px 24px -16px rgba(94, 15, 15, 0.5);
+}
+
+.lp-personel-ringkas-atas {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lp-personel-ringkas-total {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 10px;
+}
+
+.lp-personel-ringkas-total.is-active .lp-personel-ringkas-angka {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.lp-personel-ringkas-angka {
+  font-size: 2.6rem;
+  font-weight: 800;
+  line-height: 0.95;
+  color: var(--pl-maroon);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-personel-ringkas-cap {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pl-soft);
+}
+
+.lp-personel-ringkas-lencana {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(31, 157, 87, 0.14);
+  color: #15803d;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.lp-personel-ringkas-lencana i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1f9d57;
+}
+
+.lp-personel-ringkas-bar {
+  margin: 15px 0 13px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pl-line);
+  overflow: hidden;
+}
+
+.lp-personel-ringkas-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22b765, #1f9d57);
+  transition: width 0.3s ease;
+}
+
+.lp-personel-metrik {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.lp-personel-metrik-sel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 10px;
+}
+
+.lp-personel-metrik-sel + .lp-personel-metrik-sel::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12%;
+  height: 76%;
+  width: 1px;
+  background: var(--pl-line);
+}
+
+.lp-personel-metrik-sel.is-active {
+  background: var(--map-pink-tint, #fdf0f0);
+}
+
+.lp-personel-metrik-jml {
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-personel-metrik-ket {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--pl-soft);
+}
+
+.lp-personel-metrik-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.lp-personel-metrik-sel.is-green .lp-personel-metrik-jml { color: #1f9d57; }
+.lp-personel-metrik-sel.is-green .lp-personel-metrik-dot { color: #1f9d57; }
+.lp-personel-metrik-sel.is-gold .lp-personel-metrik-jml { color: #e08a12; }
+.lp-personel-metrik-sel.is-gold .lp-personel-metrik-dot { color: #e08a12; }
+.lp-personel-metrik-sel.is-slate .lp-personel-metrik-jml { color: #8a7f7f; }
+.lp-personel-metrik-sel.is-slate .lp-personel-metrik-dot { color: #8a7f7f; }
+
+/* ---------------- Kaki kartu: nomor + tombol Telepon & WhatsApp ---------------- */
+.lp-personel-kaki {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+  padding-top: 11px;
+  border-top: 1px solid var(--pl-line);
+}
+
+.lp-personel-telp {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--pl-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-personel-telp small {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pl-soft);
+}
+
+.lp-personel-aksi {
+  display: flex;
+  gap: 9px;
+  flex: 0 0 auto;
+}
+
+.lp-personel-aksi a {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  text-decoration: none;
+}
+
+.lp-personel-aksi svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lp-personel-aksi-telp {
+  background: rgba(142, 28, 28, 0.12);
+  color: var(--pl-maroon);
+}
+
+.lp-personel-aksi-wa {
+  background: rgba(31, 157, 87, 0.16);
+  color: #1f9d57;
 }

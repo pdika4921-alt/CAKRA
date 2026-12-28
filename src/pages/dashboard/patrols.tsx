@@ -39,6 +39,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   formatDeviceLocation,
   getCurrentDeviceLocation,
+  parseKoordinat,
   type DeviceLocation,
 } from "@/lib/device-location";
 import { formatTimestampTz } from "@/lib/format";
@@ -216,6 +217,30 @@ export default function PatrolsPage() {
   const [cpLocation, setCpLocation] = useState<DeviceLocation | null>(null);
   const [cpLocationLoading, setCpLocationLoading] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  /** Teks koordinat tempelan dari tim lapangan, mis. "-6.406779, 106.820882". */
+  const [cpKoordinatTeks, setCpKoordinatTeks] = useState("");
+  const [cpKoordinatSalah, setCpKoordinatSalah] = useState(false);
+
+  /**
+   * Super Admin menempel koordinat kiriman tim lapangan. Setiap ketikan langsung
+   * diurai: bila valid, titik checkpoint ikut terisi dan informasinya tampil;
+   * bila kosong tidak ada pesan, bila salah format ditandai agar tidak tersimpan.
+   */
+  const terapkanKoordinatTempel = (nilai: string) => {
+    setCpKoordinatTeks(nilai);
+    if (!nilai.trim()) {
+      setCpKoordinatSalah(false);
+      return;
+    }
+    const titik = parseKoordinat(nilai);
+    if (titik) {
+      setCpLocation(titik);
+      setCpKoordinatSalah(false);
+      setLocationError(null);
+    } else {
+      setCpKoordinatSalah(true);
+    }
+  };
 
   // Antrean scan offline kini global (lib/antrean-offline): dimuat dari HP
   // saat dibuka dan dikirim otomatis dari layout, juga di luar halaman ini.
@@ -494,6 +519,8 @@ export default function PatrolsPage() {
       setCpCode("");
       setCpName("");
       setCpLocation(null);
+      setCpKoordinatTeks("");
+      setCpKoordinatSalah(false);
       setLocationError(null);
       qc.invalidateQueries({ queryKey: ["patrols"] });
     },
@@ -971,10 +998,38 @@ export default function PatrolsPage() {
                 </span>
               </Button>
             </div>
+
+            <div className="mt-3">
+              <label className="mb-1 block text-sm font-medium">
+                {t("patroli.tempelKoordinat")}
+              </label>
+              <Input
+                inputMode="text"
+                placeholder="-6.406779, 106.820882"
+                value={cpKoordinatTeks}
+                onChange={(e) => terapkanKoordinatTempel(e.target.value)}
+                aria-invalid={cpKoordinatSalah}
+              />
+              {cpKoordinatSalah ? (
+                <p className="mt-1 text-xs text-[var(--lp-alert-ink)]" role="alert">
+                  {t("patroli.koordinatSalah")}
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-[var(--lp-ink-soft)]">
+                  {t("patroli.tempelKoordinatPetunjuk")}
+                </p>
+              )}
+            </div>
+
             {cpLocation ? (
               <p className="mt-2 font-mono text-sm text-[var(--lp-ink-soft)]">
                 <MapPin className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
                 {formatDeviceLocation(cpLocation)}
+                {cpLocation.accuracyM === null ? (
+                  <span className="ml-1 font-sans not-italic">
+                    · {t("patroli.koordinatDitempel")}
+                  </span>
+                ) : null}
               </p>
             ) : (
               <p className="mt-2 text-[var(--lp-ink-soft)]">

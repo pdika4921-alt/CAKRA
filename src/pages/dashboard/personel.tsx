@@ -119,6 +119,13 @@ export default function PersonelTerdaftarPage() {
           : r.nonaktif;
   };
 
+  /** Persentase personel aktif dari total, untuk badge & progress bar. */
+  const persenAktif = (() => {
+    const r = data?.ringkas;
+    if (!r || r.total <= 0) return 0;
+    return Math.round((r.aktif / r.total) * 100);
+  })();
+
   /** Site yang boleh dipilih: hanya milik PT yang sedang dibuka. */
   const siteDipakai = useMemo(() => {
     const daftar = new Set<string>();
@@ -175,20 +182,45 @@ export default function PersonelTerdaftarPage() {
       )}
 
       <div className="lp-personel-body">
-        <div className="lp-personel-stats">
-          {UBIN.map(({ key, label, tone }) => (
+        <section className="lp-personel-ringkas" aria-label={t("peta.ringkasanPersonelAria")}>
+          <div className="lp-personel-ringkas-atas">
             <button
-              key={key}
               type="button"
-              aria-pressed={saring === key}
-              className={`lp-personel-stat is-${tone} ${saring === key ? "is-active" : ""}`}
-              onClick={() => setSaring(key)}
+              aria-pressed={saring === "semua"}
+              className={`lp-personel-ringkas-total ${saring === "semua" ? "is-active" : ""}`}
+              onClick={() => setSaring("semua")}
             >
-              <span className="lp-personel-stat-value">{isLoading ? "–" : jumlahUbin(key)}</span>
-              <span className="lp-personel-stat-label">{t(label)}</span>
+              <span className="lp-personel-ringkas-angka">{isLoading ? "–" : jumlahUbin("semua")}</span>
+              <span className="lp-personel-ringkas-cap">{t("peta.totalPersonel")}</span>
             </button>
-          ))}
-        </div>
+            <span className="lp-personel-ringkas-lencana">
+              <i aria-hidden="true" />
+              {t("peta.persenAktif", { persen: persenAktif })}
+            </span>
+          </div>
+
+          <div className="lp-personel-ringkas-bar" aria-hidden="true">
+            <i style={{ width: `${persenAktif}%` }} />
+          </div>
+
+          <div className="lp-personel-metrik">
+            {UBIN.filter((u) => u.key !== "semua").map(({ key, label, tone }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={saring === key}
+                className={`lp-personel-metrik-sel is-${tone} ${saring === key ? "is-active" : ""}`}
+                onClick={() => setSaring(saring === key ? "semua" : key)}
+              >
+                <span className="lp-personel-metrik-jml">{isLoading ? "–" : jumlahUbin(key)}</span>
+                <span className="lp-personel-metrik-ket">
+                  <i className="lp-personel-metrik-dot" aria-hidden="true" />
+                  {t(label)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
 
         <section className="lp-personel-alat" aria-label={t("peta.pencarianSaringan")}>
           <label className="lp-personel-cari">
@@ -257,6 +289,7 @@ export default function PersonelTerdaftarPage() {
                 status={statusKartu(p)}
                 lencana={lencanaKartu(p)}
                 polos
+                telepon={data?.bolehLihatKontak ? p.telepon : null}
                 rincian={[
                   ...(lihatSemuaPt
                     ? [{ ikon: "info" as const, label: t("peta.perusahaan"), nilai: p.pt || "-" }]
@@ -267,11 +300,6 @@ export default function PersonelTerdaftarPage() {
                     ikon: "absen-masuk",
                     label: t("peta.absenTerakhir"),
                     nilai: tanggalPendek(p.absenTerakhir),
-                  },
-                  {
-                    ikon: "info",
-                    label: t("peta.telepon"),
-                    nilai: data?.bolehLihatKontak ? p.telepon || "-" : t("peta.disembunyikan"),
                   },
                 ]}
               />

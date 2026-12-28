@@ -63,3 +63,26 @@ export function formatDeviceLocation(location: DeviceLocation): string {
   const accuracy = location.accuracyM === null ? "" : ` · akurasi ±${location.accuracyM} m`;
   return `${location.lat.toFixed(6)}, ${location.lng.toFixed(6)}${accuracy}`;
 }
+
+/**
+ * Mengurai teks koordinat kiriman tim lapangan menjadi DeviceLocation.
+ *
+ * Menerima "lintang, bujur" dengan pemisah koma atau spasi, mis.
+ * "-6.406779, 106.820882" atau "-6.406779 106.820882". Mengembalikan null
+ * bila format salah atau nilai di luar rentang (lintang -90..90, bujur
+ * -180..180), supaya pemanggil bisa menampilkan pesan dan tidak menyimpan
+ * titik yang keliru. accuracyM = null karena koordinat ini diketik manual,
+ * bukan dari GPS perangkat.
+ */
+export function parseKoordinat(teks: string): DeviceLocation | null {
+  const bersih = teks.trim().replace(/[;|]/g, ",");
+  const cocok = bersih.match(
+    /^\s*(-?\d{1,3}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/,
+  );
+  if (!cocok) return null;
+  const lat = Number(cocok[1]);
+  const lng = Number(cocok[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng, accuracyM: null, capturedAt: new Date().toISOString() };
+}

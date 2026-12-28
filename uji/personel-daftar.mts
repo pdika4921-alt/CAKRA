@@ -246,15 +246,16 @@ cek("header bawaan dashboard disembunyikan (tidak dua header)",
 
 console.log("--- Modul 8: tema disamakan dengan halaman lain ---");
 cek("halaman memakai kerangka sendiri, bukan div polos", /className="lp-personel-shell"/.test(halaman));
-cek("ubin ringkasan bergradien seperti Aktivitas Tim", /lp-personel-stat is-\$\{tone\}|lp-personel-stat is-/.test(halaman));
+cek("kartu ringkasan + metrik jadi saringan",
+  /lp-personel-ringkas/.test(halaman) && /lp-personel-metrik-sel is-\$\{tone\}/.test(halaman));
 cek("saringan aktif ditandai aria-pressed", /aria-pressed=\{saring === key\}/.test(halaman));
 const gayaPersonel = readFileSync(join("src", "personel.css"), "utf8");
 cek("warna diambil dari token tema",
   /--pl-maroon: var\(--pf-matte-1/.test(gayaPersonel) && /--pl-line: var\(--pf-card-line/.test(gayaPersonel));
-cek("saringan aktif tidak hanya dibedakan warna",
-  /is-active \{[\s\S]{0,160}box-shadow:/.test(gayaPersonel));
-cek("ubin tetap dua kolom di layar 360px",
-  /lp-personel-stats \{[\s\S]{0,160}repeat\(2, minmax\(0, 1fr\)\)/.test(gayaPersonel));
+cek("saringan metrik aktif tidak hanya dibedakan warna",
+  /\.lp-personel-metrik-sel\.is-active \{[\s\S]{0,160}background:/.test(gayaPersonel));
+cek("metrik ringkasan tiga kolom",
+  /\.lp-personel-metrik \{[\s\S]{0,160}repeat\(3, 1fr\)/.test(gayaPersonel));
 
 bersihkan();
 cek("jejak uji dibersihkan",
