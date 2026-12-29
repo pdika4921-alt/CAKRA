@@ -49,6 +49,29 @@ function ensureRealLocationSchema() {
   ensureColumn("patrol_logs", "location_source", "TEXT");
   // Laporan patroli: hingga 3 foto kondisi per scan (JSON array). photo_url = foto pertama.
   ensureColumn("patrol_logs", "photo_urls", "TEXT");
+  /*
+    Scan patroli yang DITOLAK server (QR salah, GPS, foto wajib, jeda, dsb.)
+    dulu tidak tersimpan sama sekali, sehingga admin tidak tahu kenapa petugas
+    "sudah patroli" tapi tidak ada di log. Sekarang dicatat di sini dan tampil
+    di Log Aktivitas Patroli web sebagai "Ditolak".
+  */
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS patrol_scan_rejections (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL,
+      site_id INTEGER,
+      user_id INTEGER NOT NULL,
+      checkpoint_id INTEGER,
+      idempotency_key TEXT,
+      reason TEXT NOT NULL,
+      scanned_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      photo_urls TEXT,
+      notes TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_patrol_rej_company_time ON patrol_scan_rejections(company_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_patrol_logs_company_time ON patrol_logs(company_id, scanned_at);
+  `);
   // Absen yang dilakukan tanpa sinyal lalu dikirim belakangan.
   ensureColumn("attendance_logs", "is_offline", "INTEGER NOT NULL DEFAULT 0");
   // Tukar shift: salinan shift kedua pihak saat diajukan (siapa dengan siapa).

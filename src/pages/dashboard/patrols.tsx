@@ -35,6 +35,7 @@ import {
 import { kompresFoto, namaFotoJpg } from "@/lib/kompres-foto";
 import { mediaUrl } from "@/lib/api-base";
 import { SaringPtSite, useSaringPtSite } from "@/components/saring-pt-site";
+import { LogAktivitasPatroli } from "@/components/patrol/log-aktivitas-patroli";
 import { useAuth } from "@/lib/auth-context";
 import {
   formatDeviceLocation,
@@ -1381,7 +1382,14 @@ export default function PatrolsPage() {
           selfie_required: t("patroli.tolakSelfie"),
           notes_required: t("patroli.tolakCatatan"),
           offline_disabled: t("patroli.tolakOffline"),
+          checkpoint_tidak_ditemukan: t("patroli.tolakCpTidakAda"),
+          checkpoint_dihapus: t("patroli.tolakCpTidakAda"),
+          data_tidak_lengkap: t("patroli.ditolakServer", { kode: "data_tidak_lengkap" }),
         };
+        // Tanpa hasil sama sekali = TIDAK tersimpan. Jangan dianggap berhasil.
+        if (!response.results?.length) {
+          throw new Error(t("patroli.tidakTersimpan"));
+        }
         const rejected = response.results?.find(
           (result) => result.status && result.status !== "on_time" && result.status !== "late" &&
             result.status !== "out_of_radius",
@@ -1949,63 +1957,7 @@ export default function PatrolsPage() {
           </AndroidCompactCard>
         ) : null
       ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("patroli.logAktivitasJudul")}</CardTitle>
-            <CardDescription>{t("patroli.logAktivitasSub")}</CardDescription>
-          </CardHeader>
-          <CardContent className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-[var(--lp-line)] text-[var(--lp-ink-soft)]">
-                <tr>
-                  <th className="py-2 pr-4 font-medium">{t("patroli.waktuScan", { zona: timezone })}</th>
-                  <th className="py-2 pr-4 font-medium">{t("patroli.petugas")}</th>
-                  <th className="py-2 pr-4 font-medium">Checkpoint</th>
-                  <th className="py-2 pr-4 font-medium">{t("patroli.jarakGps")}</th>
-                  <th className="py-2 pr-4 font-medium">{t("patroli.catatan")}</th>
-                  <th className="py-2 font-medium text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--lp-line)]">
-                {data?.logs.map((log) => (
-                  <tr key={log.id}>
-                    <td className="py-2.5 pr-4 font-mono text-sm tabular-nums">
-                      {formatTimestampTz(log.scanned_at, timezone)}
-                    </td>
-                    <td className="py-2.5 pr-4 font-medium">{log.guard_name}</td>
-                    <td className="py-2.5 pr-4">
-                      <span className="font-mono text-[var(--lp-safe-ink)]">
-                        {log.checkpoint_code}
-                      </span>{" "}
-                      · {log.checkpoint_name}
-                    </td>
-                    <td className="py-2.5 pr-4 font-mono tabular-nums">{log.distance_m}m</td>
-                    <td className="py-2.5 pr-4 text-[var(--lp-ink-soft)] max-w-xs truncate">{log.notes}</td>
-                    <td className="py-2.5 text-right">
-                      <StatusText
-                        tone={
-                          log.status === "on_time"
-                            ? "emerald"
-                            : log.status === "late"
-                              ? "amber"
-                              : "red"
-                        }
-                      >
-                        {log.status === "on_time"
-                          ? t("patroli.tepatWaktu")
-                          : log.status === "late"
-                            ? t("patroli.terlambat")
-                            : log.status === "location_invalid"
-                              ? t("patroli.gpsTidakValid")
-                              : t("patroli.luarRadius")}
-                      </StatusText>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
+        <LogAktivitasPatroli />
       )}
 
       {checkpointDialogs}

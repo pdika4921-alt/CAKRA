@@ -77,7 +77,7 @@ cek("apiFetch mengirim header X-Integritas", baca("src", "lib", "api.ts").includ
 const server = baca("server", "index.ts");
 cek("CORS mengizinkan header X-Integritas", server.includes("X-Device-Fingerprint, X-Integritas"));
 cek("absen pulang & scan patroli ikut diperiksa",
-  server.includes('"Absen pulang"') && server.includes('status: "mock_location"'));
+  server.includes('"Absen pulang"') && (server.includes('status: "mock_location"') || server.includes('tolak("mock_location")')));
 cek("pengaturan Tolak Fake GPS / HP root tersedia",
   baca("server", "settings.ts").includes('"absen.tolak_fake_gps"') && baca("server", "settings.ts").includes('"absen.tolak_hp_root"'));
 

@@ -1,0 +1,40 @@
+/* Log Aktivitas Patroli (web): saringan, ubin ringkasan, tabel berfoto. */
+.lp-logp-kepala { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.lp-logp-segar { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--lp-line); border-radius: 10px; background: var(--lp-surface); color: var(--lp-ink); font-size: 13px; font-weight: 600; }
+.lp-logp-segar:disabled { opacity: .6; }
+.lp-logp-saring { display: grid; gap: 8px; }
+.lp-logp-baris-saring { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.lp-logp-baris-saring label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.lp-logp-baris-saring span { font-size: 11.5px; font-weight: 600; color: var(--lp-ink-soft); }
+.lp-logp-baris-saring input { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--lp-line); border-radius: 10px; background: var(--lp-surface); color: var(--lp-ink); font-size: 13px; }
+.lp-logp-cari { grid-column: span 2; }
+@media (max-width: 520px) { .lp-logp-cari { grid-column: auto; } }
+.lp-logp-ringkas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 560px) { .lp-logp-ringkas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lp-logp-ubin { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--lp-line); border-radius: 12px; background: var(--lp-surface); color: var(--lp-ink); text-align: left; }
+.lp-logp-ubin b { font-size: 20px; line-height: 1.1; }
+.lp-logp-ubin span { font-size: 12px; color: var(--lp-ink-soft); font-weight: 600; }
+.lp-logp-ubin.is-aktif { border-color: var(--lp-safe-ink); box-shadow: inset 0 0 0 1px var(--lp-safe-ink); }
+.lp-logp-ubin.is-ditolak b { color: var(--lp-alert-ink); }
+.lp-logp-ubin.is-ditolak.is-aktif { border-color: var(--lp-alert-ink); box-shadow: inset 0 0 0 1px var(--lp-alert-ink); }
+.lp-logp-peringatan { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--lp-alert-ink); color: var(--lp-alert-ink); font-size: 13px; }
+.lp-logp-peringatan button { font-weight: 700; text-decoration: underline; }
+.lp-logp-kosong { display: flex; align-items: center; gap: 8px; padding: 24px 0; justify-content: center; color: var(--lp-ink-soft); font-size: 14px; }
+.lp-logp-tabel { width: 100%; text-align: left; font-size: 13.5px; border-collapse: collapse; }
+.lp-logp-tabel thead { color: var(--lp-ink-soft); border-bottom: 1px solid var(--lp-line); }
+.lp-logp-tabel th { padding: 8px 12px 8px 0; font-weight: 500; white-space: nowrap; }
+.lp-logp-tabel td { padding: 10px 12px 10px 0; vertical-align: top; border-top: 1px solid var(--lp-line); }
+.lp-logp-tabel tr.is-ditolak td { background: color-mix(in srgb, var(--lp-alert-ink) 6%, transparent); }
+.lp-logp-redup { color: var(--lp-ink-soft); font-size: 12px; }
+.lp-logp-catatan { max-width: 260px; color: var(--lp-ink-soft); white-space: pre-line; }
+.lp-logp-foto { display: flex; gap: 6px; }
+.lp-logp-foto button { width: 56px; height: 56px; border-radius: 8px; overflow: hidden; border: 1px solid var(--lp-line); background: var(--lp-line); flex: none; }
+.lp-logp-foto img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .15s; }
+.lp-logp-foto button:hover img { transform: scale(1.06); }
+.lp-logp-tanpa-foto { display: inline-flex; align-items: center; gap: 4px; color: var(--lp-ink-soft); font-size: 12px; white-space: nowrap; }
+.lp-logp-penampil { display: grid; gap: 8px; }
+.lp-logp-penampil-gambar { position: relative; border-radius: 12px; overflow: hidden; background: #000; }
+.lp-logp-penampil-gambar img { width: 100%; max-height: 70vh; object-fit: contain; display: block; }
+.lp-logp-penampil-gambar button { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; display: grid; place-items: center; }
+.lp-logp-penampil-gambar .is-kiri { left: 8px; }
+.lp-logp-penampil-gambar .is-kanan { right: 8px; }

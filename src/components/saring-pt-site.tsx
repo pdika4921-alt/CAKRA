@@ -36,14 +36,17 @@ export interface SaringPtSiteState {
 }
 
 export function useSaringPtSite(
-  opsi: { tanpaSite?: boolean; tanpaSemuaPt?: boolean; siteUntukSemua?: boolean } = {},
+  opsi: { tanpaSite?: boolean; tanpaSemuaPt?: boolean; siteUntukSemua?: boolean; awalSemuaPt?: boolean } = {},
 ): SaringPtSiteState {
   const { user, selectedCompanyId, selectedSiteId } = useAuth();
   const bolehPt = lintasPt(user?.role);
   const bolehSite =
     !opsi.tanpaSite && (bolehPt || user?.role === "supervisor" || Boolean(opsi.siteUntukSemua));
-  const [pilihan, setPilihan] = useState<number | typeof SEMUA_PT | null>(null);
-  const [site, setSite] = useState<number | null>(selectedSiteId);
+  const [pilihan, setPilihan] = useState<number | typeof SEMUA_PT | null>(
+    opsi.awalSemuaPt && bolehPt ? SEMUA_PT : null,
+  );
+  // "Semua PT" sejak awal berarti juga semua site.
+  const [site, setSite] = useState<number | null>(opsi.awalSemuaPt && bolehPt ? null : selectedSiteId);
   const semuaPt = bolehPt && !opsi.tanpaSemuaPt && pilihan === SEMUA_PT;
   const pt = semuaPt
     ? null

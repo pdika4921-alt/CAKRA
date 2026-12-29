@@ -439,7 +439,7 @@ const silang = await api(guardTok, "/api/patrols/sync", {
     scannedAt: new Date().toISOString().replace("T", " ").slice(0, 19),
   }),
 });
-cekSama("checkpoint PT lain tidak tersinkron", silang.body?.synced, 0);
+cekSama("checkpoint PT lain ditolak (hasil eksplisit, bukan kosong)", silang.body?.results?.[0]?.status, "checkpoint_tidak_ditemukan");
 cek(
   "  tidak ada baris patrol_logs lintas PT",
   !db.prepare("SELECT 1 FROM patrol_logs WHERE checkpoint_id = ?").get(cpPtLain),

@@ -351,6 +351,51 @@ function bacaIntegritas(req: express.Request): { mock: boolean; root: boolean; d
  * penolakan atau null. Deteksi SELALU dicatat di audit log, ditolak ataupun
  * tidak, supaya admin bisa melihat siapa yang memakai lokasi palsu.
  */
+/**
+ * Mencatat scan patroli yang ditolak server ke patrol_scan_rejections supaya
+ * admin bisa melihat di web KENAPA laporan petugas tidak masuk log. Kegagalan
+ * mencatat tidak boleh menggagalkan respons ke petugas.
+ */
+function catatTolakPatroli(
+  req: AuthenticatedRequest,
+  companyId: number,
+  siteId: number | null,
+  checkpointId: number | null,
+  item: { idempotencyKey?: unknown; scannedAt?: unknown; photoUrls?: unknown; photoUrl?: unknown; notes?: unknown },
+  reason: string,
+) {
+  try {
+    const foto = [...(Array.isArray(item.photoUrls) ? item.photoUrls : []), item.photoUrl]
+      .filter((u): u is string => typeof u === "string" && (u.startsWith("/uploads/") || u.startsWith("/api/uploads/")))
+      .slice(0, 3);
+    const kunci = item.idempotencyKey ? String(item.idempotencyKey) : null;
+    // Pengiriman ulang dengan kunci yang sama (antrean offline) tidak dicatat dua kali.
+    if (kunci) {
+      const ada = db
+        .prepare(`SELECT id FROM patrol_scan_rejections WHERE idempotency_key = ? AND reason = ?`)
+        .get(kunci, reason);
+      if (ada) return;
+    }
+    db.prepare(
+      `INSERT INTO patrol_scan_rejections
+         (company_id, site_id, user_id, checkpoint_id, idempotency_key, reason, scanned_at, photo_urls, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      companyId,
+      siteId ?? req.user!.site_id ?? null,
+      req.user!.id,
+      checkpointId,
+      kunci,
+      reason,
+      typeof item.scannedAt === "string" ? item.scannedAt.slice(0, 19) : null,
+      foto.length ? JSON.stringify(foto) : null,
+      typeof item.notes === "string" ? item.notes.slice(0, 500) : null,
+    );
+  } catch (error) {
+    console.error("[patroli] gagal mencatat scan ditolak:", error);
+  }
+}
+
 function tolakBilaLokasiPalsu(
   req: AuthenticatedRequest,
   companyId: number,
@@ -4082,6 +4127,72 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     res.json({ checkpoints, routes, logs });
   });
 
+  /*
+    Log Aktivitas Patroli (web): saringan PT/site/rentang waktu sendiri, tanpa
+    batas 100 baris, berisi semua foto laporan + scan yang DITOLAK server
+    (alasan penolakan) supaya admin tahu kenapa patroli tidak tercatat.
+    fromUtc/toUtc berformat "YYYY-MM-DD HH:MM:SS" (UTC).
+  */
+  app.get(
+    "/api/patrols/log",
+    requireAuth,
+    requirePermission("patrols.self", "patrols.view_all", "patrols.manage"),
+    (req: AuthenticatedRequest, res) => {
+      const companyId = cakupanBaca(req);
+      const permissions = getEffectivePermissions(permissionCompanyId(req), req.user!.role);
+      const semua = permissions["patrols.view_all"] === true || permissions["patrols.manage"] === true;
+      const siteId = Number(req.query.siteId) || null;
+      const sqlTime = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+      const fromUtc = String(req.query.fromUtc || "");
+      const toUtc = String(req.query.toUtc || "");
+      if (!sqlTime.test(fromUtc) || !sqlTime.test(toUtc)) {
+        return res.status(400).json({ error: "Rentang waktu log patroli tidak valid." });
+      }
+      const args: Array<string | number | null> = [companyId, fromUtc, toUtc];
+      if (siteId) args.push(siteId);
+      if (!semua) args.push(req.user!.id);
+      const logs = db
+        .prepare(
+          `SELECT pl.id, pl.user_id, pl.checkpoint_id, pl.site_id, pl.scanned_at, pl.synced_at, pl.distance_m,
+                  pl.photo_url, pl.photo_urls, pl.notes, pl.status, pl.idempotency_key,
+                  c.name AS checkpoint_name, c.code AS checkpoint_code,
+                  u.full_name AS guard_name, u.nik AS guard_nik, s.name AS site_name, co.name AS company_name
+             FROM patrol_logs pl
+             LEFT JOIN checkpoints c ON c.id = pl.checkpoint_id
+             LEFT JOIN users u ON u.id = pl.user_id
+             LEFT JOIN sites s ON s.id = pl.site_id
+             LEFT JOIN companies co ON co.id = pl.company_id
+            WHERE pl.company_id = COALESCE(?, pl.company_id)
+              AND pl.scanned_at BETWEEN ? AND ?
+              ${siteId ? "AND pl.site_id = ?" : ""}
+              ${semua ? "" : "AND pl.user_id = ?"}
+            ORDER BY pl.scanned_at DESC, pl.id DESC
+            LIMIT 2000`,
+        )
+        .all(...args);
+      const ditolak = db
+        .prepare(
+          `SELECT r.id, r.user_id, r.checkpoint_id, r.site_id, COALESCE(r.scanned_at, r.created_at) AS scanned_at,
+                  r.created_at, r.reason, r.photo_urls, r.notes,
+                  c.name AS checkpoint_name, c.code AS checkpoint_code,
+                  u.full_name AS guard_name, u.nik AS guard_nik, s.name AS site_name, co.name AS company_name
+             FROM patrol_scan_rejections r
+             LEFT JOIN checkpoints c ON c.id = r.checkpoint_id
+             LEFT JOIN users u ON u.id = r.user_id
+             LEFT JOIN sites s ON s.id = r.site_id
+             LEFT JOIN companies co ON co.id = r.company_id
+            WHERE r.company_id = COALESCE(?, r.company_id)
+              AND COALESCE(r.scanned_at, r.created_at) BETWEEN ? AND ?
+              ${siteId ? "AND r.site_id = ?" : ""}
+              ${semua ? "" : "AND r.user_id = ?"}
+            ORDER BY COALESCE(r.scanned_at, r.created_at) DESC, r.id DESC
+            LIMIT 1000`,
+        )
+        .all(...args);
+      res.json({ logs, ditolak });
+    },
+  );
+
   app.post(
     "/api/checkpoints",
     requireAuth,
@@ -4246,7 +4357,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     requireAuth,
     requirePermission("patrols.self"),
     (req: AuthenticatedRequest, res) => {
-      const companyId = resolveCompanyScope(req);
+      const ptAkun = resolveCompanyScope(req);
     const items = Array.isArray(req.body?.logs) ? req.body.logs : [req.body];
     const results: Array<{
       idempotencyKey: string;
@@ -4256,7 +4367,20 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
     }> = [];
 
     for (const item of items) {
-      if (!item?.checkpointId || !item?.idempotencyKey) continue;
+      /*
+        Setiap item WAJIB menghasilkan satu hasil. Dulu item tanpa
+        checkpointId/kunci, atau checkpoint milik PT lain, dilewati diam-diam
+        (results kosong) dan aplikasi menganggapnya "berhasil" — petugas
+        merasa sudah patroli, padahal tidak ada yang tersimpan.
+      */
+      if (!item?.checkpointId || !item?.idempotencyKey) {
+        results.push({
+          idempotencyKey: String(item?.idempotencyKey ?? ""),
+          status: "data_tidak_lengkap",
+          inserted: false,
+        });
+        continue;
+      }
       const existing = db
         .prepare(`SELECT id, status FROM patrol_logs WHERE idempotency_key = ?`)
         .get(String(item.idempotencyKey)) as { id: number; status: string } | undefined;
@@ -4266,10 +4390,11 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       }
 
       const cp = db
-        .prepare(`SELECT * FROM checkpoints WHERE id = ? AND company_id = ?`)
-        .get(Number(item.checkpointId), companyId) as
+        .prepare(`SELECT * FROM checkpoints WHERE id = ?`)
+        .get(Number(item.checkpointId)) as
         | {
             id: number;
+            company_id: number;
             site_id: number;
             code: string;
             qr_secret: string;
@@ -4280,9 +4405,39 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
             location_source?: string | null;
           }
         | undefined;
-      if (!cp) continue;
+      /*
+        Checkpoint boleh dipindai bila milik PT akun, ATAU berada di site
+        tempat petugas ditugaskan (akun yang PT-nya berbeda dengan PT pemilik
+        site — mis. hasil impor), ATAU oleh Super Admin. Log disimpan di PT
+        PEMILIK checkpoint supaya muncul di laporan PT/site tersebut.
+      */
+      const bolehScan =
+        cp &&
+        (Number(cp.company_id) === ptAkun ||
+          req.user!.role === "super_admin" ||
+          (req.user!.site_id != null &&
+            Number(req.user!.site_id) === Number(cp.site_id) &&
+            // checkpoint harus tercatat di PT pemilik site (data konsisten)
+            Number(
+              (db.prepare(`SELECT company_id FROM sites WHERE id = ?`).get(cp.site_id) as { company_id: number } | undefined)
+                ?.company_id,
+            ) === Number(cp.company_id)));
+      if (!cp || !bolehScan) {
+        catatTolakPatroli(req, ptAkun, null, null, item, "checkpoint_tidak_ditemukan");
+        results.push({
+          idempotencyKey: String(item.idempotencyKey),
+          status: "checkpoint_tidak_ditemukan",
+          inserted: false,
+        });
+        continue;
+      }
+      const companyId = Number(cp.company_id);
+      const tolak = (status: string, extra: { tungguDetik?: number } = {}) => {
+        catatTolakPatroli(req, companyId, cp.site_id, cp.id, item, status);
+        results.push({ idempotencyKey: String(item.idempotencyKey), status, inserted: false, ...extra });
+      };
       if (Number((cp as { is_active?: number }).is_active ?? 1) !== 1) {
-        results.push({ idempotencyKey: String(item.idempotencyKey), status: "checkpoint_dihapus", inserted: false });
+        tolak("checkpoint_dihapus");
         continue;
       }
 
@@ -4290,11 +4445,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       // dan cocok dengan kode/secret checkpoint. Foto saja tidak cukup.
       const rawQr = item.qrPayload ?? item.qrSecret;
       if (!rawQr) {
-        results.push({
-          idempotencyKey: String(item.idempotencyKey),
-          status: "qr_required",
-          inserted: false,
-        });
+        tolak("qr_required");
         continue;
       }
       let qrPayload: { id?: unknown; code?: unknown; secret?: unknown } | null = null;
@@ -4310,30 +4461,18 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       const qrCodeMatches = Boolean(qrPayload?.code) && String(qrPayload?.code) === cp.code;
       const qrRawSecretMatches = String(rawQr) === cp.qr_secret;
       if (!qrSecretMatches && !qrCodeMatches && !qrRawSecretMatches) {
-        results.push({
-          idempotencyKey: String(item.idempotencyKey),
-          status: "qr_invalid",
-          inserted: false,
-        });
+        tolak("qr_invalid");
         continue;
       }
 
       if (tolakBilaLokasiPalsu(req, companyId, cp.site_id, `Scan patroli ${cp.code}`)) {
-        results.push({
-          idempotencyKey: String(item.idempotencyKey),
-          status: "mock_location",
-          inserted: false,
-        });
+        tolak("mock_location");
         continue;
       }
 
       const location = readDeviceLocation(item);
       if (!location || cp.location_source !== "device_gps") {
-        results.push({
-          idempotencyKey: String(item.idempotencyKey),
-          status: "location_invalid",
-          inserted: false,
-        });
+        tolak("location_invalid");
         continue;
       }
       const aturan = checkpointSetting(companyId, cp.site_id);
@@ -4361,12 +4500,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
           .get(companyId, req.user!.id, cp.id) as { detik: number | null } | undefined;
         const lewat = Number(terakhir?.detik);
         if (Number.isFinite(lewat) && lewat >= 0 && lewat < aturan.jedaScanUlangDetik) {
-          results.push({
-            idempotencyKey: String(item.idempotencyKey),
-            status: "too_soon",
-            inserted: false,
-            tungguDetik: aturan.jedaScanUlangDetik - lewat,
-          });
+          tolak("too_soon", { tungguDetik: aturan.jedaScanUlangDetik - lewat });
           continue;
         }
       }
@@ -4390,27 +4524,15 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       item.photoUrl = fotoScan[0] ?? null;
 
       if (aturan.wajibFotoArea && !item.photoUrl) {
-        results.push({
-          idempotencyKey: String(item.idempotencyKey),
-          status: "photo_required",
-          inserted: false,
-        });
+        tolak("photo_required");
         continue;
       }
       if (aturan.wajibSelfie && !item.selfieUrl && !item.photoUrl) {
-        results.push({
-          idempotencyKey: String(item.idempotencyKey),
-          status: "selfie_required",
-          inserted: false,
-        });
+        tolak("selfie_required");
         continue;
       }
       if (aturan.wajibCatatan && !String(item.notes || "").trim()) {
-        results.push({
-          idempotencyKey: String(item.idempotencyKey),
-          status: "notes_required",
-          inserted: false,
-        });
+        tolak("notes_required");
         continue;
       }
 
@@ -4426,11 +4548,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
           Boolean(item.offline) ||
           (Number.isFinite(scanMs) && Date.now() - scanMs > 120_000);
         if (tertunda) {
-          results.push({
-            idempotencyKey: String(item.idempotencyKey),
-            status: "offline_disabled",
-            inserted: false,
-          });
+          tolak("offline_disabled");
           continue;
         }
       }

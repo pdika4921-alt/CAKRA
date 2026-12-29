@@ -288,6 +288,10 @@ const PESAN_PATROLI: Record<string, string> = {
   notes_required: "Catatan wajib diisi.",
   offline_disabled: "Admin mematikan scan patroli offline.",
   too_soon: "Checkpoint ini baru saja discan (jeda scan ulang).",
+  checkpoint_tidak_ditemukan: "Barcode checkpoint tidak dikenali untuk akun/PT ini.",
+  checkpoint_dihapus: "Barcode checkpoint sudah dihapus admin.",
+  data_tidak_lengkap: "Data laporan tidak lengkap.",
+  tanpa_hasil: "Server tidak mencatat laporan ini.",
 };
 
 export interface HasilSinkron {
@@ -384,8 +388,9 @@ export async function sinkronkanAntrean(userId: number | undefined): Promise<Has
             },
           );
           buangPatroli(p.idempotencyKey);
-          const status = hasil.results?.[0]?.status;
-          if (status && !["on_time", "late", "out_of_radius"].includes(status)) {
+          // Tanpa status = server tidak mencatat apa pun; itu penolakan, bukan sukses.
+          const status = hasil.results?.[0]?.status || "tanpa_hasil";
+          if (!["on_time", "late", "out_of_radius"].includes(status)) {
             ditolak += 1;
             catatGalat({
               waktu: new Date().toISOString(),
