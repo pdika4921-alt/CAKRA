@@ -1,3 +1,4 @@
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -9,7 +10,6 @@ import {
   Clock3,
   Crosshair,
   Layers,
-  Loader2,
   MapPin,
   Moon,
   Search,
@@ -773,7 +773,7 @@ export default function AndroidMapHomePage() {
 
             <div className="lp-personel-daftar lp-map-personnel-list">
               {personelQuery.isLoading ? (
-                <p className="lp-personel-kosong">{t("peta.memuatPersonel")}</p>
+                <p className="lp-personel-kosong"><CincinMuat />{t("peta.memuatPersonel")}</p>
               ) : personnelList.length === 0 ? (
                 <p className="lp-personel-kosong">
                   {t("peta.tidakAdaPersonel", {

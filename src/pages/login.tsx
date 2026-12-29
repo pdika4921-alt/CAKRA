@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
@@ -7,7 +8,6 @@ import {
   Fingerprint,
   Headset,
   KeyRound,
-  Loader2,
   Mail,
   RotateCcw,
   ShieldCheck,
@@ -1044,7 +1044,7 @@ export default function LoginPage() {
                     </p>
                   ) : null}
                   <button type="submit" className="lp-otp-primary" disabled={otpBusy}>
-                    {otpBusy ? <Loader2 className="lp-otp-spin" aria-hidden="true" /> : null}
+                    {otpBusy ? <ProgressRing ukuran={17} warna="currentColor" /> : null}
                     {otpBusy ? t("login.mengirimOtp") : t("login.kirimOtp")}
                   </button>
                   <p className="lp-otp-hint">
@@ -1148,7 +1148,7 @@ export default function LoginPage() {
                     disabled={otpBusy || otpDigits.join("").length !== 6}
                     onClick={() => void handleVerifyOtp(otpDigits.join(""))}
                   >
-                    {otpBusy ? <Loader2 className="lp-otp-spin" aria-hidden="true" /> : null}
+                    {otpBusy ? <ProgressRing ukuran={17} warna="currentColor" /> : null}
                     {otpBusy ? t("akun.otpMemverifikasi") : t("akun.otpVerifikasiMasuk")}
                   </button>
                 </div>

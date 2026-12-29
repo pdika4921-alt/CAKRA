@@ -8,6 +8,7 @@
  * - APK baru (perubahan native) → pill "Update x tersedia" dengan tombol
  *   Update: unduh APK (persen tampil di pill) lalu membuka pemasang Android.
  */
+import { ProgressRing } from "@/components/ui/progress-ring";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Download, RefreshCw, X } from "lucide-react";
 import { useBahasa } from "@/lib/bahasa";
@@ -174,7 +175,11 @@ export default function PembaruanAplikasi() {
     isi = (
       <>
         <span className="lp-upd-titik" aria-hidden="true" />
-        <Download className="lp-upd-ikon" aria-hidden="true" />
+        {statusApk.tahap === "unduh" ? (
+          <ProgressRing ukuran={22} nilai={statusApk.persen} warna="currentColor" label={judul} />
+        ) : (
+          <Download className="lp-upd-ikon" aria-hidden="true" />
+        )}
         <span className="lp-upd-teks">{judul}</span>
         {statusApk.tahap === "izin" ? (
           <button type="button" className="lp-upd-tombol" onClick={() => void pasangLagi(statusApk.jalur)}>

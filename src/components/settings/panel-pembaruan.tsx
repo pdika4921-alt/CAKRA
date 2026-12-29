@@ -5,6 +5,7 @@
  * tempat mengunggah APK baru yang lalu ditawarkan ke HP lewat tombol
  * "Update". Server: server/pembaruan.ts.
  */
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Globe, Smartphone, Upload } from "lucide-react";
@@ -190,6 +191,7 @@ export default function PanelPembaruan() {
               {t("pembaruan.adm.wajib")}
             </label>
             <Button type="button" className="w-full" disabled={persen != null} onClick={() => void unggah()}>
+              {persen != null ? <ProgressRing ukuran={30} nilai={persen} tampilAngka warna="currentColor" /> : null}
               {persen != null ? t("pembaruan.adm.mengunggah", { persen }) : t("pembaruan.adm.kirim")}
             </Button>
           </>

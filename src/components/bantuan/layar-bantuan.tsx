@@ -11,6 +11,7 @@
  * (/dashboard/cs?tiket=12). Riwayat itu TETAP wajib login dan tetap diperiksa
  * di server: tanpa izin cs.view_all, tiket orang lain dibalas 403.
  */
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { FITUR_KASBON } from "@/lib/fitur";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -220,7 +221,7 @@ function RiwayatSatuTiket({ id, tutup }: { id: number; tutup: () => void }) {
       ) : null}
 
       <div className="lp-bantuan-pesan" role="log">
-        {isLoading ? <p className="lp-bantuan-kosong">{t("bantuan.memuatRiwayat")}</p> : null}
+        {isLoading ? <p className="lp-bantuan-kosong"><CincinMuat />{t("bantuan.memuatRiwayat")}</p> : null}
         {(data?.pesan ?? []).map((p) => (
           <Gelembung key={p.id} p={p} />
         ))}
@@ -488,7 +489,7 @@ export default function LayarBantuan() {
       ) : null}
 
       <div className="lp-bantuan-pesan" role="log" aria-live="polite">
-        {isLoading ? <p className="lp-bantuan-kosong">{t("bantuan.memuatPercakapan")}</p> : null}
+        {isLoading ? <p className="lp-bantuan-kosong"><CincinMuat />{t("bantuan.memuatPercakapan")}</p> : null}
         {!isLoading && !data?.pesan.length ? (
           <div className="lp-bantuan-gelembung is-ai">
             <span className="lp-bantuan-asal">

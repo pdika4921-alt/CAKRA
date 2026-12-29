@@ -18,7 +18,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { lintasPt } from "@/lib/rbac";
 import { TarikSegarkan } from "@/components/dashboard/tarik-segarkan";
-import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS, canSeeNavItem } from "@/lib/dashboard-nav";
+import { ANDROID_DASHBOARD_OPEN_KEY, NAV_ITEMS, canSeeNavItem, navAktif } from "@/lib/dashboard-nav";
 import { SubscriptionBanner, SubscriptionLockScreen } from "@/components/subscription/subscription-gate";
 import { BILLING_ROLES, SUBSCRIPTION_PATH } from "@/lib/subscription";
 import { ROLE_LABELS, type IndonesiaTimezone } from "@/lib/format";
@@ -348,9 +348,7 @@ export default function DashboardLayout() {
   );
 
   const activeNavItem = NAV_ITEMS.find((item) =>
-    item.exact
-      ? location.pathname === item.to
-      : location.pathname.startsWith(item.to),
+    navAktif(item, location.pathname, location.search),
   );
   const currentTitle = IS_ANDROID_BUILD
     ? activeNavItem?.androidLabel || "Dashboard"
@@ -541,9 +539,7 @@ export default function DashboardLayout() {
           <nav className="space-y-1 p-3" aria-label={t("akun.menuDashboard")}>
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
-              const active = item.exact
-                ? location.pathname === item.to
-                : location.pathname.startsWith(item.to);
+              const active = navAktif(item, location.pathname, location.search);
               return (
                 <Link
                   key={item.to}
@@ -630,9 +626,7 @@ export default function DashboardLayout() {
               <nav className="mt-3 space-y-1" aria-label={t("akun.menuDashboardSeluler")}>
                 {visibleNavItems.map((item) => {
                   const Icon = item.icon;
-                  const active = item.exact
-                    ? location.pathname === item.to
-                    : location.pathname.startsWith(item.to);
+                  const active = navAktif(item, location.pathname, location.search);
                   return (
                     <Link
                       key={item.to}

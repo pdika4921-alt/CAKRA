@@ -28,7 +28,7 @@ import {
 } from "recharts";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { ALL_ROLES, menuTersembunyi } from "@/lib/dashboard-nav";
+import { daftarMenuBeranda } from "@/lib/menu-beranda";
 import { downloadCsv } from "@/lib/file-export";
 import { formatRupiah, formatTimestampTz } from "@/lib/format";
 import { IS_ANDROID_BUILD } from "@/lib/platform";
@@ -64,50 +64,15 @@ interface OverviewResponse {
 function AndroidOverview({ data }: { data?: OverviewResponse }) {
   const navigate = useNavigate();
   const { t } = useBahasa();
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const approval = useApprovalSummary();
   const online = data ? `${data.kpis.onlineGuards}/${data.kpis.guardCount}` : "–/–";
   const compliance = data ? `${data.kpis.patrolCompliancePct}%` : "–";
 
-  const secondaryActions = [
-    {
-      to: "/dashboard/approval",
-      label: "Approval",
-      icon: UserCheck,
-      iconImage: "",
-      roles: ["super_admin", "owner", "company_admin", "supervisor"],
-    },
-    { to: "/dashboard/chat", label: "Chat", icon: MessageSquareWarning, iconImage: "/gambar/ICONMENU/ikon_chat.png", roles: ALL_ROLES },
-    { to: "/dashboard/incidents", label: t("dasbor.laporanInsiden"), icon: ClipboardList, iconImage: "/gambar/ICONMENU/ikon_laporan_insiden.png", roles: ALL_ROLES },
-    {
-      to: "/dashboard/shifts",
-      label: t("dasbor.jadwalShift"),
-      icon: CalendarDays,
-      iconImage: "/gambar/ICONMENU/ikon_jadwal_shift.png",
-      roles: ["super_admin", "owner", "company_admin", "supervisor", "client"],
-    },
-    {
-      to: "/dashboard/payroll",
-      label: "Payroll",
-      icon: Wallet,
-      iconImage: "/gambar/ICONMENU/ikon_payroll.png",
-      roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
-    },
-    {
-      to: "/dashboard/kasbon",
-      label: "Kasbon",
-      icon: Wallet,
-      iconImage: "/gambar/ICONMENU/ikon_payroll.png",
-      roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
-    },
-    {
-      to: "/dashboard/settings",
-      label: t("dasbor.pengaturan"),
-      icon: Settings,
-      iconImage: "/gambar/ICONMENU/ikon_pengaturan.png",
-      roles: ["super_admin", "owner", "company_admin", "supervisor"],
-    },
-  ].filter((action) => !user || (action.roles.includes(user.role) && !menuTersembunyi(user.role, action.to)));
+  // Kartu menu sama persis dengan Beranda APK (sumber bersama src/lib/menu-beranda.ts).
+  const secondaryActions = user
+    ? daftarMenuBeranda(user.role, can).map((m) => ({ to: m.to, label: m.label, icon: m.Icon, iconImage: m.image ?? "" }))
+    : [];
 
   return (
     <div

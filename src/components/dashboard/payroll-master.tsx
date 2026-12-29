@@ -9,6 +9,7 @@
  *   PUT  /api/payroll/v2/master-gaji/:userId
  *   GET/POST/PUT/DELETE /api/payroll/v2/components
  */
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Pencil, Plus, Search, Trash2, Upload } from "lucide-react";
@@ -261,7 +262,7 @@ function MasterGajiPanel({ companyQs, bolehUbah }: { companyQs: string; bolehUba
         </div>
       )}
       {isLoading ? (
-        <p className="text-sm text-[var(--lp-ink-soft)]">{t("keuangan.mg.memuat")}</p>
+        <p className="text-sm text-[var(--lp-ink-soft)]"><CincinMuat />{t("keuangan.mg.memuat")}</p>
       ) : isError ? (
         <p role="alert" className="text-sm text-red-700">{(error as Error)?.message}</p>
       ) : terfilter.length === 0 ? (
@@ -396,7 +397,7 @@ function KomponenPanel({ companyQs, companyId, bolehUbah }: { companyQs: string;
         </div>
       )}
       {isLoading ? (
-        <p className="text-sm text-[var(--lp-ink-soft)]">{t("keuangan.mg.memuat")}</p>
+        <p className="text-sm text-[var(--lp-ink-soft)]"><CincinMuat />{t("keuangan.mg.memuat")}</p>
       ) : isError ? (
         <p role="alert" className="text-sm text-red-700">{(error as Error)?.message}</p>
       ) : daftar.length === 0 ? (

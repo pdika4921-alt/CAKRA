@@ -1,3 +1,4 @@
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { useMemo, useState } from "react";
 import { FileSpreadsheet, FileText, ImageOff } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
@@ -272,7 +273,7 @@ export function ReportPreviewDialog({
 
       <div className="lp-rp-body">
         {loading || !doc ? (
-          <p className="lp-rp-loading">{t("laporan.rp.memuat")}</p>
+          <p className="lp-rp-loading"><CincinMuat />{t("laporan.rp.memuat")}</p>
         ) : tab === "pdf" ? (
           <PdfPreview doc={doc} />
         ) : (

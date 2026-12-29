@@ -8,6 +8,7 @@
  * Mengubah jam shift mewajibkan tanggal "BERLAKU MULAI" supaya absensi dan gaji
  * yang sudah berjalan tidak berubah. Riwayat versinya dapat dibuka per shift.
  */
+import { CincinMuat } from "@/components/ui/progress-ring";
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -356,7 +357,7 @@ export default function PanelMasterShift() {
         </div>
       )}
 
-      {isLoading && <p className="text-sm text-[var(--lp-ink-soft)]">{t("shift.msMemuat")}</p>}
+      {isLoading && <p className="text-sm text-[var(--lp-ink-soft)]"><CincinMuat />{t("shift.msMemuat")}</p>}
       {error && (
         <p className="text-sm text-[var(--lp-alert-ink)]" role="alert">
           {error instanceof Error ? error.message : t("shift.msGagalMemuat")}

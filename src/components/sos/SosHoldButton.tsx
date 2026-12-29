@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { getAuthToken } from "@/lib/api";
-import { AlertTriangle, Loader2, Phone } from "lucide-react";
+import { AlertTriangle, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -313,7 +314,7 @@ export function SosHoldButton({ companyId, siteId, className, label = "SOS", com
             immediate ? (
               <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-center">
                 <div className="mx-auto mb-3 flex h-20 w-20 items-center justify-center rounded-full bg-red-600 text-white shadow-lg">
-                  {sending ? <Loader2 className="h-9 w-9 animate-spin" /> : <AlertTriangle className="h-9 w-9" />}
+                  {sending ? <ProgressRing ukuran={36} warna="currentColor" /> : <AlertTriangle className="h-9 w-9" />}
                 </div>
                 <p className="text-base font-bold text-red-800">{sending ? t("monitoring.mengirimSos") : (error ? t("monitoring.sosGagalDikirim") : t("monitoring.sosDarurat"))}</p>
                 <p className="mt-1 text-xs text-red-700">{sending ? t("monitoring.alarmAktifGps") : (error ? t("monitoring.periksaKoneksi") : t("monitoring.menyiapkanSinyal"))}</p>
@@ -359,7 +360,7 @@ export function SosHoldButton({ companyId, siteId, className, label = "SOS", com
                     <circle cx="50" cy="50" r="46" fill="none" stroke="white" strokeWidth="8" strokeDasharray={String(circumference)} strokeDashoffset={String(dashOffset)} />
                   </svg>
                   <span className="relative z-10 flex flex-col items-center font-bold">
-                    {sending ? <Loader2 className="h-8 w-8 animate-spin" /> : <AlertTriangle className="h-8 w-8" />}
+                    {sending ? <ProgressRing ukuran={32} warna="currentColor" /> : <AlertTriangle className="h-8 w-8" />}
                     <span className="mt-1 text-lg">{holding && countdown !== null ? countdown : "SOS"}</span>
                   </span>
                 </button>

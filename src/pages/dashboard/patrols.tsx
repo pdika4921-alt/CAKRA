@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
-import { ArrowLeft, Camera, CheckCircle2, Loader2, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, SwitchCamera, Trash2, Wifi, WifiOff, XCircle } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, MapPin, Plus, Printer, QrCode, RefreshCw, Share2, SwitchCamera, Trash2, Wifi, WifiOff, XCircle } from "lucide-react";
 import "@/patroli-langkah.css";
 import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { saveAndShareFile } from "@/lib/file-export";
@@ -1126,7 +1127,7 @@ export default function PatrolsPage() {
             {checkpoints.map((cp) => (
               <li key={cp.id} className="lp-barcode-card">
                 <div className="lp-barcode-qr">
-                  {qrImages[cp.id] ? <img src={qrImages[cp.id]} alt={`QR ${cp.code}`} /> : <span>{t("patroli.memuat")}</span>}
+                  {qrImages[cp.id] ? <img src={qrImages[cp.id]} alt={`QR ${cp.code}`} /> : <ProgressRing ukuran={28} label={t("patroli.memuat")} />}
                 </div>
                 <div className="lp-barcode-info">
                   <span className="lp-barcode-code">{cp.code}</span>
@@ -1663,7 +1664,7 @@ export default function PatrolsPage() {
                   disabled={photoUploading}
                   aria-label={t("patroli.ambilFotoKe", { n: i + 1 })}
                 >
-                  {uploadSlot === i ? <Loader2 className="lp-pfoto-putar" aria-hidden="true" /> : <Camera aria-hidden="true" />}
+                  {uploadSlot === i ? <ProgressRing ukuran={26} /> : <Camera aria-hidden="true" />}
                   <span>{uploadSlot === i ? t("patroli.mengunggah") : t("patroli.fotoKe", { n: i + 1 })}</span>
                 </button>
               ),

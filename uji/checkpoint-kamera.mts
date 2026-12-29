@@ -83,6 +83,8 @@ const guardTok = sesiUntuk(guardRow.id);
 // Bersihkan sisa uji sebelumnya supaya hasilnya tidak bergantung urutan.
 const bersihkan = () => {
   db.prepare("DELETE FROM patrol_logs WHERE idempotency_key LIKE 'uji-cp-%'").run();
+  // Scan uji yang ditolak juga dicatat (patrol_scan_rejections) — jangan sampai tampil di log web.
+  db.prepare("DELETE FROM patrol_scan_rejections WHERE idempotency_key LIKE 'uji-cp-%'").run();
   db.prepare("DELETE FROM checkpoints WHERE code LIKE 'UJICP%'").run();
   for (const k of [
     "checkpoint.radius_meter",

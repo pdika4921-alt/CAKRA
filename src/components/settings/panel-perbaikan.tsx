@@ -6,6 +6,7 @@
  * mendaftar hal-hal yang perlu ditindaklanjuti di seluruh PT.
  * Server: server/perbaikan.ts.
  */
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Info, RefreshCw, Search, Wrench, XCircle } from "lucide-react";
@@ -129,7 +130,7 @@ export default function PanelPerbaikan() {
           <Button type="submit" size="sm" className="h-10">{t("pengaturan.pb.tombolCari")}</Button>
         </form>
         {kueri.length >= 2 && (
-          cari.isLoading ? <p className="text-xs text-[var(--lp-ink-soft)]">{t("pengaturan.pb.memuat")}</p>
+          cari.isLoading ? <p className="text-xs text-[var(--lp-ink-soft)]"><CincinMuat />{t("pengaturan.pb.memuat")}</p>
           : cari.isError ? <p role="alert" className="text-xs text-red-700">{(cari.error as Error)?.message}</p>
           : (cari.data?.hasil ?? []).length === 0 ? <p className="text-xs text-[var(--lp-ink-soft)]">{t("pengaturan.pb.tidakDitemukan")}</p>
           : (
@@ -207,7 +208,7 @@ export default function PanelPerbaikan() {
             <RefreshCw className="h-3.5 w-3.5" />
           </Button>
         </div>
-        {ringkasan.isLoading ? <p className="text-xs text-[var(--lp-ink-soft)]">{t("pengaturan.pb.memuat")}</p>
+        {ringkasan.isLoading ? <p className="text-xs text-[var(--lp-ink-soft)]"><CincinMuat />{t("pengaturan.pb.memuat")}</p>
         : ringkasan.isError ? <p role="alert" className="text-xs text-red-700">{(ringkasan.error as Error)?.message}</p>
         : (
           <ul className="space-y-2">

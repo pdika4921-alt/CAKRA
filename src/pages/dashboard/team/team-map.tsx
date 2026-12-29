@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CincinMuat, ProgressRing } from "@/components/ui/progress-ring";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import L from "leaflet";
@@ -524,10 +525,11 @@ export default function TeamMapPage() {
                 className="lp-ta-iconbtn"
                 aria-label={t("peta.perbaruiTim")}
               >
-                <RefreshCw
-                  className={teamQuery.isFetching || insightsQuery.isFetching ? "animate-spin" : ""}
-                  aria-hidden="true"
-                />
+                {teamQuery.isFetching || insightsQuery.isFetching ? (
+                  <ProgressRing ukuran={18} warna="currentColor" />
+                ) : (
+                  <RefreshCw aria-hidden="true" />
+                )}
               </button>
             </div>
 
@@ -561,11 +563,10 @@ export default function TeamMapPage() {
             ) : null}
 
             {teamQuery.isLoading ? (
-              <div className="lp-ta-skeletons" aria-label={t("peta.memuatAnggota")}>
-                {[0, 1, 2].map((i) => (
-                  <div key={i} className="lp-ta-skeleton" />
-                ))}
-              </div>
+              <p className="lp-ta-empty lp-muat-baris" role="status">
+                <CincinMuat ukuran={20} />
+                {t("peta.memuatAnggota")}
+              </p>
             ) : teamQuery.isError ? (
               <p className="lp-ta-empty is-error" role="alert">
                 {teamQuery.error instanceof Error ? teamQuery.error.message : t("peta.gagalMemuatTim")}
@@ -862,7 +863,7 @@ function TimelineSheet({
 
         <div className="lp-ta-sheet-body">
           {query.isLoading ? (
-            <p className="lp-ta-empty">{t("peta.memuatRiwayat")}</p>
+            <p className="lp-ta-empty"><CincinMuat />{t("peta.memuatRiwayat")}</p>
           ) : query.isError ? (
             <p className="lp-ta-empty is-error" role="alert">
               {query.error instanceof Error ? query.error.message : t("peta.gagalMemuatRiwayat")}
@@ -1094,7 +1095,7 @@ function HeatmapPanel({ companyId, siteId }: { companyId: number | string | null
           {t("peta.heatmapBelumTersedia")}
         </p>
       ) : query.isLoading ? (
-        <p className="lp-ta-empty">{t("peta.memuatHeatmap")}</p>
+        <p className="lp-ta-empty"><CincinMuat />{t("peta.memuatHeatmap")}</p>
       ) : !data?.checkpoints.length ? (
         <p className="lp-ta-empty">{t("peta.belumAdaCheckpoint")}</p>
       ) : (

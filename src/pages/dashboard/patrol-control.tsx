@@ -1,3 +1,4 @@
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -427,7 +428,7 @@ export default function PatrolControlPage() {
           </button>
         </div>
         {roundsQuery.isLoading ? (
-          <p className="lp-pc-hint">{t("patroli.memuatRonde")}</p>
+          <p className="lp-pc-hint"><CincinMuat />{t("patroli.memuatRonde")}</p>
         ) : rounds.length === 0 ? (
           <p className="lp-pc-hint">
             {t("patroli.belumAdaRonde")}

@@ -229,7 +229,7 @@ cek("angka kartu statistik dan isi sheet satu sumber",
   /personelQuery\.data\?\.ringkas/.test(peta) && !/\/api\/attendance\?/.test(peta));
 
 console.log("--- Modul 7: menu & rute terpasang ---");
-const beranda = readFileSync(join("src", "pages", "dashboard", "android-beranda.tsx"), "utf8");
+const beranda = readFileSync(join("src", "lib", "menu-beranda.ts"), "utf8");
 cek("menu Personel Terdaftar ada di Beranda",
   /to: "\/dashboard\/personel",\s*label: t\("menu\.personel"\)/.test(beranda) &&
     /"menu\.personel": "Personel Terdaftar"/.test(kamusId));

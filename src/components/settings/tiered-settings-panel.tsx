@@ -6,6 +6,7 @@
  * beserta tombol "Kembalikan ke default". Tidak ada nilai yang ditulis di kode
  * aplikasi; semuanya dibaca dari katalog server.
  */
+import { CincinMuat } from "@/components/ui/progress-ring";
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Globe2, MapPin, RotateCcw, Save } from "lucide-react";
@@ -354,7 +355,7 @@ export default function TieredSettingsPanel(props: { onlyGroups?: string[]; excl
       )}
 
       {/* 3. Daftar pengaturan */}
-      {isLoading && <p className="text-sm text-[var(--lp-ink-soft)]">{t("pengaturan.tierMemuat")}</p>}
+      {isLoading && <p className="text-sm text-[var(--lp-ink-soft)]"><CincinMuat />{t("pengaturan.tierMemuat")}</p>}
       {error && (
         <p className="text-sm text-red-600">
           {error instanceof Error ? error.message : t("pengaturan.tierGagalMuat")}

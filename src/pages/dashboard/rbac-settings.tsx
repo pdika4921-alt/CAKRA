@@ -1,7 +1,8 @@
 import { FITUR_KASBON } from "@/lib/fitur";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import React, { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Save, ShieldCheck } from "lucide-react";
+import { Save, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
@@ -138,7 +139,7 @@ export default function RbacSettingsPanel() {
   if (query.isLoading) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-[var(--lp-line)] bg-[var(--lp-surface)] px-4 py-6 text-sm text-[var(--lp-ink-soft)]">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        <ProgressRing ukuran={16} warna="currentColor" />
         {t("pengaturan.rbacMemuat")}
       </div>
     );
@@ -243,7 +244,7 @@ export default function RbacSettingsPanel() {
               </div>
               <Button size="sm" onClick={() => void save()} disabled={saving}>
                 {saving ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <ProgressRing ukuran={16} warna="currentColor" />
                 ) : (
                   <Save className="h-4 w-4" aria-hidden="true" />
                 )}

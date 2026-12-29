@@ -1,3 +1,4 @@
+import { CincinMuat } from "@/components/ui/progress-ring";
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -365,7 +366,7 @@ export default function IncidentsPage() {
       panelClassName="lp-incident-detail-dialog border-slate-200 bg-white text-slate-900"
     >
       {!incidentDetail && detailLoading ? (
-        <p className="py-6 text-center text-sm text-slate-500">{t("insiden.memuatKronologi")}</p>
+        <p className="py-6 text-center text-sm text-slate-500"><CincinMuat />{t("insiden.memuatKronologi")}</p>
       ) : incidentDetail ? (
         <div className="space-y-4 text-sm">
           {detailFromList ? (

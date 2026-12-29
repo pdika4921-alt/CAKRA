@@ -392,3 +392,7 @@ html body #konten-dashboard.lp-halaman-masuk[data-arah] > .lp-halaman-muat {
   }
   .lp-live-dot::after { animation: none; }
 }
+
+/* Progress ring sebaris dengan teks "Memuat…" */
+.lp-ring.lp-ring-sebaris { vertical-align: -3px; margin-right: 8px; }
+.lp-muat-baris { display: flex; align-items: center; gap: 0; }

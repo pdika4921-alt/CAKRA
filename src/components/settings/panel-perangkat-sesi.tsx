@@ -9,6 +9,7 @@
  * menyembunyikan tombol yang tidak relevan.
  */
 import React, { useMemo, useState } from "react";
+import { CincinMuat, ProgressRing } from "@/components/ui/progress-ring";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BellOff,
@@ -164,7 +165,7 @@ export default function PanelPerangkatSesi() {
           </Select>
         </label>
         <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-          <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} aria-hidden="true" />
+          {isFetching ? <ProgressRing ukuran={16} warna="currentColor" /> : <RefreshCw className="h-4 w-4" aria-hidden="true" />}
           <span>{t("akun.sesiSegarkan")}</span>
         </Button>
         {bolehKelola && filterPengguna !== "0" && (
@@ -194,7 +195,7 @@ export default function PanelPerangkatSesi() {
       )}
 
       {isLoading && (
-        <p className="text-sm text-[var(--lp-ink-soft)]">{t("akun.sesiMemuat")}</p>
+        <p className="text-sm text-[var(--lp-ink-soft)]"><CincinMuat />{t("akun.sesiMemuat")}</p>
       )}
 
       {error && (

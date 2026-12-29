@@ -9,8 +9,9 @@
  *   tahu kenapa petugas "sudah patroli" tetapi tidak tercatat.
  */
 import { useMemo, useState } from "react";
+import { ProgressRing } from "@/components/ui/progress-ring";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ImageOff, Loader2, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, ImageOff, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { StatusText } from "@/components/ui/status-text";
@@ -147,7 +148,7 @@ export function LogAktivitasPatroli() {
             <CardDescription>{t("patroli.log.sub")}</CardDescription>
           </div>
           <button type="button" className="lp-logp-segar" onClick={() => void refetch()} disabled={isFetching}>
-            {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            {isFetching ? <ProgressRing ukuran={16} warna="currentColor" /> : <RefreshCw className="h-4 w-4" />}
             <span>{t("patroli.log.muatUlang")}</span>
           </button>
         </div>
@@ -212,7 +213,7 @@ export function LogAktivitasPatroli() {
           <p className="lp-logp-kosong">{error instanceof Error ? error.message : String(error)}</p>
         ) : isLoading ? (
           <p className="lp-logp-kosong">
-            <Loader2 className="h-4 w-4 animate-spin" /> {t("patroli.log.memuat")}
+            <ProgressRing ukuran={28} label={t("patroli.log.memuat")} /> {t("patroli.log.memuat")}
           </p>
         ) : !baris.length ? (
           <p className="lp-logp-kosong">{t("patroli.log.kosong")}</p>

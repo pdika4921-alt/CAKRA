@@ -7,6 +7,7 @@
  * dashboard/APK. Pesan disiarkan lewat WebSocket sehingga layar Bantuan
  * pengguna langsung menampilkan balasan.
  */
+import { CincinMuat } from "@/components/ui/progress-ring";
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CheckCheck, Headset, Send, User } from "lucide-react";
@@ -165,7 +166,7 @@ export default function KotakMasukCs() {
         </div>
 
         {daftar.isLoading ? (
-          <p className="lp-bantuan-kosong">{t("bantuan.inboxMemuat")}</p>
+          <p className="lp-bantuan-kosong"><CincinMuat />{t("bantuan.inboxMemuat")}</p>
         ) : null}
         {daftar.error ? (
           <p className="lp-bantuan-galat" role="alert">
@@ -214,7 +215,7 @@ export default function KotakMasukCs() {
             <p>{t("bantuan.inboxPilih")}</p>
           </div>
         ) : detail.isLoading ? (
-          <p className="lp-bantuan-kosong">{t("bantuan.inboxMemuatPercakapan")}</p>
+          <p className="lp-bantuan-kosong"><CincinMuat />{t("bantuan.inboxMemuatPercakapan")}</p>
         ) : detail.error ? (
           <p className="lp-bantuan-galat" role="alert">
             {detail.error instanceof Error ? detail.error.message : t("bantuan.inboxPercakapanGagal")}

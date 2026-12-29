@@ -1,3 +1,4 @@
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { FITUR_KASBON } from "@/lib/fitur";
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -534,7 +535,7 @@ export default function ApprovalPage() {
           </div>
 
           {sosQuery.isLoading ? (
-            <p className={metaClass}>{t("admin.memuat")}</p>
+            <p className={metaClass}><CincinMuat />{t("admin.memuat")}</p>
           ) : sosDisplay.length === 0 ? (
             <p className={metaClass}>{t("admin.tidakAdaSos")}</p>
           ) : (
@@ -628,7 +629,7 @@ export default function ApprovalPage() {
           {sectionTitle(t("admin.katKasbon"), pendingKasbon.length)}
           <div className="space-y-2">
             {kasbonQuery.isLoading ? (
-              <p className={metaClass}>{t("admin.memuat")}</p>
+              <p className={metaClass}><CincinMuat />{t("admin.memuat")}</p>
             ) : pendingKasbon.length === 0 ? (
               <p className={metaClass}>{t("admin.tidakAdaKasbon")}</p>
             ) : (
@@ -689,7 +690,7 @@ export default function ApprovalPage() {
           {sectionTitle(t("admin.katCuti"), pendingLeaves.length)}
           <div className="space-y-2">
             {attendanceQuery.isLoading ? (
-              <p className={metaClass}>{t("admin.memuat")}</p>
+              <p className={metaClass}><CincinMuat />{t("admin.memuat")}</p>
             ) : pendingLeaves.length === 0 ? (
               <p className={metaClass}>{t("admin.tidakAdaCuti")}</p>
             ) : (
@@ -722,7 +723,7 @@ export default function ApprovalPage() {
           {sectionTitle(t("admin.katTukarShift"), pendingSwaps.length)}
           <div className="space-y-2">
             {shiftsQuery.isLoading ? (
-              <p className={metaClass}>{t("admin.memuat")}</p>
+              <p className={metaClass}><CincinMuat />{t("admin.memuat")}</p>
             ) : pendingSwaps.length === 0 ? (
               <p className={metaClass}>{t("admin.tidakAdaTukar")}</p>
             ) : (
@@ -750,7 +751,7 @@ export default function ApprovalPage() {
           {sectionTitle(t("admin.katInsiden"), openIncidents.length)}
           <div className="space-y-2">
             {incidentsQuery.isLoading ? (
-              <p className={metaClass}>{t("admin.memuat")}</p>
+              <p className={metaClass}><CincinMuat />{t("admin.memuat")}</p>
             ) : openIncidents.length === 0 ? (
               <p className={metaClass}>{t("admin.tidakAdaInsiden")}</p>
             ) : (

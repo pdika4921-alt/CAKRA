@@ -13,6 +13,7 @@
  * penyembunyian nomor telepon untuk yang tidak berizin users.manage. Halaman
  * ini hanya menampilkan apa yang dikirim server.
  */
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -273,7 +274,7 @@ export default function PersonelTerdaftarPage() {
 
         <div className="lp-personel-daftar">
           {isLoading ? (
-            <p className="lp-personel-kosong">{t("peta.memuatDaftarPersonel")}</p>
+            <p className="lp-personel-kosong"><CincinMuat />{t("peta.memuatDaftarPersonel")}</p>
           ) : terlihat.length === 0 ? (
             <p className="lp-personel-kosong">
               {t("peta.kosongPersonel")}

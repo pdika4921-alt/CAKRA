@@ -1,3 +1,4 @@
+import { CincinMuat } from "@/components/ui/progress-ring";
 import { useRef, useState, type ChangeEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BadgeCheck, Building2, CreditCard, Receipt, Settings2, Upload, Users } from "lucide-react";
@@ -156,7 +157,7 @@ function CompanySubscription() {
     }
   };
 
-  if (query.isLoading) return <p className="lp-sub-muted">{t("keuangan.sub.memuatStatus")}</p>;
+  if (query.isLoading) return <p className="lp-sub-muted"><CincinMuat />{t("keuangan.sub.memuatStatus")}</p>;
   if (query.isError || !query.data) {
     return <p className="lp-sub-alert is-error">{t("keuangan.sub.gagalMuatStatus")}</p>;
   }
@@ -340,7 +341,7 @@ function AdminSubscriptions() {
     onError: fail,
   });
 
-  if (query.isLoading) return <p className="lp-sub-muted">{t("keuangan.sub.memuatData")}</p>;
+  if (query.isLoading) return <p className="lp-sub-muted"><CincinMuat />{t("keuangan.sub.memuatData")}</p>;
   if (query.isError || !query.data) return <p className="lp-sub-alert is-error">{t("keuangan.sub.gagalMuatData")}</p>;
   const { companies, pending, recent, settings } = query.data;
   const form = draft ?? settings;

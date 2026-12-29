@@ -4423,7 +4423,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
                 ?.company_id,
             ) === Number(cp.company_id)));
       if (!cp || !bolehScan) {
-        catatTolakPatroli(req, ptAkun, null, null, item, "checkpoint_tidak_ditemukan");
+        catatTolakPatroli(req, ptAkun, cp ? Number(cp.site_id) : null, cp ? Number(cp.id) : null, item, "checkpoint_tidak_ditemukan");
         results.push({
           idempotencyKey: String(item.idempotencyKey),
           status: "checkpoint_tidak_ditemukan",

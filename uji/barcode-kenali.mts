@@ -90,6 +90,7 @@ try {
   db.prepare(`DELETE FROM sessions WHERE device_fingerprint = ?`).run(FP);
   if (idCp) {
     db.prepare(`DELETE FROM patrol_logs WHERE checkpoint_id = ?`).run(idCp);
+    db.prepare(`DELETE FROM patrol_scan_rejections WHERE checkpoint_id = ?`).run(idCp);
     db.prepare(`DELETE FROM checkpoints WHERE id = ?`).run(idCp);
   }
   if (idSiteUji) db.prepare(`DELETE FROM sites WHERE id = ?`).run(idSiteUji);

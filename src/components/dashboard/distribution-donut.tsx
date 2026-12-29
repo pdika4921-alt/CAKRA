@@ -9,7 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ProgressRing } from "@/components/ui/progress-ring";
 
 /*
  * DistributionDonut — donut datar tanpa gradient, bayangan 3D, atau glow.
@@ -89,8 +89,9 @@ function DonutTooltip({ active, payload, total }: DonutTooltipProps) {
 function DonutSkeleton() {
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[280px]">
-      <Skeleton className="absolute inset-0 rounded-full" />
-      <Skeleton className="absolute inset-[26%] rounded-full" />
+      <div className="absolute inset-0 grid place-items-center">
+        <ProgressRing ukuran={56} />
+      </div>
     </div>
   );
 }

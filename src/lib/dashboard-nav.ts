@@ -13,6 +13,13 @@ import {
   Wallet,
   HandCoins,
   CreditCard,
+  FileText,
+  BarChart3,
+  Users,
+  Contact,
+  Footprints,
+  ScanLine,
+  User,
   type LucideIcon,
 } from "lucide-react";
 import { t, type KunciTeks } from "./bahasa";
@@ -44,16 +51,17 @@ export interface DashboardNavItem {
 }
 
 /**
- * Daftar menu dashboard dipakai sidebar web, drawer seluler, dan grid APK.
- * Visibilitas utama mengikuti checklist izin dari Super Admin; daftar `roles`
- * hanya menjadi cadangan ketika izin belum tersedia.
+ * Daftar menu sidebar/drawer WEB. Isi, urutan, dan NAMA mengikuti APK
+ * (tab Peta/Beranda/Profil + kartu menu Beranda di android-beranda.tsx),
+ * supaya Super Admin menemukan fungsi yang sama dengan nama yang sama di
+ * web dan APK. Visibilitas mengikuti checklist izin; `roles` hanya cadangan
+ * bila izin belum termuat.
  */
-export const NAV_ITEMS: DashboardNavItem[] = [
+type NavSumber = Omit<DashboardNavItem, "label" | "mobileLabel" | "androidLabel"> & { kunci: KunciTeks };
+const NAV_SUMBER: NavSumber[] = [
   {
     to: "/dashboard",
-    label: "Dashboard",
-    mobileLabel: "Dashboard",
-    androidLabel: "Dashboard",
+    kunci: "tab.beranda",
     icon: LayoutDashboard,
     exact: true,
     permissions: ["dashboard.view"],
@@ -61,146 +69,149 @@ export const NAV_ITEMS: DashboardNavItem[] = [
   },
   {
     to: "/dashboard/monitoring",
-    label: "Peta & SOS",
-    mobileLabel: "Peta & SOS",
-    androidLabel: "Peta & SOS",
+    kunci: "tab.peta",
     icon: MapIcon,
     permissions: ["monitoring.view"],
     roles: ALL_ROLES,
   },
   {
     to: "/dashboard/attendance",
-    label: "Absensi",
-    mobileLabel: "Absensi",
-    androidLabel: "Absensi",
+    kunci: "umum.nav.absensi",
     icon: ClipboardCheck,
     permissions: ["attendance.self", "attendance.view_all", "attendance.approve"],
     roles: ALL_ROLES,
   },
   {
     to: "/dashboard/patrols",
-    label: "Patroli",
-    mobileLabel: "Patroli",
-    androidLabel: "Patroli",
+    kunci: "umum.nav.patroli",
     icon: QrCode,
     permissions: ["patrols.self", "patrols.view_all", "patrols.manage"],
     roles: ALL_ROLES,
   },
   {
     to: "/dashboard/approval",
-    label: "Approval",
-    mobileLabel: "Approval",
-    androidLabel: "Approval",
+    kunci: "menu.approval",
     icon: UserCheck,
     permissions: ["approval.view"],
     roles: ["super_admin", "owner", "company_admin", "supervisor"],
   },
   {
-    to: "/dashboard/incidents",
-    label: "Insiden",
-    mobileLabel: "Insiden",
-    androidLabel: "Insiden",
-    icon: ShieldAlert,
-    permissions: ["incidents.report", "incidents.view_all", "incidents.manage"],
-    roles: ALL_ROLES,
-  },
-  {
     to: "/dashboard/chat",
-    label: "Chat",
-    mobileLabel: "Chat",
-    androidLabel: "Chat",
+    kunci: "menu.chat",
     icon: MessageSquare,
     permissions: ["chat.use"],
     roles: ALL_ROLES,
   },
   {
-    // Modul 7: bantuan dijawab asisten AI lebih dulu, lalu diteruskan ke CS.
-    to: "/dashboard/cs",
-    label: "Bantuan / CS",
-    mobileLabel: "Bantuan",
-    androidLabel: "Bantuan",
-    icon: Headset,
-    permissions: ["cs.use", "cs.manage", "cs.view_all"],
+    to: "/dashboard/incidents",
+    kunci: "menu.insiden",
+    icon: ShieldAlert,
+    permissions: ["incidents.report", "incidents.view_all", "incidents.manage"],
     roles: ALL_ROLES,
   },
   {
     to: "/dashboard/shifts",
-    label: "Jadwal shift",
-    mobileLabel: "Jadwal shift",
-    androidLabel: "Jadwal shift",
+    kunci: "menu.shift",
     icon: CalendarClock,
     permissions: ["shifts.view", "shifts.manage", "shifts.swap", "shifts.approve"],
     roles: ["super_admin", "owner", "company_admin", "supervisor", "client", "pemantau"],
   },
   {
     to: "/dashboard/payroll",
-    label: "Payroll",
-    mobileLabel: "Payroll",
-    androidLabel: "Payroll",
+    kunci: "menu.payroll",
     icon: Wallet,
     permissions: ["payroll.self", "payroll.view_all", "payroll.manage"],
     roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
   },
   {
     to: "/dashboard/kasbon",
-    label: "Kasbon",
-    mobileLabel: "Kasbon",
-    androidLabel: "Kasbon",
+    kunci: "menu.kasbon",
     icon: HandCoins,
     permissions: ["kasbon.self", "kasbon.view_all", "kasbon.approve", "kasbon.approve_final"],
     roles: ["super_admin", "owner", "company_admin", "supervisor", "guard"],
   },
   {
+    to: "/dashboard/reports",
+    kunci: "menu.laporan",
+    icon: FileText,
+    permissions: ["reports.view"],
+    roles: ALL_ROLES,
+  },
+  {
+    to: "/dashboard/summary",
+    kunci: "menu.statistik",
+    icon: BarChart3,
+    permissions: ["dashboard.view"],
+    roles: ALL_ROLES,
+  },
+  {
+    to: "/dashboard/team",
+    kunci: "menu.tim",
+    icon: Users,
+    permissions: ["monitoring.view"],
+    roles: ALL_ROLES,
+  },
+  {
+    to: "/dashboard/personel",
+    kunci: "menu.personel",
+    icon: Contact,
+    permissions: ["monitoring.view"],
+    roles: ALL_ROLES,
+  },
+  {
+    to: "/dashboard/patrol-control",
+    kunci: "menu.kendali",
+    icon: Footprints,
+    permissions: ["monitoring.view", "patrols.manage"],
+    roles: ["super_admin", "owner", "company_admin", "supervisor", "pemantau"],
+  },
+  {
+    to: "/dashboard/patrols?barcode=1",
+    kunci: "menu.barcode",
+    icon: ScanLine,
+    permissions: ["patrols.manage"],
+    roles: ["super_admin", "owner", "company_admin"],
+  },
+  {
     to: "/dashboard/settings",
-    label: "Pengaturan",
-    mobileLabel: "Pengaturan",
-    androidLabel: "Pengaturan",
+    kunci: "menu.pengaturan",
     icon: Settings,
     permissions: ["users.manage", "settings.view", "settings.manage", "rbac.manage"],
     roles: ["super_admin", "owner", "company_admin", "supervisor"],
   },
   {
+    to: "/dashboard/cs",
+    kunci: "umum.nav.bantuan",
+    icon: Headset,
+    exact: true,
+    permissions: ["cs.use", "cs.manage", "cs.view_all"],
+    roles: ALL_ROLES,
+  },
+  {
+    to: "/dashboard/profile",
+    kunci: "tab.profil",
+    icon: User,
+    permissions: [],
+    roles: ALL_ROLES,
+  },
+  {
     // Tanpa izin RBAC: hanya berdasarkan peran (Super Admin & penanggung jawab tagihan).
     to: "/dashboard/subscription",
-    label: "Langganan",
-    mobileLabel: "Langganan",
-    androidLabel: "Langganan",
+    kunci: "umum.nav.langganan",
     icon: CreditCard,
     permissions: [],
     roles: ["super_admin", "owner", "company_admin"],
   },
 ];
 
-/**
- * Label menu mengikuti bahasa aktif. Teks Indonesia di atas tetap sumber
- * kebenaran; tiap label diganti getter yang menerjemahkan saat dirender.
- */
-const KUNCI_NAV: Record<string, KunciTeks> = {
-  "Dashboard": "umum.nav.dashboard",
-  "Peta & SOS": "umum.nav.petaSos",
-  "Absensi": "umum.nav.absensi",
-  "Patroli": "umum.nav.patroli",
-  "Approval": "umum.nav.approval",
-  "Insiden": "umum.nav.insiden",
-  "Chat": "umum.nav.chat",
-  "Bantuan / CS": "umum.nav.bantuanCs",
-  "Bantuan": "umum.nav.bantuan",
-  "Jadwal shift": "umum.nav.jadwalShift",
-  "Payroll": "umum.nav.payroll",
-  "Kasbon": "umum.nav.kasbon",
-  "Pengaturan": "umum.nav.pengaturan",
-  "Langganan": "umum.nav.langganan",
-};
-for (const item of NAV_ITEMS) {
+/** Label mengikuti bahasa aktif (getter: diterjemahkan saat dirender). */
+export const NAV_ITEMS: DashboardNavItem[] = NAV_SUMBER.map(({ kunci, ...item }) => {
+  const hasil = { ...item } as DashboardNavItem;
   for (const field of ["label", "mobileLabel", "androidLabel"] as const) {
-    const asli = item[field];
-    Object.defineProperty(item, field, {
-      enumerable: true,
-      configurable: true,
-      get: () => (KUNCI_NAV[asli] ? t(KUNCI_NAV[asli]) : asli),
-    });
+    Object.defineProperty(hasil, field, { enumerable: true, configurable: true, get: () => t(kunci) });
   }
-}
+  return hasil;
+});
 
 /**
  * Menu yang DISEMBUNYIKAN dari akun petugas/karyawan (guard), walau izinnya
@@ -234,4 +245,22 @@ export function canSeeNavItem(
     return item.permissions.some((permission) => permissions[permission] === true);
   }
   return item.roles.includes(role);
+}
+
+/**
+ * Menu aktif untuk lokasi sekarang. Menu ber-query (mis. Buat Barcode =
+ * /dashboard/patrols?barcode=1) hanya aktif bila query-nya cocok, dan menu
+ * tanpa query tidak ikut aktif saat query menu lain sedang dibuka.
+ */
+export function navAktif(item: { to: string; exact?: boolean }, pathname: string, search: string): boolean {
+  const [jalur, kueri] = item.to.split("?");
+  const cocokJalur = item.exact ? pathname === jalur : pathname === jalur || pathname.startsWith(`${jalur}/`);
+  if (!cocokJalur) return false;
+  const sekarang = new URLSearchParams(search);
+  if (kueri) {
+    return [...new URLSearchParams(kueri)].every(([k, v]) => sekarang.get(k) === v);
+  }
+  return !NAV_ITEMS.some(
+    (lain) => lain !== item && lain.to.startsWith(`${jalur}?`) && navAktif(lain, pathname, search),
+  );
 }
