@@ -37,9 +37,11 @@ interface PlanInfo {
 }
 
 interface RoundsResponse {
-  site: { id: number; name: string };
+  /** null = gabungan semua site (saringan "Semua site"). */
+  site: { id: number; name: string } | null;
+  siteCount?: number;
   day: string;
-  rounds: PatrolRound[];
+  rounds: Array<PatrolRound & { siteName?: string }>;
   history: Array<{ day: string; total: number; done: number; late: number; pct: number | null }>;
 }
 
@@ -91,13 +93,17 @@ export default function PatrolControlPage() {
   const navigate = useNavigate();
   const { t } = useBahasa();
   const qc = useQueryClient();
-  const { selectedSiteId, can } = useAuth();
-  // Super Admin memilih PT; pilihan site sudah berupa tombol per site di bawah.
-  const saring = useSaringPtSite({ tanpaSite: true });
+  const { can } = useAuth();
+  /*
+    Saringan sama dengan halaman lain: PT (termasuk "Semua PT" untuk Super
+    Admin/Pemantau) dan site (termasuk "Semua site"). Atur pola & perintah
+    patroli butuh SATU site, jadi tombolnya meminta memilih site dulu.
+  */
+  const saring = useSaringPtSite({ siteUntukSemua: true, awalSemuaPt: true });
   const { lastEvent } = useWs();
   const canManage = can("patrols.manage");
   const today = jakartaDateIso();
-  const [siteId, setSiteId] = useState<number | null>(selectedSiteId ?? null);
+  const siteId = saring.site;
   const [day, setDay] = useState(today);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [draft, setDraft] = useState<PlanInfo | null>(null);
@@ -105,26 +111,23 @@ export default function PatrolControlPage() {
   const [commandNote, setCommandNote] = useState("");
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
+  const ptQuery = saring.bolehPt && saring.ptParam ? `companyId=${saring.ptParam}` : "";
   const plansQuery = useQuery({
     queryKey: ["patrol-plans", saring.ptParam],
-    queryFn: () =>
-      apiFetch<{ plans: PlanInfo[] }>(
-        `/api/patrol-plans${saring.bolehPt && saring.ptParam ? `?companyId=${saring.ptParam}` : ""}`,
-      ),
+    queryFn: () => apiFetch<{ plans: PlanInfo[] }>(`/api/patrol-plans${ptQuery ? `?${ptQuery}` : ""}`),
   });
   const plans = plansQuery.data?.plans ?? [];
-  useEffect(() => {
-    if (!siteId && plans.length) setSiteId(plans[0].siteId);
-  }, [plans, siteId]);
   const plan = plans.find((p) => p.siteId === siteId) ?? null;
   useEffect(() => {
     setDraft(plan);
   }, [plan?.siteId, plan?.updatedAt, plansQuery.dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const roundsQuery = useQuery({
-    queryKey: ["patrol-rounds", siteId, day],
-    queryFn: () => apiFetch<RoundsResponse>(`/api/patrol-rounds?siteId=${siteId}&date=${day}`),
-    enabled: Boolean(siteId),
+    queryKey: ["patrol-rounds", saring.ptParam, siteId, day],
+    queryFn: () =>
+      apiFetch<RoundsResponse>(
+        `/api/patrol-rounds?siteId=${siteId ?? "semua"}&date=${day}${ptQuery ? `&${ptQuery}` : ""}`,
+      ),
     refetchInterval: 30_000,
   });
 
@@ -206,22 +209,14 @@ export default function PatrolControlPage() {
         </div>
       )}
 
-      <SaringPtSite saring={saring} label={t("umum.saringPtSite")} onUbah={() => setSiteId(null)} />
-
-      <nav className="lp-pc-sites" aria-label={t("patroli.pilihSite")}>
-        {plans.map((p) => (
-          <button
-            key={p.siteId}
-            type="button"
-            className={p.siteId === siteId ? "is-active" : ""}
-            aria-pressed={p.siteId === siteId}
-            onClick={() => setSiteId(p.siteId)}
-          >
-            {p.siteName}
-            {!p.isActive ? <small>{t("patroli.nonaktif")}</small> : null}
-          </button>
-        ))}
-      </nav>
+      <SaringPtSite
+        saring={saring}
+        label={t("umum.saringPtSite")}
+        onUbah={() => {
+          setSettingsOpen(false);
+          setMessage(null);
+        }}
+      />
 
       {loadError ? (
         <p className="lp-pc-message is-error" role="alert">
@@ -273,7 +268,9 @@ export default function PatrolControlPage() {
                     jam: plan.intervalMinutes / 60,
                     menit: plan.windowMinutes,
                   })
-                : t("patroli.memuatPola")}
+                : !siteId
+                  ? t("patroli.semuaSiteRingkas", { n: roundsQuery.data?.siteCount ?? plans.length })
+                  : t("patroli.memuatPola")}
             </span>
           </div>
           <ShieldCheck aria-hidden="true" />
@@ -291,11 +288,22 @@ export default function PatrolControlPage() {
           </p>
         ) : null}
         <div className="lp-pc-hero-actions">
-          <button type="button" className="lp-pc-command" onClick={() => setCommandOpen(true)} disabled={!siteId}>
+          <button
+            type="button"
+            className="lp-pc-command"
+            onClick={() => (siteId ? setCommandOpen(true) : setMessage({ tone: "error", text: t("patroli.pilihSiteDulu") }))}
+          >
             <Megaphone aria-hidden="true" /> {t("patroli.perintahSekarang")}
           </button>
           {canManage ? (
-            <button type="button" className="lp-pc-settings" onClick={() => setSettingsOpen((v) => !v)} aria-expanded={settingsOpen}>
+            <button
+              type="button"
+              className="lp-pc-settings"
+              onClick={() =>
+                siteId ? setSettingsOpen((v) => !v) : setMessage({ tone: "error", text: t("patroli.pilihSiteDulu") })
+              }
+              aria-expanded={settingsOpen}
+            >
               <Settings2 aria-hidden="true" /> {t("patroli.aturPola")}
             </button>
           ) : null}
@@ -442,6 +450,7 @@ export default function PatrolControlPage() {
                   <small>{t("patroli.sampai", { jam: hhmm(r.windowEnd) })}</small>
                 </div>
                 <div className="lp-pc-round-body">
+                  {!siteId && r.siteName ? <small className="lp-pc-round-site">{r.siteName}</small> : null}
                   <div className="lp-pc-round-head">
                     <strong>{roundTitle(r)}</strong>
                     <em>{labelStatusRonde(r.status)}</em>

@@ -290,6 +290,8 @@ export const patroliId = {
   "patroli.log.bukaFoto": "Buka foto {n}",
   "patroli.log.fotoKe": "Foto {i} dari {n}",
   "patroli.log.alasanJeda": "Checkpoint baru saja discan (jeda scan ulang)",
+  "patroli.semuaSiteRingkas": "Gabungan {n} site",
+  "patroli.pilihSiteDulu": "Pilih satu site dulu di saringan Site untuk mengatur pola atau memberi perintah patroli.",
 } as const;
 
 export const patroliEn: Record<keyof typeof patroliId, string> = {
@@ -579,4 +581,6 @@ export const patroliEn: Record<keyof typeof patroliId, string> = {
   "patroli.log.bukaFoto": "Open photo {n}",
   "patroli.log.fotoKe": "Photo {i} of {n}",
   "patroli.log.alasanJeda": "Checkpoint scanned too recently (rescan interval)",
+  "patroli.semuaSiteRingkas": "Combined {n} sites",
+  "patroli.pilihSiteDulu": "Choose one site in the Site filter first to set the pattern or send a patrol command.",
 };

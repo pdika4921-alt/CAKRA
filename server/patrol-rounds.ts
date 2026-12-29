@@ -812,13 +812,11 @@ export function registerPatrolRounds(deps: PatrolRoundDeps) {
   );
 
   // ---------------- API: ronde ----------------
-  app.get("/api/patrol-rounds", requireAuth, (req: AuthenticatedRequest, res) => {
-    if (!canControl(req.user)) return res.status(403).json({ error: "Hanya Danru, Owner, atau Admin." });
-    const site = siteInScope(req, Number(req.query.siteId));
-    if (!site) return res.status(404).json({ error: "Site tidak ditemukan." });
+  /** Ronde satu site pada satu hari lokal site + kepatuhan 7 hari terakhir. */
+  function rondeSite(site: { id: number; name: string; timezone: string }, tanggal: unknown) {
     const offsetH = tzOffsetHours(site.timezone);
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || ""))
-      ? String(req.query.date)
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || ""))
+      ? String(tanggal)
       : localDayIso(Date.now(), offsetH);
     const dayStart = toSqlUtc(localToUtcMs(day, "00:00", offsetH));
     const dayEnd = toSqlUtc(localToUtcMs(day, "00:00", offsetH) + 24 * 60 * MIN);
@@ -844,8 +842,45 @@ export function registerPatrolRounds(deps: PatrolRoundDeps) {
       const late = rows.filter((r) => r.status === "late").reduce((s, r) => s + r.c, 0);
       return { day: d, total, done, late, pct: total ? Math.round(((done + late * 0.5) / total) * 100) : null };
     });
+    return { day, rounds: rounds.map((r) => ({ ...serialize(r), siteId: site.id, siteName: site.name })), history: days };
+  }
 
-    res.json({ site: { id: site.id, name: site.name, timezone: site.timezone }, day, rounds: rounds.map(serialize), history: days });
+  // ---------------- API: ronde ----------------
+  app.get("/api/patrol-rounds", requireAuth, (req: AuthenticatedRequest, res) => {
+    if (!canControl(req.user)) return res.status(403).json({ error: "Hanya Danru, Owner, atau Admin." });
+    /*
+      Tanpa siteId (atau siteId=semua): gabungan SEMUA site aktif di PT
+      terpilih — atau semua PT (companyId=semua) untuk Super Admin/Pemantau —
+      sama seperti saringan "Semua site / Semua PT" di halaman lain.
+    */
+    const semuaSite = !req.query.siteId || req.query.siteId === "semua";
+    if (semuaSite) {
+      const companyId = cakupanBaca(req);
+      const sites = db
+        .prepare(
+          `SELECT s.id, s.name, s.timezone, c.name AS company_name FROM sites s LEFT JOIN companies c ON c.id = s.company_id
+            WHERE s.company_id = COALESCE(?, s.company_id) AND s.is_active = 1 ORDER BY c.name, s.name`,
+        )
+        .all(companyId) as Array<{ id: number; name: string; timezone: string; company_name: string | null }>;
+      const hasil = sites.map((s) =>
+        rondeSite({ ...s, name: companyId === null && s.company_name ? `${s.name} · ${s.company_name}` : s.name }, req.query.date),
+      );
+      const day = hasil[0]?.day ?? localDayIso(Date.now(), 7);
+      const rounds = hasil
+        .flatMap((h) => h.rounds)
+        .sort((x, y) => Date.parse(String(x.plannedStart)) - Date.parse(String(y.plannedStart)));
+      const history = Array.from({ length: 7 }, (_, i) => addDays(day, i - 6)).map((d, i) => {
+        const total = hasil.reduce((n, h) => n + (h.history[i]?.total ?? 0), 0);
+        const done = hasil.reduce((n, h) => n + (h.history[i]?.done ?? 0), 0);
+        const late = hasil.reduce((n, h) => n + (h.history[i]?.late ?? 0), 0);
+        return { day: d, total, done, late, pct: total ? Math.round(((done + late * 0.5) / total) * 100) : null };
+      });
+      return res.json({ site: null, siteCount: sites.length, day, rounds, history });
+    }
+    const site = siteInScope(req, Number(req.query.siteId));
+    if (!site) return res.status(404).json({ error: "Site tidak ditemukan." });
+    const hasil = rondeSite(site, req.query.date);
+    res.json({ site: { id: site.id, name: site.name, timezone: site.timezone }, ...hasil });
   });
 
   /** Ronde milik petugas yang sedang login (untuk alarm & notifikasi HP). */

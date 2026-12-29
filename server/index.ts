@@ -199,7 +199,8 @@ const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
-    const safeExt = [".jpg", ".jpeg", ".png", ".webp"].includes(ext)
+    // .gif: GIF bergerak dari galeri untuk chat (disimpan apa adanya).
+    const safeExt = [".jpg", ".jpeg", ".png", ".webp", ".gif"].includes(ext)
       ? ext
       : ".jpg";
     cb(null, `evidence_${Date.now()}_${crypto.randomBytes(6).toString("hex")}${safeExt}`);
@@ -220,9 +221,14 @@ const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = ["image/jpeg", "image/png", "image/webp"];
+    const allowed = ["image/jpeg", "image/png", "image/webp", "image/gif"];
     if (!allowed.includes(file.mimetype)) {
-      return cb(galatUnggahan("Format file tidak didukung. Gunakan JPG, PNG, atau WEBP."));
+      return cb(galatUnggahan("Format file tidak didukung. Gunakan JPG, PNG, WEBP, atau GIF."));
+    }
+    // Ekstensi harus sesuai jenis: GIF tidak boleh disimpan sebagai .jpg dan sebaliknya.
+    const ext = path.extname(file.originalname).toLowerCase();
+    if ((file.mimetype === "image/gif") !== (ext === ".gif")) {
+      return cb(galatUnggahan("Nama/format file tidak cocok. Kirim ulang GIF dengan ekstensi .gif."));
     }
     cb(null, true);
   },
@@ -356,6 +362,12 @@ function bacaIntegritas(req: express.Request): { mock: boolean; root: boolean; d
  * admin bisa melihat di web KENAPA laporan petugas tidak masuk log. Kegagalan
  * mencatat tidak boleh menggagalkan respons ke petugas.
  */
+/** Stiker chat bawaan yang sah (sama dengan src/lib/stiker.ts & public/stiker/). */
+const STIKER_SAH = new Set([
+  "siap", "aman", "86", "otw", "mantap", "makasih", "semangat", "hati-hati",
+  "standby", "patroli", "cek", "ngopi", "pagi", "malam", "wkwk", "siaga",
+]);
+
 function catatTolakPatroli(
   req: AuthenticatedRequest,
   companyId: number,
@@ -5150,7 +5162,20 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
       return res.status(403).json({ error: "Anda bukan anggota grup ini." });
     }
 
-    const { body, messageType, attachmentUrl, lat, lng } = req.body || {};
+    const { body, messageType, lat, lng } = req.body || {};
+    /*
+      Lampiran chat hanya boleh: berkas hasil /api/uploads (foto/GIF dari
+      galeri) atau stiker bawaan (/stiker/<id>.svg dari src/lib/stiker.ts).
+      URL luar ditolak supaya chat tidak bisa memuat gambar dari situs lain.
+    */
+    const attachmentUrl = typeof req.body?.attachmentUrl === "string" ? req.body.attachmentUrl.trim() : "";
+    if (attachmentUrl) {
+      const stiker = /^\/stiker\/([a-z0-9-]+)\.svg$/.exec(attachmentUrl);
+      const unggahan = /^\/(api\/)?uploads\/[A-Za-z0-9._-]+$/.test(attachmentUrl);
+      if (!(stiker ? STIKER_SAH.has(stiker[1]) : unggahan)) {
+        return res.status(400).json({ error: "Lampiran chat tidak dikenal." });
+      }
+    }
     if (!body && !attachmentUrl) {
       return res.status(400).json({ error: "Pesan tidak boleh kosong." });
     }
@@ -5196,7 +5221,7 @@ function punyaWajahTerdaftar(nilai: string | null | undefined): boolean {
         return res.status(404).json({ error: "Pesan chat tidak ditemukan." });
       }
       db.prepare(
-        `UPDATE chat_messages SET is_moderated = 1, body = '[Pesan dimoderasi oleh Supervisor sesuai kebijakan]' WHERE id = ?`,
+        `UPDATE chat_messages SET is_moderated = 1, body = '[Pesan dimoderasi oleh Supervisor sesuai kebijakan]', attachment_url = NULL WHERE id = ?`,
       ).run(Number(req.params.id));
       res.json({ ok: true });
     },

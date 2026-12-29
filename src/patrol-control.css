@@ -230,3 +230,4 @@
 .lp-pc-route i.is-scanned { color: #fff; background: #16a34a; }
 .lp-pc-route b { margin-left: auto; font-size: 11px; color: var(--pf-ink); }
 .lp-pc-note { font-style: italic; }
+.lp-pc-round-site { display: block; font-size: 11.5px; font-weight: 700; color: #8b0f0f; margin-bottom: 2px; }

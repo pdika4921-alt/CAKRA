@@ -10,6 +10,7 @@ import {
   UserPlus,
   Send,
   ShieldBan,
+  Smile,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,8 @@ import { AndroidTopBar } from "@/components/dashboard/android-topbar";
 import { AttentionPanel } from "@/components/chat/attention-panel";
 import { useBahasa } from "@/lib/bahasa";
 import "@/chat-attention.css";
+import { LampiranChat, PemilihStiker, TombolGaleriChat } from "@/components/chat/stiker-gif";
+import { apakahGif, apakahStiker } from "@/lib/stiker";
 
 const ATTENTION_SENDER_ROLES = ["super_admin", "owner", "company_admin", "supervisor", "pemantau"];
 
@@ -84,6 +87,7 @@ export default function ChatPage() {
   const [chatSearch, setChatSearch] = useState("");
   const [body, setBody] = useState("");
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [stikerBuka, setStikerBuka] = useState(false);
   const messageInputRef = useRef<HTMLInputElement>(null);
 
   /**
@@ -181,7 +185,7 @@ export default function ChatPage() {
   }, [lastEvent, refetchMsgs, qc]);
 
   const sendMutation = useMutation({
-    mutationFn: (payload: { body: string; messageType?: string; lat?: number; lng?: number }) =>
+    mutationFn: (payload: { body: string; messageType?: string; lat?: number; lng?: number; attachmentUrl?: string }) =>
       apiFetch(`/api/chat/rooms/${activeRoomId}/messages${scopeRuang}`, {
         method: "POST",
         body: JSON.stringify(payload),
@@ -213,6 +217,14 @@ export default function ChatPage() {
     } catch (error) {
       setLocationError(error instanceof Error ? error.message : t("chat.gagalBagikanLokasi"));
     }
+  };
+
+  // Stiker & GIF/foto: dikirim sebagai lampiran tanpa teks.
+  const kirimLampiran = (url: string) => {
+    if (!activeRoomId && !threadRoomId) return;
+    if (threadRoomId) setActiveRoomId(threadRoomId);
+    setStikerBuka(false);
+    sendMutation.mutate({ body: "", messageType: "photo", attachmentUrl: url });
   };
 
   const canModerate = Boolean(user && can("chat.moderate"));
@@ -426,7 +438,11 @@ export default function ChatPage() {
                     key={m.id}
                     className={`lp-chat-bubble-row ${isMine ? "is-mine" : ""}`}
                   >
-                    <div className={`lp-chat-bubble ${isMine ? "is-mine" : ""}`}>
+                    <div
+                      className={`lp-chat-bubble ${isMine ? "is-mine" : ""} ${
+                        apakahStiker(m.attachment_url) && !m.body ? "is-stiker" : ""
+                      }`}
+                    >
                       <div className="lp-chat-bubble-head">
                         <span className="lp-chat-bubble-name">{m.sender_name}</span>
                         <span className="lp-chat-bubble-time">
@@ -443,10 +459,8 @@ export default function ChatPage() {
                           </button>
                         ) : null}
                       </div>
-                      <p className="lp-chat-bubble-body">{m.body}</p>
-                      {m.attachment_url ? (
-                        <p className="lp-chat-bubble-attach">{t("chat.fotoLampiran")}</p>
-                      ) : null}
+                      {m.body ? <p className="lp-chat-bubble-body">{m.body}</p> : null}
+                      {m.attachment_url && !m.is_moderated ? <LampiranChat url={m.attachment_url} /> : null}
                       {m.message_type === "location" && m.lat ? (
                         <p className="lp-chat-bubble-loc">
                           {t("chat.lokasiKoordinat", { lat: m.lat.toFixed(5), lng: m.lng?.toFixed(5) ?? "" })}
@@ -482,6 +496,22 @@ export default function ChatPage() {
               >
                 <MapPin className="h-4 w-4" aria-hidden="true" />
               </button>
+              <button
+                type="button"
+                className={`lp-chat-loc-btn ${stikerBuka ? "lp-chat-alat-aktif" : ""}`}
+                aria-label={t("chat.bukaStiker")}
+                aria-expanded={stikerBuka}
+                onClick={() => setStikerBuka((v) => !v)}
+                disabled={sendMutation.isPending}
+              >
+                <Smile className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <TombolGaleriChat
+                className="lp-chat-loc-btn"
+                onUrl={kirimLampiran}
+                onGalat={setLocationError}
+                disabled={sendMutation.isPending}
+              />
               <input
                 ref={messageInputRef}
                 className="lp-chat-text-input"
@@ -497,6 +527,7 @@ export default function ChatPage() {
                 <Send className="h-4 w-4" aria-hidden="true" />
               </button>
             </form>
+            {stikerBuka ? <PemilihStiker onPilih={kirimLampiran} onTutup={() => setStikerBuka(false)} /> : null}
             {locationError ? (
               <p className="lp-chat-loc-error" role="alert">
                 {locationError}
@@ -605,7 +636,11 @@ export default function ChatPage() {
           {filteredRooms.map((r) => {
             const unread = r.unread_count ?? 0;
             const preview = r.last_attachment_url
-              ? t("chat.foto")
+              ? apakahStiker(r.last_attachment_url)
+                ? t("chat.stiker")
+                : apakahGif(r.last_attachment_url)
+                  ? t("chat.gif")
+                  : t("chat.foto")
               : r.last_message || t("chat.belumAdaPesan");
             const time = r.last_at ? formatTimestampRingkasTz(r.last_at, timezone) : "";
             const isDanru = /danru/i.test(r.name);
@@ -764,7 +799,8 @@ export default function ChatPage() {
                       </button>
                     )}
                   </div>
-                  <p className="leading-relaxed">{m.body}</p>
+                  {m.body ? <p className="leading-relaxed">{m.body}</p> : null}
+                  {m.attachment_url && !m.is_moderated ? <LampiranChat url={m.attachment_url} /> : null}
                   {m.message_type === "location" && m.lat && (
                     <p className="mt-1 font-mono text-sm text-[var(--lp-amber-ink)]">
                       {t("chat.koordinat", { lat: m.lat.toFixed(5), lng: m.lng?.toFixed(5) ?? "" })}
@@ -799,6 +835,24 @@ export default function ChatPage() {
           >
             <MapPin className="h-4 w-4 text-[var(--lp-amber-ink)]" />
           </Button>
+          <Button
+            type="button"
+            variant={stikerBuka ? "default" : "outline"}
+            size="sm"
+            aria-label={t("chat.bukaStiker")}
+            title={t("chat.bukaStiker")}
+            aria-expanded={stikerBuka}
+            onClick={() => setStikerBuka((v) => !v)}
+            disabled={!activeRoomId || sendMutation.isPending}
+          >
+            <Smile className="h-4 w-4" />
+          </Button>
+          <TombolGaleriChat
+            className="inline-flex h-8 items-center justify-center rounded-md border border-[var(--lp-line)] px-2.5 text-[var(--lp-ink)]"
+            onUrl={kirimLampiran}
+            onGalat={setLocationError}
+            disabled={!activeRoomId || sendMutation.isPending}
+          />
           <Input
             placeholder={t("chat.tulisPesanRegu")}
             value={body}
@@ -809,6 +863,7 @@ export default function ChatPage() {
             <span>{t("chat.kirim")}</span>
           </Button>
         </form>
+        {stikerBuka ? <PemilihStiker onPilih={kirimLampiran} onTutup={() => setStikerBuka(false)} /> : null}
         {locationError && (
           <p className="border-t border-[var(--lp-line)] px-3 py-2 text-sm text-[var(--lp-alert-ink)]" role="alert">
             {locationError}

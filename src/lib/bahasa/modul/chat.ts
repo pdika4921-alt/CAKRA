@@ -76,6 +76,13 @@ export const chatId = {
   "chat.bukaRuangChat": "Buka ruang chat",
   "chat.grupKapital": "GRUP",
   "chat.kirim": "Kirim",
+  "chat.stiker": "Stiker",
+  "chat.tutupStiker": "Tutup stiker",
+  "chat.bukaStiker": "Kirim stiker",
+  "chat.kirimGambar": "Kirim GIF / foto dari galeri",
+  "chat.gifTerlaluBesar": "GIF terlalu besar (maks. 5 MB).",
+  "chat.gagalKirimGambar": "Gagal mengirim gambar.",
+  "chat.gif": "GIF",
 } as const;
 
 export const chatEn: Record<keyof typeof chatId, string> = {
@@ -151,4 +158,11 @@ export const chatEn: Record<keyof typeof chatId, string> = {
   "chat.bukaRuangChat": "Open chat room",
   "chat.grupKapital": "GROUP",
   "chat.kirim": "Send",
+  "chat.stiker": "Stickers",
+  "chat.tutupStiker": "Close stickers",
+  "chat.bukaStiker": "Send a sticker",
+  "chat.kirimGambar": "Send a GIF / photo from gallery",
+  "chat.gifTerlaluBesar": "GIF is too large (max 5 MB).",
+  "chat.gagalKirimGambar": "Failed to send the image.",
+  "chat.gif": "GIF",
 };

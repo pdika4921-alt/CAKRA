@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+<!-- Stiker Cakra Guard "PATROLI" — desain asli aplikasi. -->
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3949ab"/><stop offset="1" stop-color="#1a237e"/></linearGradient></defs>
+<style>
+@keyframes a{0%,100%{transform:rotate(-14deg)}50%{transform:rotate(14deg)}}
+@keyframes k{0%,100%{opacity:0}50%{opacity:.55}}
+@keyframes m{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.08);opacity:1}100%{transform:scale(1)}}
+.isi{transform-origin:80px 72px;animation:a 1.4s ease-in-out infinite}
+.label{transform-origin:80px 134px;animation:m .5s ease-out both}
+.kilat{animation:k .7s ease-in-out infinite}
+text{font-family:"Segoe UI Emoji","Noto Color Emoji","Apple Color Emoji",sans-serif}
+.t{font-family:"Arial Black","Segoe UI",Roboto,sans-serif;font-weight:900}
+</style>
+
+<circle cx="80" cy="72" r="56" fill="url(#g)"/>
+<circle cx="62" cy="50" r="18" fill="#fff" opacity=".18"/>
+<g class="isi"><text x="80" y="94" font-size="62" text-anchor="middle">🔦</text></g>
+<g class="label">
+<text class="t" x="80" y="146" font-size="24" text-anchor="middle" fill="#fff" stroke="#1a237e" stroke-width="9" stroke-linejoin="round" paint-order="stroke">PATROLI</text>
+</g>
+</svg>

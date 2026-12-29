@@ -110,8 +110,8 @@ cek("berkas terlalu besar ditangani khusus",
 cek("hanya galat bertanda yang pesannya diteruskan",
   /galat\?\.galatPengguna && galat\.message/.test(kode));
 cek("penolakan format berkas memakai penanda itu",
-  (kode.match(/cb\(galatUnggahan\(/g) || []).length === 2,
-  `ditemukan ${(kode.match(/cb\(galatUnggahan\(/g) || []).length} dari 2`);
+  (kode.match(/cb\(galatUnggahan\(/g) || []).length === 3,
+  `ditemukan ${(kode.match(/cb\(galatUnggahan\(/g) || []).length} dari 3 (foto, Excel, ekstensi GIF)`);
 cek("tidak ada lagi cb(new Error(...)) telanjang di multer",
   !/cb\(new Error\(/.test(kode));
 
